@@ -458,10 +458,10 @@ type AutoLinkCandidate struct {
 const syncUpsertBatch = 500
 
 // syncTagReadWorkers bounds parallel tag parses within one chunk. Tag reads
-// run outside any write tx (filesystem + WASM work, one module per call),
-// so a small pool cuts scan time on large libraries while keeping memory
-// bounded to a few files' tags.
-const syncTagReadWorkers = 4
+// run outside any write tx (filesystem + WASM work, one module instance per
+// call), so a pair of workers cuts scan time while keeping transient WASM
+// memory bounded to two files' tags.
+const syncTagReadWorkers = 2
 
 // SyncChunkSize is the walk-streaming chunk size (exported for the runner).
 const SyncChunkSize = syncUpsertBatch

@@ -1,6 +1,7 @@
 package artwork
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -33,9 +34,11 @@ const (
 	DefaultCommonsBaseURL = "https://commons.wikimedia.org"
 	defaultTimeout        = 15 * time.Second
 	// DefaultFetchConcurrency bounds concurrent provider chains across the
-	// whole process. The background prefetch uses 4 workers, so 8 leaves
-	// headroom for lazy GETs while keeping total outbound pressure bounded.
-	DefaultFetchConcurrency = 8
+	// whole process. Imports and scans run through the serial task queue
+	// (one fetch at a time there), so 3 leaves headroom for a couple of
+	// lazy cover GETs while keeping total outbound pressure and transient
+	// download memory bounded.
+	DefaultFetchConcurrency = 3
 	// DefaultFetchTimeout is the total deadline for one cover fetch
 	// (all providers together), so one missing cover cannot hold a request
 	// for the sum of every per-request HTTP timeout.
@@ -103,6 +106,18 @@ var (
 	errUnsupportedContent = errors.New("unsupported content")
 	errEmptyImage         = errors.New("empty image")
 )
+
+// largeDownloadThreshold is the body size above which downloads serialize
+// on largeDownloadSem. Thumbnails (typically well under this, with a known
+// length) stay concurrent up to the fetch semaphore; large or unknown-length
+// originals take the extra slot so several 15MB bodies can never sit in
+// memory together.
+const largeDownloadThreshold = 2 << 20
+
+// largeDownloadSem serializes large/unknown-length image downloads
+// process-wide. Only the body-read path takes the slot; provider JSON,
+// thumbnails, and decode work never wait on it.
+var largeDownloadSem = make(chan struct{}, 1)
 
 // providerAttempt renders one provider's outcome for the fetch summary log.
 // A miss and an oversized image are control-flow outcomes, not failures, so
@@ -235,7 +250,7 @@ func (f *Fetcher) Fetch(ctx context.Context, releaseMBID, artist, album string) 
 		return nil, err
 	}
 	defer release()
-	f.debugf("artwork: fetch release %s", releaseMBID)
+	f.debugf("artwork: fetch release %s (in-flight %d/%d)", releaseMBID, len(f.sem), cap(f.sem))
 	started := time.Now()
 	attempts := make([]string, 0, 3)
 
@@ -317,7 +332,7 @@ func (f *Fetcher) FetchArtist(ctx context.Context, artistMBID, artistName string
 		return nil, err
 	}
 	defer release()
-	f.debugf("artwork: fetch artist %s", artistMBID)
+	f.debugf("artwork: fetch artist %s (in-flight %d/%d)", artistMBID, len(f.sem), cap(f.sem))
 	started := time.Now()
 	attempts := make([]string, 0, 2)
 
@@ -376,6 +391,7 @@ func (f *Fetcher) normalizeResult(source, sourceURL string, body []byte) (*Resul
 			fmt.Errorf("artwork: normalize %s image: %w", source, err),
 		)
 	}
+	f.debugf("artwork: normalized %s %d -> %d bytes", source, len(body), len(norm))
 	return &Result{
 		Bytes:     norm,
 		MIME:      mime,
@@ -386,7 +402,10 @@ func (f *Fetcher) normalizeResult(source, sourceURL string, body []byte) (*Resul
 
 // download GETs url, capping the body at maxBytes, and sniffs the MIME type
 // from magic bytes so an HTML error page never passes as art. Non-200s map
-// to ErrNotFound (404) or a wrapped internal error.
+// to ErrNotFound (404) or a wrapped internal error. A declared Content-Length
+// over maxBytes fails fast without reading the body, and large or
+// unknown-length bodies serialize on largeDownloadSem so several 15MB
+// originals can never sit in memory together; thumbnails stay concurrent.
 func (f *Fetcher) download(ctx context.Context, url string) ([]byte, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -419,13 +438,40 @@ func (f *Fetcher) download(ctx context.Context, url string) ([]byte, string, err
 		)
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, f.maxBytes+1))
-	if err != nil {
+	// Fail fast on a declared oversized body without buffering it.
+	if resp.ContentLength > f.maxBytes {
+		return nil, "", errImageTooLarge
+	}
+
+	// Large or unknown-length bodies serialize: only the body-read path
+	// takes this slot, so thumbnails stay concurrent.
+	large := resp.ContentLength < 0 || resp.ContentLength > largeDownloadThreshold
+	if large {
+		select {
+		case largeDownloadSem <- struct{}{}:
+			defer func() { <-largeDownloadSem }()
+		case <-ctx.Done():
+			return nil, "", apperrors.Wrap(
+				apperrors.ErrInternal,
+				fmt.Errorf("artwork: wait for download slot: %w", ctx.Err()),
+			)
+		}
+	}
+
+	// Pre-size from a trustworthy Content-Length so ReadAll growth never
+	// briefly holds ~2x the body.
+	var buf bytes.Buffer
+	if resp.ContentLength > 0 && resp.ContentLength <= f.maxBytes {
+		buf.Grow(int(resp.ContentLength))
+	}
+	if _, err := io.Copy(&buf, io.LimitReader(resp.Body, f.maxBytes+1)); err != nil {
 		return nil, "", apperrors.Wrap(
 			apperrors.ErrInternal,
 			fmt.Errorf("artwork: read body: %w", err),
 		)
 	}
+	body := buf.Bytes()
+	f.debugf("artwork: downloaded %d bytes %s", len(body), url)
 	if int64(len(body)) > f.maxBytes {
 		// Too big for the cache: signal the chain to try the next
 		// provider instead of failing the fetch.
@@ -477,6 +523,7 @@ func (f *Fetcher) FetchURL(ctx context.Context, rawURL string) (*Result, error) 
 		return nil, err
 	}
 	defer release()
+	f.debugf("artwork: fetch URL (in-flight %d/%d)", len(f.sem), cap(f.sem))
 	body, _, err := f.download(ctx, raw)
 	if err != nil {
 		switch {

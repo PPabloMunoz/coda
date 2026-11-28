@@ -35,6 +35,15 @@ before upgrading and back up your database (see
 
 ### Fixed
 
+- Import-time RAM spikes are bounded: the artwork fetcher runs at most 3
+  provider chains at once (down from 8), oversized bodies fail fast on a
+  declared `Content-Length` and large/unknown-length downloads serialize so
+  several 15MB originals never buffer together, decode buffers are pre-sized
+  and large covers scale straight onto the 1200px canvas (no full-size
+  intermediate) with the decode cap lowered 20MP to 12MP, scan tag reads run
+  across 2 WASM workers (down from 4), prefetch dedupe is O(1), and the Go
+  heap has a 512MiB soft cap. Debug logs now show in-flight fetches, bytes
+  downloaded, and normalized sizes (`CODA_DEBUG=1`).
 - Discography imports stream one MusicBrainz page at a time (one
   transaction per page) instead of retaining the whole discography in
   memory, so large discographies stay memory-flat. Earlier pages stay
@@ -44,10 +53,11 @@ before upgrading and back up your database (see
   of detached per-artist worker pools, so imports and scans always jump
   ahead and only one fetch runs at a time. Prefetch tasks are best-effort
   and never persisted; lazy cover `GET`s backfill gaps after a restart.
-- Artwork decoding is serialized process-wide and capped at 20MP, and CAA
-  is asked for the 1200px thumbnail first (falling back to the original),
-  so concurrent large covers can no longer stack hundreds of megabytes of
-  transient decode memory.
+- Artwork decoding is serialized process-wide and capped at 12MP (down from
+  20MP), and CAA is asked for the 1200px thumbnail first (falling back to the
+  original), so concurrent large covers can no longer stack hundreds of
+  megabytes of transient decode memory. Large covers scale directly onto the
+  target-size canvas instead of allocating a full-size intermediate.
 
 ## [0.3.1] - 2026-11-28
 
