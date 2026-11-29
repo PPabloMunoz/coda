@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
@@ -113,6 +114,11 @@ func main() {
 
 	log := utils.New()
 	log.Info("Starting coda...")
+
+	// Soft Go-heap cap so transient artwork/scan garbage is collected
+	// instead of growing RSS to ~2x live. Only Go-managed memory counts
+	// (SQLite/WASM sides are outside it); tune after measuring.
+	debug.SetMemoryLimit(512 << 20)
 
 	// Read cfg
 	cfg, err := config.GetConfig(log)

@@ -235,7 +235,7 @@ func writeChunk(buf *bytes.Buffer, typ string, data []byte) {
 }
 
 func TestNormalizeRejectsOversize(t *testing.T) {
-	// 5000×5001 ≈ 25MP exceeds the 20MP cap with both sides in range.
+	// 5000×5001 ≈ 25MP exceeds the 12MP cap with both sides in range.
 	if _, _, err := Normalize(largeDimsPNG(5000, 5001)); err == nil {
 		t.Error("Normalize 25MP = nil, want out-of-range error")
 	}

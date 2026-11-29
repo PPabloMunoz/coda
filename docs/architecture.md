@@ -27,7 +27,7 @@ fully static (`CGO_ENABLED=0`).
 | `internal/errors` | the error vocabulary: `AppError{Code, Message, Cause}` and sentinels |
 | `internal/library` | filesystem walk (symlink-skipping) and canonical library paths |
 | `internal/tags` | tag read/write via go.senan.xyz/taglib; atomic writes; link key set |
-| `internal/artwork` | cover/artist-photo fetcher with provider fallback, shared concurrency cap and per-fetch deadline |
+| `internal/artwork` | cover/artist-photo fetcher with provider fallback, shared chain cap (3) plus large-download serialization and per-fetch deadline |
 | `internal/musicbrainz` | rate-limited WS/2 client (~1 req/1.1s, retries, mandatory User-Agent) |
 | `internal/server` | Gin handlers, `/api/v1` routes, embedded UI serving, error→status mapping |
 | `internal/tasks` | serial FIFO task queue: scans, imports, prunes, cover prefetch; scheduler ticks |
@@ -68,9 +68,13 @@ safe message).
 
 A serial FIFO queue runs every queued job one at a time: scans, imports,
 prunes, file jobs, and low-priority cover prefetch (one short task per
-release plus one per artist photo; normal tasks always jump ahead, so user
-work never waits behind art). HTTP handlers run concurrently with the queue
-(cover lazy-fetch, uploads, link/unlink tag writes). Serialization across queue and handlers comes from fine-grained
+release plus one per artist photo, deduped via an index; normal tasks always
+jump ahead, so user work never waits behind art). HTTP handlers run
+concurrently with the queue (cover lazy-fetch, uploads, link/unlink tag
+writes) and share the artwork fetcher (at most 3 provider chains at once;
+large or unknown-length image bodies serialize further so oversized
+originals never buffer together). Serialization across queue and handlers
+comes from fine-grained
 locks: per-file operation locks, per-release/per-artist cover locks, and
 per-destination move locks. The scheduler ticks: scan every 6h,
 orphan-credit prune (`prune-artists`) every 24h, `delete-inactive-artists`
@@ -100,7 +104,8 @@ drops them and lazy cover GETs backfill the gaps.
    one short write tx.
 2. `store.SyncLocalFiles` upserts by absolute path, preserving `track_id`,
    and stores tag evidence (`mb_track_id` + `tags_read_at`). Tags are read
-   outside any write tx; settled files (same size+mtime with evidence)
+   outside any write tx across 2 workers (one WASM module per call);
+   settled files (same size+mtime with evidence)
    skip the parse, failed reads clear `tags_read_at` so the next scan
    retries, and upserts are batched multi-row statements. Linking is not
    done here — the auto-link pass links via stored evidence. Rows for

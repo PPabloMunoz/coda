@@ -23,13 +23,13 @@ const (
 
 	// maxDecodePixels bounds the decoded pixel count before a full
 	// decode, so a crafted small file with huge dimensions cannot blow
-	// up memory. 20MP is well above the 1200px cache target (a 1200px
-	// image is ~1.4MP) while keeping one RGBA canvas (~80MB at 20MP)
+	// up memory. 12MP is well above the 1200px cache target (a 1200px
+	// image is ~1.4MP) while keeping one RGBA canvas (~48MB at 12MP)
 	// survivable on small hosts. Providers are asked for 1200px
 	// thumbnails first, so normal covers never approach this cap.
-	maxDecodePixels = 20_000_000
+	maxDecodePixels = 12_000_000
 	// maxDecodeSide bounds a single image side for the same reason.
-	maxDecodeSide = 10_000
+	maxDecodeSide = 8_000
 )
 
 // decodeSem serializes full image decodes process-wide. The RGBA canvas
@@ -86,25 +86,37 @@ func Normalize(data []byte) ([]byte, string, error) {
 		return nil, "", fmt.Errorf("artwork: image config mismatch")
 	}
 
-	// Flatten onto an opaque white canvas first: JPEG has no alpha,
-	// and scaling a transparent source would smear undefined RGB from
-	// fully transparent pixels into the visible edges.
-	flat := image.NewRGBA(image.Rect(0, 0, w, h))
 	white := image.NewUniform(image.White)
-	draw.Draw(flat, flat.Bounds(), white, image.Point{}, draw.Src)
-	draw.Draw(flat, flat.Bounds(), src, b.Min, draw.Over)
-
-	scaled := flat
 	if long := max(w, h); long > MaxCoverDimension {
+		// Downscale path: draw the source scaled straight onto a
+		// target-size white canvas. This never allocates the full-size
+		// intermediate that a flatten-then-scale would (4 bytes/pixel
+		// at the source size), so a 12MP original peaks at the ~1.4MP
+		// target plus the decoded source instead of both. Compositing
+		// Over white flattens transparency in the same step: JPEG has
+		// no alpha, and scaling a transparent source would otherwise
+		// smear undefined RGB from fully transparent pixels.
 		nw := max(w*MaxCoverDimension/long, 1)
 		nh := max(h*MaxCoverDimension/long, 1)
 		dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
-		draw.CatmullRom.Scale(dst, dst.Bounds(), flat, flat.Bounds(), draw.Over, nil)
-		scaled = dst
+		draw.Draw(dst, dst.Bounds(), white, image.Point{}, draw.Src)
+		draw.CatmullRom.Scale(dst, dst.Bounds(), src, b, draw.Over, nil)
+		var out bytes.Buffer
+		if err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: CoverJPEGQuality}); err != nil {
+			return nil, "", fmt.Errorf("artwork: encode cover: %w", err)
+		}
+		return out.Bytes(), "image/jpeg", nil
 	}
 
+	// Small-image path (no downscale): flatten onto an opaque white canvas
+	// first, then encode. These images are at most 1200px on a side, so the
+	// single full-size canvas stays small.
+	flat := image.NewRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(flat, flat.Bounds(), white, image.Point{}, draw.Src)
+	draw.Draw(flat, flat.Bounds(), src, b.Min, draw.Over)
+
 	var out bytes.Buffer
-	if err := jpeg.Encode(&out, scaled, &jpeg.Options{Quality: CoverJPEGQuality}); err != nil {
+	if err := jpeg.Encode(&out, flat, &jpeg.Options{Quality: CoverJPEGQuality}); err != nil {
 		return nil, "", fmt.Errorf("artwork: encode cover: %w", err)
 	}
 	return out.Bytes(), "image/jpeg", nil

@@ -10,9 +10,12 @@ import (
 )
 
 type Queue struct {
-	mu            sync.Mutex
-	items         []Task
-	low           []Task
+	mu    sync.Mutex
+	items []Task
+	low   []Task
+	// lowSet mirrors low for O(1) prefetch dedupe; pop removes the entry
+	// so a later re-enqueue after the run is not wrongly skipped.
+	lowSet        map[Task]struct{}
 	notify        chan struct{}
 	artistImports map[string]*ArtistImportStatus
 	// scan is the observable library-scan lifecycle. Queued/running live
@@ -31,6 +34,7 @@ func NewQueue(log *utils.Logger, st *store.Store) *Queue {
 	return &Queue{
 		items:         make([]Task, 0),
 		low:           make([]Task, 0),
+		lowSet:        make(map[Task]struct{}),
 		notify:        make(chan struct{}, 1),
 		artistImports: make(map[string]*ArtistImportStatus),
 		st:            st,
@@ -61,6 +65,7 @@ func (q *Queue) pop() (Task, bool) {
 	if len(q.low) > 0 {
 		item := q.low[0]
 		q.low = q.low[1:]
+		delete(q.lowSet, item)
 		return item, true
 	}
 	return Task{}, false
@@ -311,19 +316,25 @@ func (q *Queue) enqueueReleaseTask(key TaskKey, releaseID, kind string) {
 }
 
 // EnqueuePrefetchCover queues a low-priority cover fetch for one release.
-// Dedupes while queued: one run covers repeated enqueues. Best-effort and
-// never persisted: a restart drops pending prefetch and lazy cover GETs
-// backfill the gaps.
+// Dedupes while queued via lowSet (O(1)): one run covers repeated enqueues.
+// Best-effort and never persisted: a restart drops pending prefetch and lazy
+// cover GETs backfill the gaps.
 func (q *Queue) EnqueuePrefetchCover(releaseID string) {
+	t := Task{Key: TaskPrefetchCover, ID: releaseID}
 	q.mu.Lock()
-	for _, t := range q.low {
-		if t.Key == TaskPrefetchCover && t.ID == releaseID {
-			q.mu.Unlock()
-			q.debugf("task %s already queued %q", TaskPrefetchCover, releaseID)
-			return
+	if q.lowSet == nil {
+		q.lowSet = make(map[Task]struct{}, len(q.low)+1)
+		for _, e := range q.low {
+			q.lowSet[e] = struct{}{}
 		}
 	}
-	q.low = append(q.low, Task{Key: TaskPrefetchCover, ID: releaseID})
+	if _, ok := q.lowSet[t]; ok {
+		q.mu.Unlock()
+		q.debugf("task %s already queued %q", TaskPrefetchCover, releaseID)
+		return
+	}
+	q.low = append(q.low, t)
+	q.lowSet[t] = struct{}{}
 	depth := len(q.items) + len(q.low)
 	q.mu.Unlock()
 	q.debugf("task %s queued %q (depth=%d)", TaskPrefetchCover, releaseID, depth)
@@ -331,17 +342,24 @@ func (q *Queue) EnqueuePrefetchCover(releaseID string) {
 }
 
 // EnqueuePrefetchArtistCover queues a low-priority artist-photo fetch.
-// Dedupes while queued; best-effort and never persisted like cover prefetch.
+// Dedupes while queued via lowSet (O(1)); best-effort and never persisted
+// like cover prefetch.
 func (q *Queue) EnqueuePrefetchArtistCover(artistID string) {
+	t := Task{Key: TaskPrefetchArtistCover, ID: artistID}
 	q.mu.Lock()
-	for _, t := range q.low {
-		if t.Key == TaskPrefetchArtistCover && t.ID == artistID {
-			q.mu.Unlock()
-			q.debugf("task %s already queued %q", TaskPrefetchArtistCover, artistID)
-			return
+	if q.lowSet == nil {
+		q.lowSet = make(map[Task]struct{}, len(q.low)+1)
+		for _, e := range q.low {
+			q.lowSet[e] = struct{}{}
 		}
 	}
-	q.low = append(q.low, Task{Key: TaskPrefetchArtistCover, ID: artistID})
+	if _, ok := q.lowSet[t]; ok {
+		q.mu.Unlock()
+		q.debugf("task %s already queued %q", TaskPrefetchArtistCover, artistID)
+		return
+	}
+	q.low = append(q.low, t)
+	q.lowSet[t] = struct{}{}
 	depth := len(q.items) + len(q.low)
 	q.mu.Unlock()
 	q.debugf("task %s queued %q (depth=%d)", TaskPrefetchArtistCover, artistID, depth)
