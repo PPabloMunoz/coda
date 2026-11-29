@@ -178,6 +178,8 @@ function initLinkPage() {
     switchCurrent.textContent = saved.date
       ? `${saved.title || '—'} · ${saved.date}`
       : saved.title || '—';
+    switchCurrent.href = mbUrl.release(saved.id);
+    switchCurrent.title = 'Open the saved release on MusicBrainz';
     switchReleaseLink.textContent = releaseID;
     switchReleaseLink.href = mbUrl.release(releaseID);
     switchReleaseLink.title = 'Open this release on MusicBrainz';
