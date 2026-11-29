@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"sort"
 	"strings"
 
 	apperrors "github.com/ppablomunoz/coda/internal/errors"
@@ -17,19 +18,37 @@ type ReleaseGroup struct {
 }
 
 type Release struct {
-	ID           string         `json:"id"`
-	Title        string         `json:"title"`
-	Status       string         `json:"status"`
-	Date         string         `json:"date"`
-	ArtistCredit []ArtistCredit `json:"artist-credit"`
-	ReleaseGroup ReleaseGroup   `json:"release-group"`
-	Media        []Medium       `json:"media"`
+	ID             string         `json:"id"`
+	Title          string         `json:"title"`
+	Status         string         `json:"status"`
+	Date           string         `json:"date"`
+	Country        string         `json:"country"`
+	Disambiguation string         `json:"disambiguation"`
+	ArtistCredit   []ArtistCredit `json:"artist-credit"`
+	ReleaseGroup   ReleaseGroup   `json:"release-group"`
+	Media          []Medium       `json:"media"`
 }
 
 type Medium struct {
-	Position int            `json:"position"`
-	Format   string         `json:"format"`
-	Tracks   []ReleaseTrack `json:"tracks"`
+	Position   int            `json:"position"`
+	Format     string         `json:"format"`
+	TrackCount int            `json:"track-count"`
+	Tracks     []ReleaseTrack `json:"tracks"`
+}
+
+// ReleaseSummary is the compact row the switch-release picker lists: one
+// official edition of a release group with enough metadata to tell editions
+// apart (date, country, format, track count) without fetching tracklists.
+type ReleaseSummary struct {
+	ID             string   `json:"id"`
+	Title          string   `json:"title"`
+	Status         string   `json:"status"`
+	Date           string   `json:"date"`
+	Country        string   `json:"country"`
+	Disambiguation string   `json:"disambiguation"`
+	MediumCount    int      `json:"medium_count"`
+	TrackCount     int      `json:"track_count"`
+	Formats        []string `json:"formats"`
 }
 
 type ReleaseTrack struct {
@@ -103,6 +122,99 @@ func (c *Client) BrowseReleasesByArtist(ctx context.Context, id string, fn func(
 		}
 	}
 	return nil
+}
+
+// BrowseReleasesByGroup lists the official editions of one release group,
+// oldest first with undated editions last. It pages MusicBrainz
+// /release?release-group=<id> like BrowseReleasesByArtist does: releases are
+// capped at 500 tracks per page, so the offset advances by what was actually
+// returned, not by limit. Summaries carry no tracklists, only the metadata
+// the switch-release picker needs to tell editions apart.
+func (c *Client) BrowseReleasesByGroup(ctx context.Context, groupID string) ([]ReleaseSummary, error) {
+	var out []ReleaseSummary
+	offset := 0
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		q := url.Values{}
+		q.Set("release-group", groupID)
+		q.Set("status", "official")
+		q.Set("inc", "media")
+		q.Set("limit", "100")
+		q.Set("offset", fmt.Sprintf("%d", offset))
+		var res struct {
+			Count    int       `json:"release-count"`
+			Releases []Release `json:"releases"`
+		}
+		if err := c.getJSON(ctx, "/release", q, &res); err != nil {
+			return nil, fmt.Errorf("musicbrainz: releases: %w", err)
+		}
+		for _, r := range res.Releases {
+			if r.Status != "" && !strings.EqualFold(r.Status, "official") {
+				continue
+			}
+			out = append(out, summarizeRelease(r))
+		}
+		offset += len(res.Releases)
+		if offset >= res.Count || len(res.Releases) == 0 {
+			break
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Date != out[j].Date {
+			// Undated editions sort last; dated ones compare as ISO strings.
+			if out[i].Date == "" {
+				return false
+			}
+			if out[j].Date == "" {
+				return true
+			}
+			if out[i].Date != out[j].Date {
+				return out[i].Date < out[j].Date
+			}
+		}
+		if out[i].Country != out[j].Country {
+			return out[i].Country < out[j].Country
+		}
+		return out[i].ID < out[j].ID
+	})
+	if out == nil {
+		out = []ReleaseSummary{}
+	}
+	return out, nil
+}
+
+// summarizeRelease reduces a full release to the picker row: distinct medium
+// formats in medium order, medium count, and total track count.
+func summarizeRelease(r Release) ReleaseSummary {
+	s := ReleaseSummary{
+		ID:             r.ID,
+		Title:          r.Title,
+		Status:         r.Status,
+		Date:           r.Date,
+		Country:        r.Country,
+		Disambiguation: r.Disambiguation,
+		MediumCount:    len(r.Media),
+		Formats:        []string{},
+	}
+	seen := map[string]struct{}{}
+	for _, m := range r.Media {
+		if n := m.TrackCount; n > 0 {
+			s.TrackCount += n
+		} else {
+			s.TrackCount += len(m.Tracks)
+		}
+		if m.Format == "" {
+			continue
+		}
+		if _, ok := seen[m.Format]; ok {
+			continue
+		}
+		seen[m.Format] = struct{}{}
+		s.Formats = append(s.Formats, m.Format)
+	}
+	return s
 }
 
 // GetReleaseByID fetches a single release with its parent release-group and

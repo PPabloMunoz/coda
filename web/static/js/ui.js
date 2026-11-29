@@ -620,6 +620,120 @@ export function emptyState(title, body, action) {
 }
 
 /**
+ * A searchable single-select list used by the link wizard steps and the
+ * switch-release dialog. Items carry `{data, title, meta?, search?,
+ * artSeed?, artKind?, number?, href?}`; `artKind` is `artist` (avatar),
+ * `track` (note tile), or anything else (group cover), and `number` renders
+ * a short tile when there is no art seed. Selection is single-pick: `onSelect`
+ * fires on click and the pressed row is marked with `aria-pressed`. When
+ * `href` is set, a MusicBrainz icon link renders beside the row (a sibling
+ * of the select button, never nested inside it).
+ */
+export function picker(items, options) {
+  const wrap = el('div', 'picker');
+  const searchWrap = el('label', 'picker__search');
+  const input = el('input');
+  input.type = 'search';
+  input.name = 'q';
+  input.placeholder = options.placeholder;
+  input.setAttribute('aria-label', options.placeholder.replace(/…$/, ''));
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  searchWrap.append(input);
+  wrap.append(searchWrap);
+
+  const listNode = el('div', 'picker__list');
+  const entries = [];
+  const noMatch = el('div', 'picker__empty', 'No matches.');
+  noMatch.hidden = true;
+
+  for (const item of items) {
+    const button = el('button', 'pick');
+    button.type = 'button';
+    button.setAttribute(
+      'aria-pressed',
+      options.isSelected(item.data) ? 'true' : 'false',
+    );
+
+    const art = el('span', 'pick__art');
+    if (item.artSeed) {
+      art.append(
+        item.artKind === 'artist'
+          ? artistAvatar(item.artSeed, item.title, '', {
+              variant: 'initials',
+            })
+          : item.artKind === 'track'
+            ? trackArt(item.artSeed)
+            : coverArt('group', item.artSeed, item.title),
+      );
+    } else {
+      art.append(el('span', 'pick__num', item.number ?? ''));
+    }
+
+    const main = el('span', 'pick__main');
+    main.append(el('span', 'pick__title', item.title));
+    if (item.meta) main.append(el('span', 'pick__meta', item.meta));
+
+    button.append(art, main, el('span', 'pick__mark', '✓'));
+
+    button.addEventListener('click', () => {
+      options.onSelect(item.data);
+      for (const entry of entries) {
+        entry.button.setAttribute(
+          'aria-pressed',
+          entry.button === button ? 'true' : 'false',
+        );
+      }
+    });
+
+    // An outbound link (MusicBrainz) sits beside the select button so
+    // keyboard and screen-reader users get two distinct controls.
+    const row = item.href ? el('div', 'pick-row') : null;
+    if (row) {
+      row.append(
+        button,
+        mbLogoLink(item.href, 'pick__ext', `Open ${item.title} on MusicBrainz`),
+      );
+      listNode.append(row);
+    } else {
+      listNode.append(button);
+    }
+    entries.push({
+      button,
+      row: row ?? button,
+      text: normalize(
+        `${item.title} ${item.meta ?? ''} ${item.search ?? ''}`,
+      ),
+    });
+  }
+
+  if (items.length === 0) {
+    listNode.append(el('div', 'picker__empty', options.emptyText));
+  } else {
+    listNode.append(noMatch);
+  }
+
+  input.addEventListener('input', () => {
+    const query = normalize(input.value);
+    let visible = 0;
+    for (const entry of entries) {
+      const show = !query || entry.text.includes(query);
+      entry.row.hidden = !show;
+      if (show) visible += 1;
+    }
+    noMatch.hidden = visible > 0;
+  });
+
+  wrap.append(listNode);
+
+  if (options.autoFocus !== false && window.matchMedia('(pointer: fine)').matches) {
+    requestAnimationFrame(() => input.focus());
+  }
+
+  return wrap;
+}
+
+/**
  * Shared permanent-delete dialog. Replaces window.confirm for artist and
  * release-group removes: an unchecked "Permanently delete" checkbox plus
  * Cancel / Remove actions. Resolves {confirmed, permanent} and removes

@@ -355,6 +355,7 @@ MusicBrainz, so callers do not need their own throttling.
 |--------|------------------------------|------------------------------------|
 | GET    | `/release-groups`            | List release groups                |
 | GET    | `/release-groups/:id`        | One release group                  |
+| GET    | `/release-groups/:id/releases` | Official editions of the group   |
 | GET    | `/release-groups/:id/cover`  | Cover of the group's release       |
 | PUT    | `/release-groups/:id/update` | Swap the kept release              |
 | PATCH  | `/release-groups/:id/active` | Skip/restore the group             |
@@ -400,6 +401,25 @@ Skips (`false`) or restores (`true`) a release group without deleting rows.
 Returns `200` with an empty body; `400` when `active` is missing or not a
 boolean, `404` when the group does not exist. Discography refreshes and
 release switches preserve the flag.
+
+### `GET /release-groups/:id/releases`
+
+Lists the group's official editions live from MusicBrainz (oldest first,
+undated last) so the switch-release dialog can offer every switchable
+release instead of asking for an MBID:
+
+```json
+{"total": 12, "items": [{"id": "...", "title": "...", "status": "Official",
+  "date": "2007-04-16", "country": "GB", "disambiguation": "",
+  "medium_count": 1, "track_count": 16, "formats": ["CD"]}]}
+```
+
+No pagination: groups rarely have more than a few dozen official editions
+and the full list fits the picker. `400` for a malformed group id, `502`
+`MUSICBRAINZ_FAILED` when MusicBrainz fails. A group unknown to
+MusicBrainz answers with an empty list. Only official releases are listed:
+`PUT /release-groups/:id/update` rejects anything else, so non-official
+editions would not be switchable.
 
 ### `PUT /release-groups/:id/update`
 

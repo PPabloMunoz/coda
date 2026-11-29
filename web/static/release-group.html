@@ -160,25 +160,38 @@
           </div>
 
           <p class="dialog__copy">
-            Paste the MBID or MusicBrainz URL of another official release in this
-            group. The current release and its tracks are replaced; files whose
-            recording and position match the new tracklist stay linked and are
-            retagged in the background, the rest become unlinked.
+            Choose one of the group’s official releases below. The current
+            release and its tracks are replaced; files whose recording and
+            position match the new tracklist stay linked and are retagged
+            in the background, the rest become unlinked.
           </p>
 
           <p class="dialog__copy mono" id="switch-current" translate="no"></p>
 
-          <label class="field">
-            <span>New release MBID or MusicBrainz URL</span>
-            <input
-              id="switch-mbid"
-              name="mbid"
-              placeholder="e.g. 6a4ebc0d-… or musicbrainz.org/release/…"
-              autocomplete="off"
-              spellcheck="false"
-              required
-            />
-          </label>
+          <div id="switch-list"></div>
+
+          <details class="switch-fallback">
+            <summary>Or paste a release MBID</summary>
+            <div class="dialog__search">
+              <label class="field">
+                <span>Release MBID or MusicBrainz URL</span>
+                <input
+                  id="switch-mbid"
+                  name="mbid"
+                  placeholder="e.g. 6a4ebc0d-… or musicbrainz.org/release/…"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+              </label>
+              <button
+                class="btn btn--secondary"
+                id="switch-use-mbid"
+                type="button"
+              >
+                Use MBID
+              </button>
+            </div>
+          </details>
 
           <p class="form-status" id="switch-status" role="status"></p>
 

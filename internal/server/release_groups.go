@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin/binding"
 
 	apperrors "github.com/ppablomunoz/coda/internal/errors"
+	"github.com/ppablomunoz/coda/internal/musicbrainz"
 	"github.com/ppablomunoz/coda/internal/store"
 	"github.com/ppablomunoz/coda/internal/tasks"
 )
@@ -112,6 +113,39 @@ func (h *Handler) getReleaseGroup(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, group)
+}
+
+// getGroupReleases lists the official editions of a release group, live
+// from MusicBrainz (oldest first, undated last). The switch-release picker
+// uses it to offer every switchable edition instead of asking for an MBID.
+func (h *Handler) getGroupReleases(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	releaseGroupID, err := requireMBID(c.Param("id"))
+	if err != nil {
+		h.writeAppError(c, err)
+		return
+	}
+
+	summaries, err := h.mb.BrowseReleasesByGroup(ctx, releaseGroupID)
+	if err != nil {
+		if apperrors.Is(err, apperrors.ErrNotFound) {
+			h.writeAppError(c, err)
+			return
+		}
+		h.writeAppError(c, apperrors.Wrap(
+			apperrors.ErrMusicBrainzFailed,
+			fmt.Errorf("list group releases: %w", err),
+		))
+		return
+	}
+
+	response := Response[[]musicbrainz.ReleaseSummary]{
+		Total: len(summaries),
+		Items: summaries,
+	}
+
+	c.JSON(http.StatusOK, response)
 }
 
 // replaceRelease swaps a group's kept release for another official release in the same group.

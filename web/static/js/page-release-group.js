@@ -32,6 +32,7 @@ import {
   mbLogoLink,
   normalize,
   openDeleteDialog,
+  picker,
   setBusy,
   setFormStatus,
   setSharedArtName,
@@ -185,9 +186,11 @@ function initReleaseGroupPage() {
   const dialog = byId('switch-dialog');
   const form = byId('switch-form');
   const mbidInput = byId('switch-mbid');
+  const switchList = byId('switch-list');
   const switchCurrent = byId('switch-current');
   const switchStatus = byId('switch-status');
   const switchSubmit = byId('switch-submit');
+  const switchUseMbid = byId('switch-use-mbid');
 
   const linkDialog = byId('link-dialog');
   const linkTrackFormat = byId('link-track-format');
@@ -204,6 +207,8 @@ function initReleaseGroupPage() {
   let heroTools = null;
   let coverMetaToken = 0;
   let switchInFlight = false;
+  let switchSelectedID = null;
+  let switchToken = 0;
   let coverInFlight = false;
   let linkTrack = null;
   let linkFiles = [];
@@ -367,15 +372,102 @@ function initReleaseGroupPage() {
     if (!currentGroup || !release) return;
     form.reset();
     setFormStatus(switchStatus, '');
+    switchSelectedID = null;
+    switchSubmit.disabled = true;
+    switchSubmit.textContent = 'Switch release';
     switchCurrent.textContent = `Current: ${release.title} · ${release.id}`;
+    clear(switchList);
+    switchList.append(el('div', 'picker__empty', 'Loading releases…'));
     dialog.showModal();
-    if (window.matchMedia('(pointer: fine)').matches) {
-      requestAnimationFrame(() => mbidInput.focus());
-    }
+    void loadSwitchReleases();
   }
 
   function closeSwitch() {
+    // Invalidate any in-flight release list so a late response cannot
+    // render into the next open.
+    switchToken += 1;
     dialog.close();
+  }
+
+  function switchMeta(release, isCurrent) {
+    const parts = [];
+    if (isCurrent) parts.push('Current release');
+    if (release.disambiguation) parts.push(release.disambiguation);
+    if (release.date) parts.push(release.date);
+    if (release.country) parts.push(release.country);
+    if (release.formats?.length) parts.push(release.formats.join(' + '));
+    const discs =
+      release.medium_count > 1 ? `${release.medium_count} discs` : '';
+    const tracks =
+      release.track_count > 0 ? plural(release.track_count, 'track') : '';
+    const counts = [discs, tracks].filter(Boolean).join(', ');
+    if (counts) parts.push(counts);
+    parts.push(release.id);
+    return parts.join(' · ');
+  }
+
+  async function loadSwitchReleases() {
+    const token = ++switchToken;
+    const group = currentGroup;
+    const release = currentRelease;
+    if (!group || !release) return;
+    try {
+      const result = await api.listGroupReleases(group.id);
+      if (token !== switchToken) return;
+      clear(switchList);
+      const items = result?.items ?? [];
+      if (items.length === 0) {
+        switchList.append(
+          el(
+            'div',
+            'picker__empty',
+            'No official releases found for this group. Paste an MBID below instead.',
+          ),
+        );
+        return;
+      }
+      // Preselect the current release so the list opens with the saved
+      // edition marked; picking any other row enables Switch.
+      switchSelectedID = release.id;
+      switchList.append(
+        picker(
+          items.map((item) => ({
+            data: item,
+            title: item.title,
+            meta: switchMeta(item, item.id === release.id),
+            number: item.country || '––',
+            href: mbUrl.release(item.id),
+            search: `${item.disambiguation ?? ''} ${item.country ?? ''} ${item.date ?? ''} ${item.id}`,
+          })),
+          {
+            placeholder: 'Find a release…',
+            emptyText: 'No releases match.',
+            isSelected: (item) => switchSelectedID === item.id,
+            onSelect: (item) => {
+              switchSelectedID = item.id;
+              const isCurrent = item.id === currentRelease?.id;
+              switchSubmit.disabled = isCurrent;
+              setFormStatus(
+                switchStatus,
+                isCurrent ? 'That is the current release.' : '',
+              );
+            },
+          },
+        ),
+      );
+    } catch (error) {
+      if (token !== switchToken) return;
+      clear(switchList);
+      const message =
+        error instanceof Error ? error.message : String(error);
+      switchList.append(
+        el(
+          'div',
+          'picker__empty',
+          `Could not load releases: ${message}. Paste an MBID below instead.`,
+        ),
+      );
+    }
   }
 
   async function switchRelease(newReleaseId) {
@@ -930,6 +1022,21 @@ function initReleaseGroupPage() {
   linkSubmit.addEventListener('click', () => void submitLink());
   form.addEventListener('submit', (event) => {
     event.preventDefault();
+    if (!switchSelectedID) {
+      setFormStatus(
+        switchStatus,
+        'Choose a release above, or paste an MBID below.',
+        'error',
+      );
+      return;
+    }
+    if (switchSelectedID === currentRelease?.id) {
+      setFormStatus(switchStatus, 'That is the current release.', 'error');
+      return;
+    }
+    void switchRelease(switchSelectedID);
+  });
+  switchUseMbid.addEventListener('click', () => {
     const id = extractMbid(mbidInput.value);
     if (!MBID_RE.test(id)) {
       setFormStatus(
@@ -937,6 +1044,11 @@ function initReleaseGroupPage() {
         'That doesn’t look like a release MBID or URL.',
         'error',
       );
+      mbidInput.focus();
+      return;
+    }
+    if (id === currentRelease?.id) {
+      setFormStatus(switchStatus, 'That is the current release.', 'error');
       mbidInput.focus();
       return;
     }
