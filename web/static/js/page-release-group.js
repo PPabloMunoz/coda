@@ -426,6 +426,9 @@ function initReleaseGroupPage() {
         );
         return;
       }
+      // Preselect the current release so the list opens with the saved
+      // edition marked; picking any other row enables Switch.
+      switchSelectedID = release.id;
       switchList.append(
         picker(
           items.map((item) => ({

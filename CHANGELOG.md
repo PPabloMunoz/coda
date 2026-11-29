@@ -15,7 +15,7 @@ before upgrading and back up your database (see
   release-group page offers every switchable release from MusicBrainz
   (`GET /api/v1/release-groups/:id/releases`, oldest first with disambiguation,
   date, country, format, and track count) in a searchable picker that marks the
-  current release, with the paste-an-MBID field kept as a collapsed fallback.
+  current release (preselected on open), with the paste-an-MBID field kept as a collapsed fallback.
   Each row shows its 2-letter country tile, its MBID, and a MusicBrainz link.
 - Scan auto-link parallelism: `autolink_workers` (`CODA_AUTOLINK_WORKERS`,
   default `2`, 1–8) sets how many files the auto-link pass links at once.
