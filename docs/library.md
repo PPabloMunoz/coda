@@ -45,10 +45,13 @@ A scan:
   link preserved.
 - Auto-links exactly-identifiable files: a file whose tags carry a
   MusicBrainz release-track ID that resolves to a known track gets the same
-  treatment as a manual link — tags rewritten, cover embedded, file moved
-  to its canonical library path. Everything else is left for the link
-  wizard (or the Link file button on an unlinked track row); nothing is
-  guessed.
+  treatment as a manual link — tags rewritten and cover embedded in one
+  atomic rewrite, file moved to its canonical library path. Everything else
+  is left for the link wizard (or the Link file button on an unlinked track
+  row); nothing is guessed. Candidates page from the database in batches of
+  200 and link with up to `autolink_workers` files in parallel (default 2,
+  `1` is serial); per-file and per-destination locks keep concurrent links
+  from overwriting each other.
 - Removes stale tag-write temp copies: `.coda-tag-*` files older than 24
   hours are deleted at the start of each scan (each removal is logged).
   Fresh ones are left alone so in-flight link operations are never
@@ -137,7 +140,9 @@ commits with the temp's owner. Extended attributes and ACLs are not
 preserved; the new file inherits the directory defaults. Linking runs one shared
 pipeline (manual link, refresh, and scan auto-link): the file moves to its
 canonical path first with no-replace semantics, then tags and cover are
-written and the database link is recorded. Same-filesystem moves keep the
+written together in a single atomic temp-copy + rename and the database
+link is recorded — one full copy, fsync, and ownership preservation per
+linked file instead of one for tags and another for the cover. Same-filesystem moves keep the
 file's inode (owner included); the copy fallback for cross-device or
 no-hard-link filesystems preserves the permission bits and, on Unix, the
 uid/gid best effort, like tag writes do. Each run holds a per-file
