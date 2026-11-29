@@ -381,3 +381,90 @@ func (st *Store) SetReleaseGroupActive(ctx context.Context, id string, active bo
 	}
 	return nil
 }
+
+// IsIgnored reports whether id has a permanent-deletion tombstone.
+func (st *Store) IsIgnored(ctx context.Context, id string) (bool, error) {
+	var ignored bool
+	if err := st.db.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM ignored WHERE id = ?)`, id,
+	).Scan(&ignored); err != nil {
+		return false, apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("check ignored: %w", err),
+		)
+	}
+	return ignored, nil
+}
+
+// AnyArtistInLibrary reports whether any of ids is an active library member.
+func (st *Store) AnyArtistInLibrary(ctx context.Context, ids []string) (bool, error) {
+	clean := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if strings.TrimSpace(id) != "" {
+			clean = append(clean, id)
+		}
+	}
+	if len(clean) == 0 {
+		return false, nil
+	}
+	args := make([]any, len(clean))
+	for i, id := range clean {
+		args[i] = id
+	}
+	var exists bool
+	if err := st.db.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM artists WHERE id IN (`+placeholders(len(clean))+`) AND active = 1 AND in_library = 1)`,
+		args...,
+	).Scan(&exists); err != nil {
+		return false, apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("check artist library: %w", err),
+		)
+	}
+	return exists, nil
+}
+
+// SaveReleaseGroup saves a single release group fetched by MBID. A
+// permanent-deletion tombstone blocks the insert with ErrForbidden. The
+// group is upserted via SaveFullRelease, so an existing switched release is
+// never overwritten; callers return early when the group already exists.
+func (st *Store) SaveReleaseGroup(ctx context.Context, p FullReleaseParams) error {
+	tx, err := st.db.BeginTx(ctx, nil)
+	if err != nil {
+		return apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("start tx: %w", err),
+		)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var ignored bool
+	if err := tx.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM ignored WHERE id = ? AND type = 'release_group')`, p.Group.ID,
+	).Scan(&ignored); err != nil {
+		return apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("check ignored group: %w", err),
+		)
+	}
+	if ignored {
+		return apperrors.ErrForbidden
+	}
+
+	if err := st.SaveFullRelease(ctx, tx, p); err != nil {
+		return err
+	}
+
+	if err := suppressIgnoredCollaboratorsTx(ctx, tx); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("commit save release group: %w", err),
+		)
+	}
+
+	return nil
+}

@@ -11,6 +11,11 @@ before upgrading and back up your database (see
 
 ### Added
 
+- Add a single release group by MBID from the Artists home: **Add release
+  group** (`POST /api/v1/release-groups`) stores that group with its
+  earliest release — the earliest official edition, or the earliest edition
+  of any status when there is no official one. Any primary type and any
+  status is accepted. The group's artist must already be in the library.
 - Switch-release dialog lists the group's official editions: the
   release-group page offers every switchable release from MusicBrainz
   (`GET /api/v1/release-groups/:id/releases`, oldest first with disambiguation,

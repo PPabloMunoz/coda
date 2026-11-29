@@ -458,3 +458,39 @@ func TestReplaceReleaseRemapsLinksByRecording(t *testing.T) {
 		t.Errorf("old release should be gone, got %v", err)
 	}
 }
+
+func TestSaveReleaseGroup(t *testing.T) {
+	st := newTestStore(t)
+	_ = st.CreateArtist(ctx(), Artist{ID: testArtistID, Name: "Test Artist"})
+
+	inLib, err := st.AnyArtistInLibrary(ctx(), []string{testArtistID})
+	if err != nil || !inLib {
+		t.Fatalf("AnyArtistInLibrary = %v %v, want true nil", inLib, err)
+	}
+	if inLib, _ := st.AnyArtistInLibrary(ctx(), []string{"00000000-0000-4000-8000-000000000000"}); inLib {
+		t.Error("unknown artist should not be in library")
+	}
+	if inLib, _ := st.AnyArtistInLibrary(ctx(), nil); inLib {
+		t.Error("empty ids should not be in library")
+	}
+
+	p := testRelease(testTrackID, testRelID, testGroupID)
+	if err := st.SaveReleaseGroup(ctx(), p); err != nil {
+		t.Fatalf("SaveReleaseGroup = %v", err)
+	}
+	if _, err := st.GetReleaseGroup(ctx(), testGroupID); err != nil {
+		t.Fatalf("GetReleaseGroup = %v", err)
+	}
+
+	// Tombstoned group blocks save with FORBIDDEN.
+	if err := st.DeleteReleaseGroup(ctx(), testGroupID, true); err != nil {
+		t.Fatalf("DeleteReleaseGroup permanent = %v", err)
+	}
+	ignored, err := st.IsIgnored(ctx(), testGroupID)
+	if err != nil || !ignored {
+		t.Fatalf("IsIgnored = %v %v, want true nil", ignored, err)
+	}
+	if err := st.SaveReleaseGroup(ctx(), p); !apperrors.Is(err, apperrors.ErrForbidden) {
+		t.Errorf("tombstoned save = %v, want FORBIDDEN", err)
+	}
+}

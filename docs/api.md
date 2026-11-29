@@ -399,6 +399,7 @@ MusicBrainz, so callers do not need their own throttling.
 | Method | Path                         | Purpose                            |
 |--------|------------------------------|------------------------------------|
 | GET    | `/release-groups`            | List release groups                |
+| POST   | `/release-groups`            | Add one group by MBID              |
 | GET    | `/release-groups/:id`        | One release group                  |
 | GET    | `/release-groups/:id/releases` | Official editions of the group   |
 | GET    | `/release-groups/:id/cover`  | Cover of the group's release       |
@@ -435,6 +436,22 @@ saved for the group. One release per group is enforced by the schema.
 `active` is `1` normally and `0` when the group is skipped: skipped groups
 stay listed but are excluded from the artist linked/total track counts and
 render gray under a Skipped legend bucket.
+
+### `POST /release-groups`
+
+```json
+{"id": "<musicbrainz release-group MBID>"}
+```
+
+Adds a single release group by MBID. Any primary type and any release
+status is accepted: the kept release is the earliest official edition,
+falling back to the earliest edition of any status when the group has no
+official release. The group's credited artist must already be a library
+member, so the group is always reachable from an artist page. Returns
+`201` with the stored group; an already-stored group returns `200`.
+`400` when the MBID is malformed or no credited artist is in the library,
+`403` when the group was permanently deleted, `404` when MusicBrainz has
+no such group or the group has no releases, `502` on MusicBrainz failure.
 
 ### `PATCH /release-groups/:id/active`
 

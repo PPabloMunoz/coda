@@ -253,6 +253,12 @@ export const api = {
     collectAll((limit, offset) =>
       listReleaseGroupsPage(limit, offset, options),
     ),
+  addReleaseGroup: (id) =>
+    fetch('/api/v1/release-groups', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    }),
   getReleaseGroup: (id) =>
     request(`/api/v1/release-groups/${encodeURIComponent(id)}`),
   listGroupReleases: (groupId) =>

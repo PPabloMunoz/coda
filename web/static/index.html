@@ -94,6 +94,9 @@
           <button class="btn btn--secondary" id="refresh" type="button">
             Refresh list
           </button>
+          <button class="btn btn--secondary" id="add-group-open" type="button">
+            Add release group
+          </button>
           <button class="btn btn--primary" id="add-open" type="button">
             Add artist
           </button>
@@ -191,6 +194,54 @@
             </button>
             <button class="btn btn--primary" id="add-submit" type="submit">
               Add artist
+            </button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog id="add-group-dialog" aria-labelledby="add-group-title">
+        <form class="dialog__panel" id="add-group-form">
+          <div class="dialog__head">
+            <div>
+              <p class="eyebrow">New release group</p>
+              <h2 id="add-group-title">Add a release group</h2>
+            </div>
+            <button
+              class="icon-btn"
+              id="add-group-close"
+              type="button"
+              aria-label="Close"
+            >
+              ×
+            </button>
+          </div>
+
+          <p class="dialog__copy">
+            Paste a release-group MBID and Coda adds that group with its
+            earliest release. Any type and any status works. The group’s
+            artist must already be in your library.
+          </p>
+
+          <label class="field">
+            <span>MusicBrainz release-group ID</span>
+            <input
+              id="group-mbid"
+              name="group-mbid"
+              placeholder="e.g. 1b022e01-4da6-387b-8658-8678046e4cef"
+              autocomplete="off"
+              spellcheck="false"
+              required
+            />
+          </label>
+
+          <p class="form-status" id="add-group-status" role="status"></p>
+
+          <div class="dialog__actions">
+            <button class="btn btn--ghost" id="add-group-cancel" type="button">
+              Cancel
+            </button>
+            <button class="btn btn--primary" id="add-group-submit" type="submit">
+              Add release group
             </button>
           </div>
         </form>

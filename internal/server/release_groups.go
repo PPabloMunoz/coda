@@ -18,6 +18,10 @@ type updateReleaseBody struct {
 	NewReleaseID string `json:"new_release_id"`
 }
 
+type postReleaseGroupBody struct {
+	ID string `json:"id"`
+}
+
 type setReleaseGroupActiveBody struct {
 	Active *bool `json:"active"`
 }
@@ -146,6 +150,149 @@ func (h *Handler) getGroupReleases(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, response)
+}
+
+// postReleaseGroup adds a single release group by MBID. Any primary type
+// and any release status are accepted: the earliest official edition is
+// kept, falling back to the earliest edition of any status when the group
+// has no official release. The group's credited artist must already be a
+// library member; otherwise the request is rejected so the group is always
+// reachable from an artist page. An already-stored group returns 200, a
+// tombstoned group 403, an unknown group or one without releases 404.
+func (h *Handler) postReleaseGroup(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	var body postReleaseGroupBody
+	if err := c.ShouldBindBodyWith(&body, binding.JSON); err != nil {
+		h.writeAppError(c, apperrors.Wrap(
+			apperrors.ErrInvalidInput,
+			fmt.Errorf("body invalid: %w", err)),
+		)
+		return
+	}
+
+	groupID, err := requireMBID(body.ID)
+	if err != nil {
+		h.writeAppError(c, err)
+		return
+	}
+
+	if existing, err := h.st.GetReleaseGroup(ctx, groupID); err == nil {
+		c.JSON(http.StatusOK, existing)
+		return
+	} else if !apperrors.Is(err, apperrors.ErrNotFound) {
+		h.writeAppError(c, err)
+		return
+	}
+
+	if ignored, err := h.st.IsIgnored(ctx, groupID); err != nil {
+		h.writeAppError(c, err)
+		return
+	} else if ignored {
+		h.writeAppError(c, apperrors.ErrForbidden)
+		return
+	}
+
+	mbGroup, err := h.mb.GetReleaseGroupByID(ctx, groupID)
+	if err != nil {
+		if apperrors.Is(err, apperrors.ErrNotFound) {
+			h.writeAppError(c, err)
+			return
+		}
+		h.writeAppError(c, apperrors.Wrap(
+			apperrors.ErrMusicBrainzFailed,
+			fmt.Errorf("fetch release group: %w", err),
+		))
+		return
+	}
+	if strings.TrimSpace(mbGroup.Title) == "" {
+		h.writeAppError(c, apperrors.Wrap(
+			apperrors.ErrInvalidInput,
+			fmt.Errorf("release group has no title"),
+		))
+		return
+	}
+
+	artistIDs := make([]string, 0, len(mbGroup.ArtistCredit))
+	for _, credit := range mbGroup.ArtistCredit {
+		if strings.TrimSpace(credit.Artist.ID) != "" {
+			artistIDs = append(artistIDs, credit.Artist.ID)
+		}
+	}
+	inLibrary, err := h.st.AnyArtistInLibrary(ctx, artistIDs)
+	if err != nil {
+		h.writeAppError(c, err)
+		return
+	}
+	if !inLibrary {
+		h.writeAppError(c, apperrors.Wrap(
+			apperrors.ErrInvalidInput,
+			fmt.Errorf("release group artist not in library"),
+		))
+		return
+	}
+
+	summaries, err := h.mb.BrowseReleasesByGroupAnyStatus(ctx, groupID)
+	if err != nil {
+		if apperrors.Is(err, apperrors.ErrNotFound) {
+			h.writeAppError(c, err)
+			return
+		}
+		h.writeAppError(c, apperrors.Wrap(
+			apperrors.ErrMusicBrainzFailed,
+			fmt.Errorf("list group releases: %w", err),
+		))
+		return
+	}
+	if len(summaries) == 0 {
+		h.writeAppError(c, apperrors.Wrap(
+			apperrors.ErrNotFound,
+			fmt.Errorf("release group has no releases"),
+		))
+		return
+	}
+	chosen := summaries[0].ID
+	for _, s := range summaries {
+		if strings.EqualFold(strings.TrimSpace(s.Status), "official") {
+			chosen = s.ID
+			break
+		}
+	}
+
+	full, err := h.mb.GetReleaseByIDAnyStatus(ctx, groupID, chosen)
+	if err != nil {
+		if apperrors.Is(err, apperrors.ErrNotFound) ||
+			apperrors.Is(err, apperrors.ErrInvalidInput) {
+			h.writeAppError(c, err)
+			return
+		}
+		h.writeAppError(c, apperrors.Wrap(
+			apperrors.ErrMusicBrainzFailed,
+			fmt.Errorf("fetch release: %w", err),
+		))
+		return
+	}
+
+	stRelease := tasks.FullReleaseFromMB(*full)
+	if err := h.st.SaveReleaseGroup(ctx, stRelease); err != nil {
+		h.writeAppError(c, err)
+		return
+	}
+
+	h.queue.EnqueuePrefetchCover(stRelease.ID)
+	for _, entry := range stRelease.Group.Credit {
+		if strings.TrimSpace(entry.ArtistID) != "" {
+			h.queue.EnqueuePrefetchArtistCover(entry.ArtistID)
+		}
+	}
+
+	group, err := h.st.GetReleaseGroup(ctx, groupID)
+	if err != nil {
+		h.writeAppError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusCreated, group)
 }
 
 // replaceRelease swaps a group's kept release for another official release in the same group.
