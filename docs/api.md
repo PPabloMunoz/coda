@@ -230,6 +230,7 @@ include files under currently configured roots.
 | POST   | `/files/:id/link`        | Link to a track (writes tags, moves)  |
 | DELETE | `/files/:id/link`        | Unlink (clears tags, keeps file)      |
 | POST   | `/files/:id/refresh`     | Re-apply tags/cover/move for the link |
+| POST   | `/files/:id/switch-release` | Save the release tagged on an unlinked file |
 
 ### `GET /files`
 
@@ -255,6 +256,8 @@ File objects:
   "format_hint": "mp3",
   "scanned_at": "2026-01-01T10:00:00Z",
   "track_id": "b10b5e0a-...",
+  "mb_release_group_id": "f1a2...",
+  "mb_release_id": "ab5a...",
   "track": { "id": "b10b5e0a-...", "title": "...", "release": {...},
              "group": {...}, "credit": [...], "recording_id": "..." }
 }
@@ -262,6 +265,10 @@ File objects:
 
 `track_id` is `null` while unlinked; `track` appears only with
 `include=track`. A missing id or a file under a removed root is 404.
+`mb_release_group_id` and `mb_release_id` echo the file's
+`MUSICBRAINZ_RELEASEGROUPID` and `MUSICBRAINZ_ALBUMID` tags (validated
+lowercase MBIDs, `null` when absent or not read yet). They are tag evidence,
+not a link: the tagged release need not be the group's saved release.
 `mtime_ns` is the file's modification time as Unix nanoseconds (an integer
 for change detection, not a display clock). All other timestamps in the API
 (`scanned_at`, `created_at`, `deleted_at`, `fetched_at`, `checked_at`,
@@ -306,6 +313,33 @@ under a removed root answers `404 NOT_FOUND`. `POST
 /files/:id/refresh` re-applies tags, cover, and the move for the file's
 current link (`204`; `404` for a missing file or a file under a removed
 root, `400` if the file is not linked).
+
+### `POST /files/:id/switch-release`
+
+Reads the file's tags and replaces the saved release of its tagged
+release-group with the tagged release. This is the Unlinked page's
+tag-driven switch; the file must be unlinked and stays unlinked afterwards.
+Both `MUSICBRAINZ_RELEASEGROUPID` and `MUSICBRAINZ_ALBUMID` must be valid
+MBIDs. Any release status is accepted, and the tagged release must belong to
+the tagged group.
+
+Unlike `PUT /release-groups/:id/update`, this path never remaps or unlinks
+local files: the group's currently saved release must have **no** linked
+files, otherwise the switch is refused with `409 ALREADY_EXISTS` and nothing
+changes. The old release's cached cover is dropped and the new release's
+cover is prefetched.
+
+```json
+{"changed": true, "group_id": "...", "release_id": "...",
+ "release_title": "..."}
+```
+
+`changed` is `false` when the tagged release is already saved (the request
+is a no-op). Errors: `400 INVALID_INPUT` for missing/invalid tags or a
+release that belongs to another group, `404 NOT_FOUND` for a missing file, a
+group with no saved release, or an unknown release, `409 ALREADY_EXISTS` for
+an already-linked file or a saved release with linked files, `502
+MUSICBRAINZ_FAILED` on MusicBrainz failure.
 
 ## Artists
 

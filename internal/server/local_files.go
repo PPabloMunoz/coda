@@ -14,6 +14,7 @@ import (
 	"github.com/ppablomunoz/coda/internal/store"
 	"github.com/ppablomunoz/coda/internal/tags"
 	"github.com/ppablomunoz/coda/internal/tasks"
+	"github.com/ppablomunoz/coda/internal/utils"
 )
 
 // getLocalFiles lists scanned files with linked/unlinked, query, format, and track filters.
@@ -222,6 +223,131 @@ func (h *Handler) refreshLocalFile(c *gin.Context) {
 
 	h.log.Infof("refresh file=%d track=%q done in %s", localFileID, trackID, time.Since(start))
 	c.JSON(http.StatusNoContent, nil)
+}
+
+type switchFileReleaseResponse struct {
+	Changed      bool   `json:"changed"`
+	GroupID      string `json:"group_id"`
+	ReleaseID    string `json:"release_id"`
+	ReleaseTitle string `json:"release_title,omitempty"`
+}
+
+// switchFileRelease replaces the saved release of the group tagged on an
+// unlinked file with the file's tagged release. It is deliberately stricter
+// than the release-group switch: the outgoing release must have no linked
+// files, so no local file is remapped or unlinked. Any release status is
+// accepted (the file's tags are authoritative), and the file itself stays
+// unlinked.
+func (h *Handler) switchFileRelease(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	localFileID, err := requireLocalFileID(c.Param("id"))
+	if err != nil {
+		h.writeAppError(c, err)
+		return
+	}
+
+	// Serialize with link/unlink/refresh for this file: another request must
+	// not change its tags or link state between the read below and the switch.
+	unlock := tasks.LockFileOp(localFileID)
+	defer unlock()
+
+	file, err := h.st.GetFile(ctx, localFileID, false)
+	if err != nil {
+		h.writeAppError(c, err)
+		return
+	}
+	if file.TrackID != nil {
+		h.writeAppError(c, apperrors.Wrap(
+			apperrors.ErrAlreadyExists,
+			fmt.Errorf("file %d is already linked", localFileID),
+		))
+		return
+	}
+
+	snap, err := tags.Read(file.Path)
+	if err != nil {
+		h.writeAppError(c, apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("switch file=%d read tags: %w", localFileID, err),
+		))
+		return
+	}
+
+	groupID := strings.TrimSpace(snap.MBReleaseGroupID)
+	releaseID := strings.TrimSpace(snap.MBAlbumID)
+	if utils.ValidateMBID(groupID) != nil || utils.ValidateMBID(releaseID) != nil {
+		h.writeAppError(c, apperrors.Wrap(
+			apperrors.ErrInvalidInput,
+			fmt.Errorf("file %d has no usable release-group and release MBIDs", localFileID),
+		))
+		return
+	}
+
+	currentID, err := h.st.GetReleaseIDOfGroup(ctx, groupID)
+	if err != nil {
+		h.writeAppError(c, fmt.Errorf("switch file=%d group=%q: %w", localFileID, groupID, err))
+		return
+	}
+	if currentID == releaseID {
+		c.JSON(http.StatusOK, switchFileReleaseResponse{
+			Changed:   false,
+			GroupID:   groupID,
+			ReleaseID: releaseID,
+		})
+		return
+	}
+
+	// Fail before the MusicBrainz round-trip when the outgoing release still
+	// has links. ReplaceReleaseIfNoLinkedFiles rechecks inside the tx.
+	hasLinks, err := h.st.ReleaseHasLinkedFiles(ctx, currentID)
+	if err != nil {
+		h.writeAppError(c, err)
+		return
+	}
+	if hasLinks {
+		h.writeAppError(c, apperrors.Wrap(
+			apperrors.ErrAlreadyExists,
+			fmt.Errorf("release %s has linked files", currentID),
+		))
+		return
+	}
+
+	newRelease, err := h.mb.GetReleaseByIDAnyStatus(ctx, groupID, releaseID)
+	if err != nil {
+		if apperrors.Is(err, apperrors.ErrNotFound) ||
+			apperrors.Is(err, apperrors.ErrInvalidInput) {
+			h.writeAppError(c, err)
+			return
+		}
+		h.writeAppError(c, apperrors.Wrap(
+			apperrors.ErrMusicBrainzFailed,
+			fmt.Errorf("switch file=%d fetch release: %w", localFileID, err),
+		))
+		return
+	}
+
+	start := time.Now()
+	stRelease := tasks.FullReleaseFromMB(*newRelease)
+	if err := h.st.ReplaceReleaseIfNoLinkedFiles(ctx, groupID, stRelease); err != nil {
+		h.writeAppError(c, err)
+		return
+	}
+
+	// The outgoing release's cached cover no longer belongs to the group.
+	_ = h.st.DeleteCover(ctx, currentID)
+	h.removeCoverFiles(currentID)
+	// Warm the cover for the next link attempt; best-effort and low priority.
+	h.queue.EnqueuePrefetchCover(releaseID)
+
+	h.log.Infof("switch file=%d group=%q release=%q done in %s",
+		localFileID, groupID, releaseID, time.Since(start))
+	c.JSON(http.StatusOK, switchFileReleaseResponse{
+		Changed:      true,
+		GroupID:      groupID,
+		ReleaseID:    releaseID,
+		ReleaseTitle: stRelease.Title,
+	})
 }
 
 // requireLocalFileID validates a numeric file id path param, mapping failures to ErrInvalidID.

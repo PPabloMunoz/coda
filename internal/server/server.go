@@ -86,6 +86,7 @@ func NewHandler(l *utils.Logger, st *store.Store, mb *musicbrainz.Client, q *tas
 	v1.POST("/files/:id/link", handler.link)
 	v1.DELETE("/files/:id/link", handler.unlink)
 	v1.POST("/files/:id/refresh", handler.refreshLocalFile)
+	v1.POST("/files/:id/switch-release", handler.switchFileRelease)
 
 	// Artists
 	v1.GET("/artists", handler.getArtists)

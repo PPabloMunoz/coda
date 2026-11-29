@@ -3,8 +3,10 @@
 
 import {
   api,
+  ApiError,
   creditName,
   fmtDuration,
+  MBID_RE,
   pageParams,
 } from './api.js';
 import {
@@ -117,6 +119,29 @@ function initLinkPage() {
     linkButton.type = 'button';
     linkButton.addEventListener('click', () => openWizard(file));
     actions.append(linkButton);
+
+    // Tag-driven release switch: only meaningful when the file carries both
+    // MBIDs. The server re-reads the tags and refuses when the outgoing
+    // release still has linked files.
+    if (
+      MBID_RE.test(file.mb_release_group_id || '') &&
+      MBID_RE.test(file.mb_release_id || '')
+    ) {
+      const switchButton = el(
+        'button',
+        'btn btn--sm btn--secondary btn--icon btn--icon-repeat',
+        'Use tagged release',
+      );
+      switchButton.type = 'button';
+      switchButton.title =
+        'Replace the group’s saved release with the release tagged on this file';
+      switchButton.addEventListener(
+        'click',
+        () => void switchTaggedRelease(file, switchButton),
+      );
+      actions.append(switchButton);
+    }
+
     actions.append(
       link(
         `/file?id=${file.id}`,
@@ -127,6 +152,75 @@ function initLinkPage() {
 
     row.append(format, main, actions);
     return row;
+  }
+
+  // switchTaggedRelease makes the release tagged on an unlinked file the
+  // group's saved release. The saved release must have no linked files: this
+  // path never remaps or unlinks existing links. The file itself stays
+  // unlinked afterwards.
+  async function switchTaggedRelease(file, button) {
+    const groupID = file.mb_release_group_id || '';
+    const releaseID = file.mb_release_id || '';
+    if (!MBID_RE.test(groupID) || !MBID_RE.test(releaseID)) return;
+
+    setBusy(button, true, 'Checking…');
+    try {
+      const saved = await api.getReleaseByGroup(groupID, true);
+      if (!saved) {
+        toast('No release is saved for that group yet.', 'info');
+        return;
+      }
+      if (saved.id === releaseID) {
+        toast('That release is already the saved release.', 'info');
+        return;
+      }
+
+      const linked = (saved.tracks ?? []).reduce(
+        (count, track) => count + (track.files?.length ?? 0),
+        0,
+      );
+      if (linked > 0) {
+        toast(
+          `“${saved.group?.title || 'That group'}” still has linked files. Unlink them first, or switch from the release group page.`,
+          'error',
+        );
+        return;
+      }
+
+      const groupTitle = saved.group?.title || groupID;
+      const name = baseName(file.path);
+      if (
+        !window.confirm(
+          `Switch the saved release for “${groupTitle}” to the release tagged on “${name}”? The file stays unlinked.`,
+        )
+      ) {
+        return;
+      }
+
+      setBusy(button, true, 'Switching…');
+      const result = await api.switchFileRelease(file.id);
+      if (result?.changed === false) {
+        toast('That release is already the saved release.', 'info');
+        return;
+      }
+      toast(
+        result?.release_title
+          ? `Saved release switched to “${result.release_title}”. The file is still unlinked.`
+          : 'Saved release switched. The file is still unlinked.',
+        'ok',
+      );
+      await loadFiles();
+    } catch (error) {
+      let message =
+        error instanceof Error ? error.message : String(error);
+      if (error instanceof ApiError && error.status === 409) {
+        message =
+          'The saved release still has linked files. Unlink them first, or switch from the release group page.';
+      }
+      toast(`Could not switch release: ${message}`, 'error');
+    } finally {
+      setBusy(button, false);
+    }
   }
 
   function updateStats() {

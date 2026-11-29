@@ -14,7 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ppablomunoz/coda/internal/musicbrainz"
 	"github.com/ppablomunoz/coda/internal/store"
+	"github.com/ppablomunoz/coda/internal/tags"
 	"github.com/ppablomunoz/coda/internal/utils"
 )
 
@@ -23,6 +25,10 @@ const (
 	linkTestGroupID  = "11111111-2222-4333-8444-555555555555"
 	linkTestRelID    = "33333333-4444-4555-b666-777777777777"
 	linkTestTrackID  = "55555555-6666-4777-b888-999999999999"
+
+	switchTestRelID   = "88888888-9999-4aaa-bbbb-cccccccccccc"
+	switchTestTrackID = "99999999-aaaa-4bbb-8ccc-dddddddddddd"
+	switchTestRecID   = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
 )
 
 func writeLinkWav(t *testing.T, path string) {
@@ -82,10 +88,59 @@ func seedLinkRelease(t *testing.T, st *store.Store) {
 	}
 }
 
+// mockSwitchRelease serves the tagged release from MusicBrainz. Status is a
+// parameter so the any-status policy is covered by the same fixture.
+func mockSwitchRelease(env *testEnv, status string) {
+	env.mbMux.HandleFunc("/release/"+switchTestRelID, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(musicbrainz.Release{
+			ID: switchTestRelID, Title: "Tagged Release", Status: status,
+			ReleaseGroup: musicbrainz.ReleaseGroup{
+				ID: linkTestGroupID, Title: "Link Group", PrimaryType: "Album",
+			},
+			Media: []musicbrainz.Medium{{Position: 1, Tracks: []musicbrainz.ReleaseTrack{{
+				ID: switchTestTrackID, Position: 1, Number: "1", Title: "Tagged Track",
+				Recording: musicbrainz.RecordingRef{ID: switchTestRecID},
+			}}}},
+		})
+	})
+}
+
 func syncLinkWav(t *testing.T, st *store.Store, root, name string) (int64, string) {
 	t.Helper()
 	path := filepath.Join(root, name)
 	writeLinkWav(t, path)
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat = %v", err)
+	}
+	if _, err := st.SyncLocalFiles(context.Background(), []store.ScannedFile{{
+		LibraryRoot: root, Path: path,
+		SizeBytes: fi.Size(), MtimeNs: fi.ModTime().UnixNano(), FormatHint: "wav",
+	}}, time.Now().UTC().Format(time.RFC3339), store.SyncOptions{}); err != nil {
+		t.Fatalf("SyncLocalFiles = %v", err)
+	}
+	files, _, err := st.ListFiles(context.Background(), store.FileListOptions{PageOptions: store.PageOptions{Limit: 100}})
+	if err != nil {
+		t.Fatalf("ListFiles = %v", err)
+	}
+	for _, f := range files {
+		if f.Path == path {
+			return f.ID, f.Path
+		}
+	}
+	t.Fatalf("synced file %q not found", path)
+	return 0, ""
+}
+
+// syncTaggedWav creates a WAV with the given MusicBrainz tags and scans it,
+// so the handler under test reads the same evidence the Unlinked page shows.
+func syncTaggedWav(t *testing.T, st *store.Store, root, name string, snap tags.Snapshot) (int64, string) {
+	t.Helper()
+	path := filepath.Join(root, name)
+	writeLinkWav(t, path)
+	if err := tags.WriteTags(path, tags.ToMap(&snap)); err != nil {
+		t.Fatalf("WriteTags = %v", err)
+	}
 	fi, err := os.Stat(path)
 	if err != nil {
 		t.Fatalf("stat = %v", err)
@@ -333,6 +388,160 @@ func TestLinkOccupiedDestinationIs409(t *testing.T) {
 	}
 	if _, err := os.Stat(pathB); err != nil {
 		t.Errorf("loser file missing at %q: %v", pathB, err)
+	}
+}
+
+// TestSwitchFileReleaseHappyPath switches a group's saved release to the
+// release tagged on an unlinked file and leaves the file unlinked.
+func TestSwitchFileReleaseHappyPath(t *testing.T) {
+	root := t.TempDir()
+	env := newTestEnv(t, root)
+	seedLinkRelease(t, env.st)
+
+	fileID, _ := syncTaggedWav(t, env.st, root, "tagged.wav", tags.Snapshot{
+		Title:            "Tagged Track",
+		MBReleaseGroupID: linkTestGroupID,
+		MBAlbumID:        switchTestRelID,
+		MBReleaseTrackID: switchTestTrackID,
+	})
+	mockSwitchRelease(env, "Official")
+
+	w := doRequest(t, env.router, "POST",
+		"/api/v1/files/"+itoa(fileID)+"/switch-release", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("switch = %d, want 200 (%s)", w.Code, w.Body.String())
+	}
+	var body struct {
+		Changed      bool   `json:"changed"`
+		ReleaseID    string `json:"release_id"`
+		ReleaseTitle string `json:"release_title"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode = %v", err)
+	}
+	if !body.Changed || body.ReleaseID != switchTestRelID || body.ReleaseTitle != "Tagged Release" {
+		t.Errorf("response = %+v", body)
+	}
+
+	gotID, err := env.st.GetReleaseIDOfGroup(context.Background(), linkTestGroupID)
+	if err != nil {
+		t.Fatalf("GetReleaseIDOfGroup = %v", err)
+	}
+	if gotID != switchTestRelID {
+		t.Errorf("saved release = %q, want %q", gotID, switchTestRelID)
+	}
+	if _, err := env.st.GetRelease(context.Background(), linkTestRelID, false); err == nil {
+		t.Error("outgoing release still present")
+	}
+	row, err := env.st.GetFile(context.Background(), fileID, false)
+	if err != nil {
+		t.Fatalf("GetFile = %v", err)
+	}
+	if row.TrackID != nil {
+		t.Errorf("file track = %v, want unlinked", row.TrackID)
+	}
+}
+
+// TestSwitchFileReleaseAcceptsNonOfficial confirms the tag-driven path
+// accepts any release status, unlike the release-group picker.
+func TestSwitchFileReleaseAcceptsNonOfficial(t *testing.T) {
+	root := t.TempDir()
+	env := newTestEnv(t, root)
+	seedLinkRelease(t, env.st)
+	fileID, _ := syncTaggedWav(t, env.st, root, "bootleg.wav", tags.Snapshot{
+		MBReleaseGroupID: linkTestGroupID,
+		MBAlbumID:        switchTestRelID,
+	})
+	mockSwitchRelease(env, "Bootleg")
+
+	w := doRequest(t, env.router, "POST",
+		"/api/v1/files/"+itoa(fileID)+"/switch-release", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("switch bootleg = %d, want 200 (%s)", w.Code, w.Body.String())
+	}
+	gotID, err := env.st.GetReleaseIDOfGroup(context.Background(), linkTestGroupID)
+	if err != nil {
+		t.Fatalf("GetReleaseIDOfGroup = %v", err)
+	}
+	if gotID != switchTestRelID {
+		t.Errorf("saved release = %q, want %q", gotID, switchTestRelID)
+	}
+}
+
+// TestSwitchFileReleaseRefusesLinkedRelease is the strict guard: the saved
+// release still has a linked file, so nothing changes.
+func TestSwitchFileReleaseRefusesLinkedRelease(t *testing.T) {
+	root := t.TempDir()
+	env := newTestEnv(t, root)
+	seedLinkRelease(t, env.st)
+
+	linkedID, linkedPath := syncLinkWav(t, env.st, root, "linked.wav")
+	linked, err := env.st.GetFile(context.Background(), linkedID, false)
+	if err != nil {
+		t.Fatalf("GetFile linked = %v", err)
+	}
+	if err := env.st.Link(context.Background(), linkedID, linkTestTrackID,
+		linkedPath, linked.SizeBytes, linked.MtimeNs); err != nil {
+		t.Fatalf("Link = %v", err)
+	}
+
+	fileID, _ := syncTaggedWav(t, env.st, root, "tagged.wav", tags.Snapshot{
+		MBReleaseGroupID: linkTestGroupID,
+		MBAlbumID:        switchTestRelID,
+	})
+	mockSwitchRelease(env, "Official")
+
+	w := doRequest(t, env.router, "POST",
+		"/api/v1/files/"+itoa(fileID)+"/switch-release", nil)
+	assertAPIError(t, w, http.StatusConflict, "ALREADY_EXISTS")
+
+	gotID, err := env.st.GetReleaseIDOfGroup(context.Background(), linkTestGroupID)
+	if err != nil {
+		t.Fatalf("GetReleaseIDOfGroup = %v", err)
+	}
+	if gotID != linkTestRelID {
+		t.Errorf("saved release = %q, want unchanged %q", gotID, linkTestRelID)
+	}
+	row, err := env.st.GetFile(context.Background(), fileID, false)
+	if err != nil {
+		t.Fatalf("GetFile tagged = %v", err)
+	}
+	if row.TrackID != nil {
+		t.Errorf("tagged file track = %v, want unlinked", row.TrackID)
+	}
+}
+
+// TestSwitchFileReleaseRequiresTags rejects files without both MBIDs.
+func TestSwitchFileReleaseRequiresTags(t *testing.T) {
+	root := t.TempDir()
+	env := newTestEnv(t, root)
+	fileID, _ := syncLinkWav(t, env.st, root, "untagged.wav")
+
+	w := doRequest(t, env.router, "POST",
+		"/api/v1/files/"+itoa(fileID)+"/switch-release", nil)
+	assertAPIError(t, w, http.StatusBadRequest, "INVALID_INPUT")
+}
+
+// TestSwitchFileReleaseMissingGroup answers 404 when the tagged group was
+// never imported, and leaves the file alone.
+func TestSwitchFileReleaseMissingGroup(t *testing.T) {
+	const missingGroupID = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
+	root := t.TempDir()
+	env := newTestEnv(t, root)
+	fileID, _ := syncTaggedWav(t, env.st, root, "orphan.wav", tags.Snapshot{
+		MBReleaseGroupID: missingGroupID,
+		MBAlbumID:        switchTestRelID,
+	})
+
+	w := doRequest(t, env.router, "POST",
+		"/api/v1/files/"+itoa(fileID)+"/switch-release", nil)
+	assertAPIError(t, w, http.StatusNotFound, "NOT_FOUND")
+	row, err := env.st.GetFile(context.Background(), fileID, false)
+	if err != nil {
+		t.Fatalf("GetFile = %v", err)
+	}
+	if row.TrackID != nil {
+		t.Errorf("file track = %v, want unlinked", row.TrackID)
 	}
 }
 
