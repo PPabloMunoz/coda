@@ -131,7 +131,46 @@ func (c *Client) BrowseReleasesByArtist(ctx context.Context, id string, fn func(
 // returned, not by limit. Summaries carry no tracklists, only the metadata
 // the switch-release picker needs to tell editions apart.
 func (c *Client) BrowseReleasesByGroup(ctx context.Context, groupID string) ([]ReleaseSummary, error) {
-	var out []ReleaseSummary
+	releases, err := c.browseGroupReleases(ctx, groupID, true)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ReleaseSummary, 0, len(releases))
+	for _, r := range releases {
+		out = append(out, summarizeRelease(r))
+	}
+	sortSummaries(out)
+	if out == nil {
+		out = []ReleaseSummary{}
+	}
+	return out, nil
+}
+
+// BrowseReleasesByGroupAnyStatus lists every edition of one release group
+// regardless of status (official, bootleg, promotion, pseudo-release, …),
+// oldest first with undated editions last. Used when adding a single group
+// by MBID, where any type/status is acceptable.
+func (c *Client) BrowseReleasesByGroupAnyStatus(ctx context.Context, groupID string) ([]ReleaseSummary, error) {
+	releases, err := c.browseGroupReleases(ctx, groupID, false)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ReleaseSummary, 0, len(releases))
+	for _, r := range releases {
+		out = append(out, summarizeRelease(r))
+	}
+	sortSummaries(out)
+	if out == nil {
+		out = []ReleaseSummary{}
+	}
+	return out, nil
+}
+
+// browseGroupReleases pages /release?release-group=<id>, returning the raw
+// releases. When officialOnly it requests status=official from MusicBrainz
+// and drops non-official rows defensively; otherwise every status is kept.
+func (c *Client) browseGroupReleases(ctx context.Context, groupID string, officialOnly bool) ([]Release, error) {
+	var out []Release
 	offset := 0
 	for {
 		if err := ctx.Err(); err != nil {
@@ -139,7 +178,9 @@ func (c *Client) BrowseReleasesByGroup(ctx context.Context, groupID string) ([]R
 		}
 		q := url.Values{}
 		q.Set("release-group", groupID)
-		q.Set("status", "official")
+		if officialOnly {
+			q.Set("status", "official")
+		}
 		q.Set("inc", "media")
 		q.Set("limit", "100")
 		q.Set("offset", fmt.Sprintf("%d", offset))
@@ -151,16 +192,21 @@ func (c *Client) BrowseReleasesByGroup(ctx context.Context, groupID string) ([]R
 			return nil, fmt.Errorf("musicbrainz: releases: %w", err)
 		}
 		for _, r := range res.Releases {
-			if r.Status != "" && !strings.EqualFold(r.Status, "official") {
+			if officialOnly && r.Status != "" && !strings.EqualFold(r.Status, "official") {
 				continue
 			}
-			out = append(out, summarizeRelease(r))
+			out = append(out, r)
 		}
 		offset += len(res.Releases)
 		if offset >= res.Count || len(res.Releases) == 0 {
 			break
 		}
 	}
+	return out, nil
+}
+
+// sortSummaries orders edition summaries oldest first with undated last.
+func sortSummaries(out []ReleaseSummary) {
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Date != out[j].Date {
 			// Undated editions sort last; dated ones compare as ISO strings.
@@ -179,10 +225,6 @@ func (c *Client) BrowseReleasesByGroup(ctx context.Context, groupID string) ([]R
 		}
 		return out[i].ID < out[j].ID
 	})
-	if out == nil {
-		out = []ReleaseSummary{}
-	}
-	return out, nil
 }
 
 // summarizeRelease reduces a full release to the picker row: distinct medium
@@ -240,4 +282,35 @@ func (c *Client) GetReleaseByID(ctx context.Context, releaseGroupID, releaseID s
 		)
 	}
 	return &r, nil
+}
+
+// GetReleaseByIDAnyStatus fetches a single release with its parent
+// release-group and tracklist regardless of status. It still hard-fails
+// when the release does not belong to the expected release group.
+func (c *Client) GetReleaseByIDAnyStatus(ctx context.Context, releaseGroupID, releaseID string) (*Release, error) {
+	q := url.Values{}
+	q.Set("inc", "release-groups+recordings+artist-credits+media")
+	var r Release
+	if err := c.getJSON(ctx, "/release/"+releaseID, q, &r); err != nil {
+		return nil, fmt.Errorf("musicbrainz: release: %w", err)
+	}
+	if r.ReleaseGroup.ID != releaseGroupID {
+		return nil, apperrors.Wrap(
+			apperrors.ErrInvalidInput,
+			fmt.Errorf("musicbrainz: release %s belongs to release-group %s, not %s", releaseID, r.ReleaseGroup.ID, releaseGroupID),
+		)
+	}
+	return &r, nil
+}
+
+// GetReleaseGroupByID fetches a single release group with its artist
+// credits. A missing group surfaces as ErrNotFound via getJSON.
+func (c *Client) GetReleaseGroupByID(ctx context.Context, id string) (*ReleaseGroup, error) {
+	q := url.Values{}
+	q.Set("inc", "artist-credits")
+	var g ReleaseGroup
+	if err := c.getJSON(ctx, "/release-group/"+id, q, &g); err != nil {
+		return nil, fmt.Errorf("musicbrainz: release-group: %w", err)
+	}
+	return &g, nil
 }

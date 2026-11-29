@@ -230,6 +230,11 @@ in the metadata row.
 - Deleting a release group removes its release and tracks. A permanent
   delete tombstones the group so the next artist refresh or import skips
   it until allowed again.
+- Adding a single release group by MBID (Artists home → Add release group)
+  stores that group with its earliest release: the earliest official
+  edition, or the earliest edition of any status when there is no official
+  one. Any primary type and any status is accepted. The group's artist must
+  already be in the library; add the artist first when it is not.
 - Skipping a release group (artist page card or release-group page) keeps
   its release and tracks but excludes them from the artist linked/total
   track counts; the card renders gray and dimmed under a Skipped bucket.

@@ -106,6 +106,7 @@ func NewHandler(l *utils.Logger, st *store.Store, mb *musicbrainz.Client, q *tas
 
 	// Release Groups
 	v1.GET("/release-groups", handler.getReleaseGroups)
+	v1.POST("/release-groups", handler.postReleaseGroup)
 	v1.GET("/release-groups/:id", handler.getReleaseGroup)
 	v1.GET("/release-groups/:id/releases", handler.getGroupReleases)
 	v1.GET("/release-groups/:id/cover", handler.getReleaseGroupCover)

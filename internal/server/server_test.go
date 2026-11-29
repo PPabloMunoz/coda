@@ -574,3 +574,104 @@ func TestReplaceReleaseKeepsLinks(t *testing.T) {
 		t.Error("old release still present, want it replaced")
 	}
 }
+
+func TestPostReleaseGroup(t *testing.T) {
+	const (
+		artistID = "d5b32d03-2aaf-4baf-ba5d-3721d095b833"
+		groupID  = "11111111-2222-4333-8444-555555555555"
+		relID    = "33333333-4444-4555-b666-777777777777"
+		trackID  = "55555555-6666-4777-b888-999999999999"
+		recID    = "77777777-8888-4999-baaa-bbbbbbbbbbbb"
+	)
+	env := newTestEnv(t)
+	if err := env.st.CreateArtist(context.Background(), store.Artist{ID: artistID, Name: "Artist"}); err != nil {
+		t.Fatalf("CreateArtist = %v", err)
+	}
+	credit := []musicbrainz.ArtistCredit{{Name: "Artist", Artist: musicbrainz.Artist{ID: artistID, Name: "Artist"}}}
+	env.mbMux.HandleFunc("/release-group/"+groupID, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(musicbrainz.ReleaseGroup{
+			ID: groupID, Title: "Group", PrimaryType: "Album", ArtistCredit: credit,
+		})
+	})
+	env.mbMux.HandleFunc("/release", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"release-count": 1,
+			"releases": []musicbrainz.Release{
+				{ID: relID, Title: "Group", Status: "Bootleg", Date: "2020",
+					Media: []musicbrainz.Medium{{Position: 1, Format: "CD", TrackCount: 1}}},
+			},
+		})
+	})
+	env.mbMux.HandleFunc("/release/"+relID, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(musicbrainz.Release{
+			ID: relID, Title: "Group", Status: "Bootleg", Date: "2020",
+			ArtistCredit: credit,
+			ReleaseGroup: musicbrainz.ReleaseGroup{ID: groupID, Title: "Group", PrimaryType: "Album", ArtistCredit: credit},
+			Media: []musicbrainz.Medium{{Position: 1, Format: "CD", Tracks: []musicbrainz.ReleaseTrack{{
+				ID: trackID, Position: 1, Number: "1", Title: "Track",
+				Recording: musicbrainz.RecordingRef{ID: recID},
+			}}}},
+		})
+	})
+
+	w := doRequest(t, env.router, "POST", "/api/v1/release-groups", map[string]string{"id": "bad"})
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("bad id = %d, want 400", w.Code)
+	}
+
+	// Non-official status is accepted.
+	w = doRequest(t, env.router, "POST", "/api/v1/release-groups", map[string]string{"id": groupID})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create = %d, want 201 (%s)", w.Code, w.Body.String())
+	}
+	if _, err := env.st.GetRelease(context.Background(), relID, false); err != nil {
+		t.Fatalf("release not saved: %v", err)
+	}
+
+	// Same group again returns the stored row without calling MusicBrainz again.
+	w = doRequest(t, env.router, "POST", "/api/v1/release-groups", map[string]string{"id": groupID})
+	if w.Code != http.StatusOK {
+		t.Errorf("dup = %d, want 200", w.Code)
+	}
+
+	// Permanently deleted groups stay gone with 403.
+	w = doRequest(t, env.router, "DELETE", "/api/v1/release-groups/"+groupID+"?permanent=true", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("permanent delete = %d", w.Code)
+	}
+	w = doRequest(t, env.router, "POST", "/api/v1/release-groups", map[string]string{"id": groupID})
+	if w.Code != http.StatusForbidden {
+		t.Errorf("tombstoned = %d, want 403", w.Code)
+	}
+}
+
+func TestPostReleaseGroupRequiresLibraryArtist(t *testing.T) {
+	const (
+		outsiderArtist = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+		outsiderGroup  = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff"
+	)
+	env := newTestEnv(t)
+	credit := []musicbrainz.ArtistCredit{{Name: "Outsider", Artist: musicbrainz.Artist{ID: outsiderArtist, Name: "Outsider"}}}
+	env.mbMux.HandleFunc("/release-group/"+outsiderGroup, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(musicbrainz.ReleaseGroup{
+			ID: outsiderGroup, Title: "Outsider Group", PrimaryType: "Single", ArtistCredit: credit,
+		})
+	})
+	w := doRequest(t, env.router, "POST", "/api/v1/release-groups", map[string]string{"id": outsiderGroup})
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("outsider artist = %d, want 400", w.Code)
+	}
+}
+
+func TestPostReleaseGroupNotFound(t *testing.T) {
+	const missingGroup = "cccccccc-dddd-4eee-8fff-000000000000"
+	env := newTestEnv(t)
+	// MusicBrainz 404 on the group lookup surfaces as 404.
+	env.mbMux.HandleFunc("/release-group/"+missingGroup, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})
+	w := doRequest(t, env.router, "POST", "/api/v1/release-groups", map[string]string{"id": missingGroup})
+	if w.Code != http.StatusNotFound {
+		t.Errorf("missing group = %d, want 404", w.Code)
+	}
+}

@@ -4,6 +4,7 @@
 import {
   api,
   extractMbid,
+  normMbid,
   MBID_RE,
 } from './api.js';
 import { artistCard } from './cards.js';
@@ -34,6 +35,11 @@ function initArtistsPage() {
   const artistResults = byId('artist-results');
   const addStatus = byId('add-status');
   const addSubmit = byId('add-submit');
+  const groupDialog = byId('add-group-dialog');
+  const groupForm = byId('add-group-form');
+  const groupMbidInput = byId('group-mbid');
+  const groupStatus = byId('add-group-status');
+  const groupSubmit = byId('add-group-submit');
 
   let artists = [];
   let loadToken = 0;
@@ -41,6 +47,7 @@ function initArtistsPage() {
   let artistSearchController = null;
   let artistSearchToken = 0;
   let addInFlight = false;
+  let groupAddInFlight = false;
 
   function render() {
     const query = filter.value.trim();
@@ -269,11 +276,110 @@ function initArtistsPage() {
     dialog.close();
   }
 
+  async function addGroupById(id, button) {
+    if (groupAddInFlight) return;
+    groupAddInFlight = true;
+    setBusy(button, true, 'Adding…');
+    setFormStatus(groupStatus, 'Adding release group…');
+
+    try {
+      const response = await api.addReleaseGroup(id);
+
+      if (!response.ok) {
+        let code = '';
+        let message = response.statusText;
+        try {
+          const body = await response.json();
+          if (typeof body?.error === 'string' && body.error) {
+            message = body.error;
+          }
+          if (typeof body?.code === 'string' && body.code) {
+            code = body.code;
+          }
+        } catch {
+          /* keep status text */
+        }
+        if (response.status === 403) {
+          setFormStatus(
+            groupStatus,
+            'This release group was permanently deleted. Allow it again from Permanently deleted first.',
+            'error',
+          );
+          return;
+        }
+        if (response.status === 404) {
+          setFormStatus(
+            groupStatus,
+            'No such release group on MusicBrainz, or it has no releases.',
+            'error',
+          );
+          return;
+        }
+        if (code === 'INVALID_INPUT') {
+          setFormStatus(
+            groupStatus,
+            'The group’s artist is not in your library yet — add the artist first.',
+            'error',
+          );
+          return;
+        }
+        setFormStatus(groupStatus, message, 'error');
+        return;
+      }
+
+      let groupId = id;
+      let title = 'Release group';
+      try {
+        const body = await response.json();
+        if (typeof body?.id === 'string' && body.id) groupId = body.id;
+        if (typeof body?.title === 'string' && body.title) title = body.title;
+      } catch {
+        /* redirect with the pasted id */
+      }
+
+      const already = response.status === 200;
+      toast(
+        already
+          ? `"${title}" is already in your library.`
+          : `"${title}" added.`,
+        'ok',
+      );
+      groupDialog.close();
+      window.location.href = `/release-group?id=${encodeURIComponent(groupId)}`;
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error);
+      setFormStatus(groupStatus, `Could not add release group: ${message}`, 'error');
+    } finally {
+      groupAddInFlight = false;
+      setBusy(button, false);
+    }
+  }
+
+  function openGroupAdd() {
+    groupForm.reset();
+    setFormStatus(groupStatus, '');
+    groupDialog.showModal();
+    if (window.matchMedia('(pointer: fine)').matches) {
+      requestAnimationFrame(() => groupMbidInput.focus());
+    }
+  }
+
+  function closeGroupAdd() {
+    groupDialog.close();
+  }
+
   byId('add-open').addEventListener('click', openAdd);
   byId('add-close').addEventListener('click', closeAdd);
   byId('add-cancel').addEventListener('click', closeAdd);
   dialog.addEventListener('click', (event) => {
     if (event.target === dialog) closeAdd();
+  });
+  byId('add-group-open').addEventListener('click', openGroupAdd);
+  byId('add-group-close').addEventListener('click', closeGroupAdd);
+  byId('add-group-cancel').addEventListener('click', closeGroupAdd);
+  groupDialog.addEventListener('click', (event) => {
+    if (event.target === groupDialog) closeGroupAdd();
   });
 
   filter.addEventListener('input', () => {
@@ -303,6 +409,23 @@ function initArtistsPage() {
     }
 
     void addArtistById(id, undefined, addSubmit);
+  });
+
+  groupForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const id = normMbid(groupMbidInput.value);
+
+    if (!MBID_RE.test(id)) {
+      setFormStatus(
+        groupStatus,
+        'That doesn’t look like a MusicBrainz release-group MBID.',
+        'error',
+      );
+      groupMbidInput.focus();
+      return;
+    }
+
+    void addGroupById(id, groupSubmit);
   });
 
   load();

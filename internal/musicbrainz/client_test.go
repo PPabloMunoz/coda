@@ -306,3 +306,76 @@ func TestGetReleaseByIDValidation(t *testing.T) {
 		t.Errorf("bootleg = %v, want INVALID_INPUT", err)
 	}
 }
+
+func TestGetReleaseGroupByID(t *testing.T) {
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/release-group/g1" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		if r.URL.Query().Get("inc") != "artist-credits" {
+			t.Errorf("inc = %q, want artist-credits", r.URL.Query().Get("inc"))
+		}
+		_ = json.NewEncoder(w).Encode(ReleaseGroup{
+			ID: "g1", Title: "G", PrimaryType: "Album",
+			ArtistCredit: []ArtistCredit{{Name: "A", Artist: Artist{ID: "a1", Name: "A"}}},
+		})
+	})
+	got, err := c.GetReleaseGroupByID(context.Background(), "g1")
+	if err != nil {
+		t.Fatalf("GetReleaseGroupByID = %v", err)
+	}
+	if got.Title != "G" || len(got.ArtistCredit) != 1 || got.ArtistCredit[0].Artist.ID != "a1" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestBrowseReleasesByGroupAnyStatusKeepsAll(t *testing.T) {
+	var queries []url.Values
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		queries = append(queries, r.URL.Query())
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"release-count": 2,
+			"releases": []Release{
+				{ID: "r2", Title: "T", Status: "Official", Date: "2007-04-16",
+					Media: []Medium{{Position: 1, Format: "CD", TrackCount: 1}}},
+				{ID: "r1", Title: "T", Status: "Bootleg", Date: "2007-04-14",
+					Media: []Medium{{Position: 1, Format: "CD", TrackCount: 1}}},
+			},
+		})
+	})
+	got, err := c.BrowseReleasesByGroupAnyStatus(context.Background(), "group-1")
+	if err != nil {
+		t.Fatalf("Browse any = %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d, want 2", len(got))
+	}
+	if queries[0].Get("status") != "" {
+		t.Errorf("status filter = %q, want empty for any-status", queries[0].Get("status"))
+	}
+	// Oldest first: bootleg r1 (04-14) before official r2 (04-16).
+	if got[0].ID != "r1" || got[1].ID != "r2" {
+		t.Errorf("order = %q %q, want r1 r2", got[0].ID, got[1].ID)
+	}
+}
+
+func TestGetReleaseByIDAnyStatus(t *testing.T) {
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(Release{
+			ID: "rel-1", Title: "R", Status: "Bootleg",
+			ReleaseGroup: ReleaseGroup{ID: "g1"},
+		})
+	})
+	if _, err := c.GetReleaseByIDAnyStatus(context.Background(), "g1", "rel-1"); err != nil {
+		t.Errorf("bootleg any-status = %v, want nil", err)
+	}
+	c2, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(Release{
+			ID: "rel-1", Title: "R", Status: "Bootleg",
+			ReleaseGroup: ReleaseGroup{ID: "other"},
+		})
+	})
+	if _, err := c2.GetReleaseByIDAnyStatus(context.Background(), "g1", "rel-1"); !apperrors.Is(err, apperrors.ErrInvalidInput) {
+		t.Errorf("wrong group = %v, want INVALID_INPUT", err)
+	}
+}
