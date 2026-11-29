@@ -200,7 +200,7 @@ func (st *Store) attachFileTracks(ctx context.Context, files []LocalFile) error 
 		SELECT t.id, t.title, t.disc_number, t.position, t.number,
 			t.recording_id, t.artist_credit_id,
 			r.id, r.title, r.date, r.status,
-			rg.id, rg.title, rg.type
+			rg.id, rg.title, rg.type, rg.active
 		FROM tracks t
 		JOIN releases r ON r.id = t.release_id
 		JOIN release_groups rg ON rg.id = r.release_group_id
@@ -239,6 +239,7 @@ func (st *Store) attachFileTracks(ctx context.Context, files []LocalFile) error 
 			&track.Group.ID,
 			&track.Group.Title,
 			&track.Group.Type,
+			&track.Group.Active,
 		); err != nil {
 			return apperrors.Wrap(
 				apperrors.ErrInternal,

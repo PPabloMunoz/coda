@@ -7,7 +7,7 @@ import {
   creditName,
   mbUrl,
 } from './api.js';
-import { hydrateReleaseLine, releaseGroupCard } from './cards.js';
+import { hydrateReleaseLine, isGroupActive, releaseGroupCard, releaseGroupToggleButton } from './cards.js';
 import {
   coverSourceBadge,
   coverSourceText,
@@ -79,6 +79,7 @@ function initArtistPage() {
   const legendComplete = byId('legend-complete');
   const legendPartial = byId('legend-partial');
   const legendMissing = byId('legend-missing');
+  const legendSkipped = byId('legend-skipped');
   const filter = byId('filter');
   const groupsNode = byId('groups');
   const groupsEmpty = byId('groups-empty');
@@ -565,14 +566,17 @@ function initArtistPage() {
     let complete = 0;
     let partial = 0;
     let missing = 0;
-    for (const { line } of entries) {
-      if (line.classList.contains('is-complete')) complete += 1;
+    let skipped = 0;
+    for (const { group, line } of entries) {
+      if (!isGroupActive(group)) skipped += 1;
+      else if (line.classList.contains('is-complete')) complete += 1;
       else if (line.classList.contains('is-partial')) partial += 1;
       else if (line.classList.contains('is-missing')) missing += 1;
     }
     legendComplete.textContent = String(complete);
     legendPartial.textContent = String(partial);
     legendMissing.textContent = String(missing);
+    if (legendSkipped) legendSkipped.textContent = String(skipped);
   }
 
   const GROUP_TYPE_LABELS = {
@@ -581,6 +585,38 @@ function initArtistPage() {
     single: 'Singles',
     other: 'Other',
   };
+
+  async function toggleGroup(group, button) {
+    const nextActive = !isGroupActive(group);
+    button.disabled = true;
+    try {
+      const response = await api.setReleaseGroupActive(group.id, nextActive);
+      if (!response.ok) {
+        let message = response.statusText;
+        try {
+          const body = await response.json();
+          if (typeof body?.error === 'string' && body.error) message = body.error;
+        } catch {
+          /* keep status text */
+        }
+        toast(`Could not update release group: ${message}`, 'error');
+        return;
+      }
+      group.active = nextActive ? 1 : 0;
+      toast(
+        nextActive
+          ? `"${group.title}" restored to linked totals.`
+          : `"${group.title}" skipped (excluded from linked totals).`,
+        'ok',
+      );
+      await reloadGroups();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      toast(`Could not update release group: ${message}`, 'error');
+    } finally {
+      button.disabled = false;
+    }
+  }
 
   function renderInto(node, visibleList, showCredit) {
     clear(node);
@@ -621,7 +657,17 @@ function initArtistPage() {
           showCredit,
           showType: false,
         });
-        grid.append(card);
+        // The toggle lives beside the card link, not inside it: a
+        // <button> in an <a> is invalid HTML and swallows navigation.
+        const wrap = el(
+          'div',
+          isGroupActive(group) ? 'rg-card-wrap' : 'rg-card-wrap is-inactive',
+        );
+        wrap.append(
+          card,
+          releaseGroupToggleButton(group, toggleGroup),
+        );
+        grid.append(wrap);
         entries.push({ group, line: releaseLine });
       }
 

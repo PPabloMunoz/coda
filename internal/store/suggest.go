@@ -777,7 +777,7 @@ func (st *Store) scoreCandidates(ctx context.Context, snap *tags.Snapshot, cands
 		scored = append(scored, SuggestedTrack{
 			Artist: *artist,
 			Group: ReleaseGroupParams{
-				ID: c.groupID, Title: c.groupTitle, Type: c.groupType, Credit: groupCredit,
+				ID: c.groupID, Title: c.groupTitle, Type: c.groupType, Active: 1, Credit: groupCredit,
 			},
 			Release: SuggestedRelease{
 				ID: c.releaseID, Title: c.releaseTitle,

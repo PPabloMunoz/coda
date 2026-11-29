@@ -268,6 +268,12 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ new_release_id: newReleaseId }),
     }),
+  setReleaseGroupActive: (groupId, active) =>
+    fetch(`/api/v1/release-groups/${encodeURIComponent(groupId)}/active`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active }),
+    }),
 
   getRelease: (id, includeFiles = false) =>
     request(

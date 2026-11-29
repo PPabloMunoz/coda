@@ -1049,6 +1049,108 @@ select {
 	}
 }
 
+/* Skipped: deactivated groups stay gray and dimmed, even on hover/focus.
+   No red/orange/green side key or dot — gray only. Placed after the
+   .is-missing rules so it wins on cards carrying both classes. */
+.rg-card.is-inactive {
+	opacity: 0.45;
+}
+
+.rg-card.is-inactive::before {
+	background: var(--faint);
+}
+
+.rg-card.is-inactive .rg-card__art {
+	filter: saturate(0) brightness(0.92);
+}
+
+.rg-card.is-inactive:focus-within,
+.rg-card.is-inactive:focus-visible {
+	opacity: 0.45;
+}
+
+.rg-card.is-inactive:focus-within .rg-card__art {
+	filter: saturate(0) brightness(0.92);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.rg-card.is-inactive:hover {
+		opacity: 0.45;
+		border-color: var(--line-soft);
+		background: var(--panel);
+	}
+
+	.rg-card.is-inactive:hover .rg-card__art {
+		filter: saturate(0) brightness(0.92);
+	}
+
+	.rg-card.is-inactive:hover .rg-card__title {
+		color: var(--muted);
+	}
+}
+
+.rg-card-wrap {
+	position: relative;
+	min-width: 0;
+}
+
+.rg-card__toggle {
+	position: absolute;
+	top: 0.5rem;
+	right: 0.5rem;
+	z-index: 2;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 1.9rem;
+	height: 1.9rem;
+	padding: 0;
+	font-size: 0.9rem;
+	border: 1px solid var(--line-strong);
+	border-radius: 999px;
+	background: var(--panel-2);
+	color: var(--text);
+	cursor: pointer;
+	opacity: 0;
+	pointer-events: none;
+	transition:
+		opacity 150ms var(--ease-out),
+		border-color 150ms var(--ease-out),
+		color 150ms var(--ease-out);
+}
+
+/* Skipped cards keep the bookmark visible so the state reads at a glance. */
+.rg-card-wrap:hover .rg-card__toggle,
+.rg-card-wrap:focus-within .rg-card__toggle,
+.rg-card-wrap.is-inactive .rg-card__toggle {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+/* Outline, muted bookmark while skipped; filled while counted. */
+.rg-card__toggle[aria-pressed='true'] {
+	color: var(--muted);
+	border-color: var(--line);
+}
+
+.rg-card__toggle:hover {
+	border-color: var(--line-strong);
+	color: var(--text);
+}
+
+.rg-card__toggle:disabled {
+	opacity: 0.6;
+	pointer-events: none;
+	cursor: wait;
+}
+
+@media (hover: none) {
+	.rg-card__toggle {
+		opacity: 1;
+		pointer-events: auto;
+	}
+}
+
 .rg-card__body {
 	min-width: 0;
 	padding-top: 0.05rem;
@@ -1117,6 +1219,14 @@ select {
 	background: var(--danger);
 }
 
+.rg-card__release.is-skipped {
+	color: var(--faint);
+}
+
+.rg-card__release.is-skipped::before {
+	background: var(--faint);
+}
+
 .rg-card__release.is-loading::before {
 	background: var(--faint);
 	animation: pulse 1.2s ease-in-out infinite;
@@ -1167,6 +1277,10 @@ select {
 	background: var(--danger);
 }
 
+.legend__dot--skipped {
+	background: var(--faint);
+}
+
 .legend__count {
 	color: var(--faint);
 	font-variant-numeric: tabular-nums;
@@ -1197,6 +1311,12 @@ select {
 	border-color: var(--line-strong);
 	background: var(--panel-2);
 	color: var(--text);
+}
+
+.chip--skipped {
+	border-color: var(--line);
+	background: transparent;
+	color: var(--muted);
 }
 
 .chip--ok {
@@ -3007,6 +3127,16 @@ dialog[open] {
 
 .btn--icon-link {
 	--btn-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E");
+}
+
+/* Bookmark toggle shared by cards and the detail page: filled while the
+   group counts toward totals, outline while skipped. */
+.bookmark-btn {
+	--btn-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23000' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z'/%3E%3C/svg%3E");
+}
+
+.bookmark-btn[aria-pressed='true'] {
+	--btn-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z'/%3E%3C/svg%3E");
 }
 
 .btn--icon-refresh:disabled::before {

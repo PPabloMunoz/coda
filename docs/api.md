@@ -357,6 +357,7 @@ MusicBrainz, so callers do not need their own throttling.
 | GET    | `/release-groups/:id`        | One release group                  |
 | GET    | `/release-groups/:id/cover`  | Cover of the group's release       |
 | PUT    | `/release-groups/:id/update` | Swap the kept release              |
+| PATCH  | `/release-groups/:id/active` | Skip/restore the group             |
 | DELETE | `/release-groups/:id`        | Delete the group                   |
 
 ### `GET /release-groups`
@@ -385,6 +386,20 @@ MusicBrainz, so callers do not need their own throttling.
 
 `release` appears only with `include=release` and only when a release is
 saved for the group. One release per group is enforced by the schema.
+`active` is `1` normally and `0` when the group is skipped: skipped groups
+stay listed but are excluded from the artist linked/total track counts and
+render gray under a Skipped legend bucket.
+
+### `PATCH /release-groups/:id/active`
+
+```json
+{"active": false}
+```
+
+Skips (`false`) or restores (`true`) a release group without deleting rows.
+Returns `200` with an empty body; `400` when `active` is missing or not a
+boolean, `404` when the group does not exist. Discography refreshes and
+release switches preserve the flag.
 
 ### `PUT /release-groups/:id/update`
 

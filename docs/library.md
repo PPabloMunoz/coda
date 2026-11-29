@@ -215,6 +215,9 @@ in the metadata row.
 - Deleting a release group removes its release and tracks. A permanent
   delete tombstones the group so the next artist refresh or import skips
   it until allowed again.
+- Skipping a release group (artist page card or release-group page) keeps
+  its release and tracks but excludes them from the artist linked/total
+  track counts; the card renders gray and dimmed under a Skipped bucket.
 - Background jobs: a daily prune of collaboration-only artists left
   trackless, and a weekly purge of soft-deleted artists with no remaining
   credits. See [operations.md](operations.md) for what runs when.

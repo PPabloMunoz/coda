@@ -63,12 +63,17 @@ export function artistCard(artist) {
   return card;
 }
 
+export function isGroupActive(group) {
+  return group.active !== 0;
+}
+
 export function releaseGroupCard(group, options = {}) {
   const { showCredit = true, showType = true } = options;
+  const active = isGroupActive(group);
   const card = link(
     `/release-group?id=${encodeURIComponent(group.id)}`,
     '',
-    'rg-card',
+    active ? 'rg-card' : 'rg-card is-inactive',
   );
   card.setAttribute('aria-label', group.title);
 
@@ -78,7 +83,9 @@ export function releaseGroupCard(group, options = {}) {
   art.append(cover);
 
   const body = el('div', 'rg-card__body');
-  if (showType) {
+  if (!active) {
+    body.append(el('span', 'chip chip--skipped', 'Skipped'));
+  } else if (showType) {
     body.append(
       el(
         'span',
@@ -113,7 +120,61 @@ export function releaseCompleteness(trackCount, linkedCount) {
   return 'missing';
 }
 
+export function releaseGroupToggleButton(group, onToggle) {
+  const active = isGroupActive(group);
+  const button = el(
+    'button',
+    'rg-card__toggle btn--icon bookmark-btn',
+    '',
+  );
+  button.type = 'button';
+  button.setAttribute(
+    'aria-label',
+    active
+      ? `Skip ${group.title} (exclude from linked totals)`
+      : `Restore ${group.title} (include in linked totals)`,
+  );
+  button.setAttribute('aria-pressed', active ? 'false' : 'true');
+  button.title = active
+    ? 'Skip: exclude from linked/total track counts'
+    : 'Restore: include in linked/total track counts';
+  button.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onToggle(group, button);
+  });
+  return button;
+}
+
+function setSkippedLine(line, opts) {
+  line.classList.remove(
+    'is-loading',
+    'is-saved',
+    'is-complete',
+    'is-partial',
+    'is-missing',
+  );
+  line.classList.add('is-skipped');
+  const card = line.closest('.rg-card');
+  if (card) {
+    card.classList.remove('is-complete', 'is-partial', 'is-missing');
+    card.classList.add('is-inactive');
+  }
+  const counts =
+    opts.trackCount > 0
+      ? `Skipped · ${opts.linkedCount}/${opts.trackCount} linked`
+      : 'Skipped';
+  line.textContent = [opts.year, counts].filter(Boolean).join(' · ');
+  line.title = `${opts.title} — skipped, excluded from linked totals`;
+  line.setAttribute('aria-label', line.title);
+}
+
 function setCompletenessLine(line, opts) {
+  // Skipped groups never show the red/orange/green completeness colors.
+  if (opts.inactive) {
+    setSkippedLine(line, opts);
+    return;
+  }
   const status = releaseCompleteness(opts.trackCount, opts.linkedCount);
   line.classList.remove(
     'is-loading',
@@ -121,6 +182,7 @@ function setCompletenessLine(line, opts) {
     'is-complete',
     'is-partial',
     'is-missing',
+    'is-skipped',
   );
   line.classList.add(`is-${status}`);
   const card = line.closest('.rg-card');
@@ -137,16 +199,19 @@ function setCompletenessLine(line, opts) {
 function markCardMissing(line) {
   const card = line.closest('.rg-card');
   if (card) {
+    if (card.classList.contains('is-inactive')) return;
     card.classList.remove('is-complete', 'is-partial');
     card.classList.add('is-missing');
   }
 }
 
 export async function hydrateReleaseLine(line, group, cache) {
+  const inactive = !isGroupActive(group);
   try {
     if (group.release) {
       if (!line.isConnected) return true;
       setCompletenessLine(line, {
+        inactive,
         year: yearOf(group.release.date),
         title: group.release.title,
         trackCount: group.release.track_count,
@@ -168,9 +233,19 @@ export async function hydrateReleaseLine(line, group, cache) {
       'is-saved',
       'is-complete',
       'is-partial',
+      'is-skipped',
     );
 
     if (!release) {
+      if (inactive) {
+        setSkippedLine(line, {
+          year: '',
+          title: group.title,
+          trackCount: 0,
+          linkedCount: 0,
+        });
+        return false;
+      }
       line.classList.add('is-missing');
       markCardMissing(line);
       line.textContent = 'No release saved yet';
@@ -184,6 +259,7 @@ export async function hydrateReleaseLine(line, group, cache) {
       (track) => (track.files?.length ?? 0) > 0,
     ).length;
     setCompletenessLine(line, {
+      inactive,
       year: yearOf(release.date),
       title: release.title,
       trackCount: tracks.length,
@@ -192,11 +268,21 @@ export async function hydrateReleaseLine(line, group, cache) {
     return true;
   } catch {
     if (!line.isConnected) return false;
+    if (inactive) {
+      setSkippedLine(line, {
+        year: '',
+        title: group.title,
+        trackCount: 0,
+        linkedCount: 0,
+      });
+      return false;
+    }
     line.classList.remove(
       'is-loading',
       'is-saved',
       'is-complete',
       'is-partial',
+      'is-skipped',
     );
     line.classList.add('is-missing');
     markCardMissing(line);
