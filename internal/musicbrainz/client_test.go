@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	apperrors "github.com/ppablomunoz/coda/internal/errors"
@@ -193,6 +194,92 @@ func TestBrowseReleasesStopsOnCallbackError(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Errorf("calls = %d, want 1 (stop after callback error)", calls)
+	}
+}
+
+func TestBrowseReleasesByGroup(t *testing.T) {
+	var queries []url.Values
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/release" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		queries = append(queries, r.URL.Query())
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"release-count": 3,
+			"releases": []Release{
+				{ID: "r2", Title: "T", Status: "Official", Date: "2007-04-16", Country: "GB",
+					Media: []Medium{{Position: 1, Format: "CD", TrackCount: 16}}},
+				{ID: "r1", Title: "T", Status: "Bootleg", Date: "2007-04-14",
+					Media: []Medium{{Position: 1, Format: "CD", TrackCount: 16}}},
+				{ID: "r3", Title: "T", Status: "Official", Date: "2016-09-02", Country: "XW", Disambiguation: "remaster",
+					Media: []Medium{
+						{Position: 1, Format: "CD", TrackCount: 10},
+						{Position: 2, Format: "DVD", TrackCount: 5},
+					}},
+			},
+		})
+	})
+	got, err := c.BrowseReleasesByGroup(context.Background(), "group-1")
+	if err != nil {
+		t.Fatalf("Browse = %v", err)
+	}
+	if len(queries) != 1 {
+		t.Fatalf("requests = %d, want 1", len(queries))
+	}
+	q := queries[0]
+	if q.Get("release-group") != "group-1" || q.Get("status") != "official" || q.Get("inc") != "media" {
+		t.Errorf("query = %v, want release-group/status/inc filter", q)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d releases, want 2 (bootleg filtered)", len(got))
+	}
+	// Oldest first.
+	if got[0].ID != "r2" || got[1].ID != "r3" {
+		t.Errorf("order = %q %q, want r2 r3", got[0].ID, got[1].ID)
+	}
+	if got[0].Country != "GB" || got[0].TrackCount != 16 || got[0].MediumCount != 1 {
+		t.Errorf("r2 summary = %+v, want GB/16/1 medium", got[0])
+	}
+	if len(got[0].Formats) != 1 || got[0].Formats[0] != "CD" {
+		t.Errorf("r2 formats = %v, want [CD]", got[0].Formats)
+	}
+	if got[1].Disambiguation != "remaster" || got[1].TrackCount != 15 || got[1].MediumCount != 2 {
+		t.Errorf("r3 summary = %+v, want remaster/15/2 mediums", got[1])
+	}
+	if len(got[1].Formats) != 2 || got[1].Formats[0] != "CD" || got[1].Formats[1] != "DVD" {
+		t.Errorf("r3 formats = %v, want [CD DVD]", got[1].Formats)
+	}
+}
+
+func TestBrowseReleasesByGroupUndatedLast(t *testing.T) {
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		offset := r.URL.Query().Get("offset")
+		if offset == "" || offset == "0" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"release-count": 3,
+				"releases": []Release{
+					{ID: "r1", Title: "T", Status: "Official",
+						Media: []Medium{{Position: 1, Format: "CD", TrackCount: 8}}},
+					{ID: "r2", Title: "T", Status: "Official", Date: "2007",
+						Media: []Medium{{Position: 1, Format: "CD", TrackCount: 8}}},
+				},
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"release-count": 3,
+			"releases": []Release{
+				{ID: "r3", Title: "T", Status: "Official", Date: "2007-04-16",
+					Media: []Medium{{Position: 1, Format: "CD", TrackCount: 8}}},
+			},
+		})
+	})
+	got, err := c.BrowseReleasesByGroup(context.Background(), "group-1")
+	if err != nil {
+		t.Fatalf("Browse = %v", err)
+	}
+	if len(got) != 3 || got[0].ID != "r2" || got[1].ID != "r3" || got[2].ID != "r1" {
+		t.Errorf("order = %v, want [r2 r3 r1] (undated last)", got)
 	}
 }
 

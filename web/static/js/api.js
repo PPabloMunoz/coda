@@ -255,6 +255,10 @@ export const api = {
     ),
   getReleaseGroup: (id) =>
     request(`/api/v1/release-groups/${encodeURIComponent(id)}`),
+  listGroupReleases: (groupId) =>
+    request(
+      `/api/v1/release-groups/${encodeURIComponent(groupId)}/releases`,
+    ),
   deleteReleaseGroup: (id, permanent = false) =>
     fetch(
       `/api/v1/release-groups/${encodeURIComponent(id)}${permanent ? '?permanent=true' : ''}`,

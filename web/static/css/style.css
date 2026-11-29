@@ -2017,6 +2017,28 @@ dialog[open] {
 	max-height: 230px;
 }
 
+/* Switch-release dialog: the MBID paste is a collapsed secondary path under
+   the release picker. */
+.switch-fallback {
+	border-top: 1px solid var(--line);
+	padding-top: 0.85rem;
+}
+
+.switch-fallback summary {
+	cursor: pointer;
+	color: var(--muted);
+	font-size: 0.82rem;
+	font-weight: 600;
+}
+
+.switch-fallback summary:hover {
+	color: var(--text);
+}
+
+.switch-fallback .dialog__search {
+	margin-top: 0.7rem;
+}
+
 .artist-results:empty {
 	display: none;
 }

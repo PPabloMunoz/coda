@@ -156,6 +156,8 @@ Switching the saved release for a release group preserves links by
 recording MBID plus disc/position: matching files stay linked (remapped
 synchronously) and a background task rewrites their tags, cover, and paths;
 non-matching files unlink. The pending rewrite survives a restart.
+The release-group page lists every official edition of the group to pick
+from (oldest first), with a paste-an-MBID fallback for direct entry.
 Discography refreshes keep a switched release
 and reconcile changed tracklists instead of aborting the import.
 

@@ -11,6 +11,11 @@ before upgrading and back up your database (see
 
 ### Added
 
+- Switch-release dialog lists the group's official editions: the
+  release-group page offers every switchable release from MusicBrainz
+  (`GET /api/v1/release-groups/:id/releases`, oldest first with disambiguation,
+  date, country, format, and track count) in a searchable picker that marks the
+  current release, with the paste-an-MBID field kept as a collapsed fallback.
 - Scan auto-link parallelism: `autolink_workers` (`CODA_AUTOLINK_WORKERS`,
   default `2`, 1–8) sets how many files the auto-link pass links at once.
   Per-file and per-destination locks still serialize colliding links, and

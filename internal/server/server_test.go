@@ -391,6 +391,65 @@ func TestDeleteReleaseGroupFlow(t *testing.T) {
 	}
 }
 
+func TestListGroupReleases(t *testing.T) {
+	groupID := "d5b32d03-2aaf-4baf-ba5d-3721d095b833"
+	env := newTestEnv(t)
+	env.mbMux.HandleFunc("/release", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("release-group") != groupID {
+			t.Errorf("release-group = %q, want %q", q.Get("release-group"), groupID)
+		}
+		if q.Get("status") != "official" {
+			t.Errorf("status = %q, want official", q.Get("status"))
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"release-count": 2,
+			"releases": []musicbrainz.Release{
+				{ID: "11111111-1111-4111-8111-111111111111", Title: "T", Status: "Official",
+					Date: "2007-04-16", Country: "GB",
+					Media: []musicbrainz.Medium{{Position: 1, Format: "CD", TrackCount: 16}}},
+				{ID: "22222222-2222-4222-8222-222222222222", Title: "T", Status: "Official",
+					Date: "2016-09-02", Country: "XW", Disambiguation: "remaster",
+					Media: []musicbrainz.Medium{{Position: 1, Format: "Digital Media", TrackCount: 16}}},
+			},
+		})
+	})
+	w := doRequest(t, env.router, "GET", "/api/v1/release-groups/"+groupID+"/releases", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("list = %d, want 200 (%s)", w.Code, w.Body.String())
+	}
+	var body struct {
+		Total int                          `json:"total"`
+		Items []musicbrainz.ReleaseSummary `json:"items"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode = %v", err)
+	}
+	if body.Total != 2 || len(body.Items) != 2 {
+		t.Fatalf("total/items = %d/%d, want 2/2", body.Total, len(body.Items))
+	}
+	if body.Items[0].Country != "GB" || body.Items[0].TrackCount != 16 {
+		t.Errorf("first = %+v, want GB/16 tracks", body.Items[0])
+	}
+	if body.Items[1].Disambiguation != "remaster" {
+		t.Errorf("second = %+v, want remaster disambiguation", body.Items[1])
+	}
+
+	w = doRequest(t, env.router, "GET", "/api/v1/release-groups/bad/releases", nil)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("bad id = %d, want 400", w.Code)
+	}
+
+	env2 := newTestEnv(t)
+	env2.mbMux.HandleFunc("/release", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	})
+	w = doRequest(t, env2.router, "GET", "/api/v1/release-groups/"+groupID+"/releases", nil)
+	if w.Code != http.StatusBadGateway {
+		t.Errorf("mb failure = %d, want 502", w.Code)
+	}
+}
+
 func TestReplaceReleaseValidation(t *testing.T) {
 	groupID := "d5b32d03-2aaf-4baf-ba5d-3721d095b833"
 	otherRelease := "11111111-1111-1111-1111-111111111111"
