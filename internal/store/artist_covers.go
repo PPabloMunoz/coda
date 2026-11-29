@@ -13,6 +13,7 @@ import (
 // fetcher layout (same disk layout, same table) via tasks.SaveArtistCover.
 const (
 	ArtistCoverSourceDeezer    = "deezer"
+	ArtistCoverSourceITunes    = "itunes"
 	ArtistCoverSourceWikimedia = "wikimedia"
 	ArtistCoverSourceUpload    = "upload"
 )

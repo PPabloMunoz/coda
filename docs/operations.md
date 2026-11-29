@@ -131,7 +131,7 @@ warns about this; fix with `chown`.
 about one request per 1.1s and retries with backoff; try again later.
 
 **Cover art missing.** Covers are fetched lazily from Cover Art Archive →
-Deezer → iTunes (artist photos: Deezer → Wikimedia Commons). If no
+Deezer → iTunes (artist photos: Deezer → iTunes → Wikimedia Commons). If no
 provider has art, the UI shows a generated placeholder and the miss is
 remembered (6h at first, doubling up to 7 days) so pages stop hammering
 providers; refresh endpoints exist per artist, release group and release

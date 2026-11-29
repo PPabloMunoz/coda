@@ -764,6 +764,97 @@ func TestFetchChain(t *testing.T) {
 	})
 }
 
+func TestFetchITunesArtist(t *testing.T) {
+	ctx := context.Background()
+	newITunesOnly := func(t *testing.T, srv *httptest.Server) *Fetcher {
+		t.Helper()
+		f, err := New(Config{UserAgent: "coda-test", ITunesBaseURL: srv.URL})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+
+	t.Run("exact artist match upgrades to 600px", func(t *testing.T) {
+		var srv *httptest.Server
+		mux := http.NewServeMux()
+		mux.HandleFunc("/search", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"resultCount":1,"results":[{"artistName":"%s",
+				"collectionName":"Some Album","artworkUrl100":"%s/art/100x100bb.jpg"}]}`,
+				providerArtist, srv.URL)
+		})
+		mux.HandleFunc("/art/", servePNG)
+		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNotFound)
+		})
+		srv = httptest.NewServer(mux)
+		t.Cleanup(srv.Close)
+
+		res, err := newITunesOnly(t, srv).fetchiTunesArtist(ctx, providerArtist)
+		if err != nil {
+			t.Fatalf("fetchiTunesArtist = %v", err)
+		}
+		if res.Source != SourceiTunes {
+			t.Errorf("source = %q, want itunes", res.Source)
+		}
+		if want := srv.URL + "/art/600x600bb.jpg"; res.SourceURL != want {
+			t.Errorf("sourceURL = %q, want %q (resized)", res.SourceURL, want)
+		}
+	})
+
+	t.Run("same-name stranger rejected", func(t *testing.T) {
+		var srv *httptest.Server
+		mux := http.NewServeMux()
+		mux.HandleFunc("/search", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"resultCount":1,"results":[{"artistName":"Stranger",
+				"collectionName":"Some Album","artworkUrl600":"%s/art/a.jpg"}]}`, srv.URL)
+		})
+		srv = httptest.NewServer(mux)
+		t.Cleanup(srv.Close)
+
+		if _, err := newITunesOnly(t, srv).fetchiTunesArtist(ctx, providerArtist); !apperrors.Is(err, apperrors.ErrNotFound) {
+			t.Errorf("fetchiTunesArtist = %v, want NOT_FOUND", err)
+		}
+	})
+
+	t.Run("rate limit surfaces as error", func(t *testing.T) {
+		mux := http.NewServeMux()
+		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusForbidden)
+		})
+		srv := httptest.NewServer(mux)
+		t.Cleanup(srv.Close)
+
+		_, err := newITunesOnly(t, srv).fetchiTunesArtist(ctx, providerArtist)
+		if err == nil {
+			t.Fatal("fetchiTunesArtist = nil, want error")
+		}
+		if apperrors.Is(err, apperrors.ErrNotFound) {
+			t.Error("fetchiTunesArtist = NOT_FOUND, want rate-limit error")
+		}
+	})
+
+	t.Run("empty name is a miss without requests", func(t *testing.T) {
+		var hits atomic.Int64
+		mux := http.NewServeMux()
+		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			hits.Add(1)
+			w.WriteHeader(http.StatusInternalServerError)
+		})
+		srv := httptest.NewServer(mux)
+		t.Cleanup(srv.Close)
+
+		if _, err := newITunesOnly(t, srv).fetchiTunesArtist(ctx, "  "); !apperrors.Is(err, apperrors.ErrNotFound) {
+			t.Errorf("fetchiTunesArtist = %v, want NOT_FOUND", err)
+		}
+		if hits.Load() != 0 {
+			t.Errorf("requests = %d, want 0", hits.Load())
+		}
+	})
+}
+
 func TestFetchArtistChain(t *testing.T) {
 	ctx := context.Background()
 
@@ -772,6 +863,10 @@ func TestFetchArtistChain(t *testing.T) {
 		mux := http.NewServeMux()
 		mux.HandleFunc("/search/artist", func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNotFound)
+		})
+		mux.HandleFunc("/search", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprint(w, `{"resultCount":0,"results":[]}`)
 		})
 		mux.HandleFunc("/w/api.php", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
@@ -790,6 +885,39 @@ func TestFetchArtistChain(t *testing.T) {
 		}
 		if res.Source != SourceWikimedia {
 			t.Errorf("source = %q, want wikimedia", res.Source)
+		}
+	})
+
+	t.Run("itunes before wikimedia", func(t *testing.T) {
+		var srv *httptest.Server
+		var wikiHits atomic.Int64
+		mux := http.NewServeMux()
+		mux.HandleFunc("/search/artist", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNotFound)
+		})
+		mux.HandleFunc("/search", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"resultCount":1,"results":[{"artistName":"%s",
+				"collectionName":"Some Album","artworkUrl600":"%s/art/a.jpg"}]}`,
+				providerArtist, srv.URL)
+		})
+		mux.HandleFunc("/w/api.php", func(w http.ResponseWriter, r *http.Request) {
+			wikiHits.Add(1)
+			w.WriteHeader(http.StatusNotFound)
+		})
+		mux.HandleFunc("/art/", servePNG)
+		srv = httptest.NewServer(mux)
+		t.Cleanup(srv.Close)
+
+		res, err := chainFetcher(t, srv.URL).FetchArtist(ctx, providerMBID, providerArtist)
+		if err != nil {
+			t.Fatalf("FetchArtist = %v", err)
+		}
+		if res.Source != SourceiTunes {
+			t.Errorf("source = %q, want itunes", res.Source)
+		}
+		if wikiHits.Load() != 0 {
+			t.Errorf("wikimedia hits = %d, want 0 (iTunes short-circuits)", wikiHits.Load())
 		}
 	})
 

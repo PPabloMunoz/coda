@@ -316,11 +316,11 @@ func (f *Fetcher) Fetch(ctx context.Context, releaseMBID, artist, album string) 
 	return nil, apperrors.ErrNotFound
 }
 
-// FetchArtist returns an artist photo, trying Deezer then Wikimedia Commons.
-// Artist art is display-only (never embedded into files). It returns
-// ErrNotFound only when no provider has usable art; transient upstream
-// failures surface as errors so callers retry later instead of caching a
-// miss.
+// FetchArtist returns an artist photo, trying Deezer then iTunes then
+// Wikimedia Commons. Artist art is display-only (never embedded into files).
+// It returns ErrNotFound only when no provider has usable art; transient
+// upstream failures surface as errors so callers retry later instead of
+// caching a miss.
 func (f *Fetcher) FetchArtist(ctx context.Context, artistMBID, artistName string) (*Result, error) {
 	if err := utils.ValidateMBID(artistMBID); err != nil {
 		return nil, apperrors.ErrInvalidID
@@ -334,9 +334,9 @@ func (f *Fetcher) FetchArtist(ctx context.Context, artistMBID, artistName string
 	defer release()
 	f.debugf("artwork: fetch artist %s (in-flight %d/%d)", artistMBID, len(f.sem), cap(f.sem))
 	started := time.Now()
-	attempts := make([]string, 0, 2)
+	attempts := make([]string, 0, 3)
 
-	var deezerErr, wikiErr error
+	var deezerErr, itunesErr, wikiErr error
 	if res, err := f.fetchDeezerArtist(ctx, artistName); err == nil {
 		f.debugf("artwork: fetched artist %s from %s", artistMBID, res.Source)
 		return res, nil
@@ -350,6 +350,21 @@ func (f *Fetcher) FetchArtist(ctx context.Context, artistMBID, artistName string
 		deezerErr = err
 		attempts = append(attempts, providerAttempt("Deezer", err))
 		f.warnf("artwork: Deezer photo fetch for artist %s failed: %s", artistMBID, apperrors.LogDetail(err))
+	}
+
+	if res, err := f.fetchiTunesArtist(ctx, artistName); err == nil {
+		f.debugf("artwork: fetched artist %s from %s", artistMBID, res.Source)
+		return res, nil
+	} else if apperrors.Is(err, apperrors.ErrNotFound) {
+		f.debugf("artwork: no iTunes photo for artist %s", artistMBID)
+		attempts = append(attempts, providerAttempt("iTunes", err))
+	} else if errors.Is(err, errImageTooLarge) {
+		f.debugf("artwork: iTunes photo for artist %s exceeds size limit, trying fallback", artistMBID)
+		attempts = append(attempts, providerAttempt("iTunes", err))
+	} else {
+		itunesErr = err
+		attempts = append(attempts, providerAttempt("iTunes", err))
+		f.warnf("artwork: iTunes photo fetch for artist %s failed: %s", artistMBID, apperrors.LogDetail(err))
 	}
 
 	if res, err := f.fetchWikimedia(ctx, artistName); err == nil {
@@ -367,11 +382,13 @@ func (f *Fetcher) FetchArtist(ctx context.Context, artistMBID, artistName string
 		f.warnf("artwork: Wikimedia fetch for artist %s failed: %s", artistMBID, apperrors.LogDetail(err))
 	}
 
-	failed := deezerErr != nil || wikiErr != nil
+	failed := deezerErr != nil || itunesErr != nil || wikiErr != nil
 	f.fetchSummary("artist", artistMBID, artistName, "", attempts, started, failed)
 	switch {
 	case deezerErr != nil:
 		return nil, deezerErr
+	case itunesErr != nil:
+		return nil, itunesErr
 	case wikiErr != nil:
 		return nil, wikiErr
 	}
