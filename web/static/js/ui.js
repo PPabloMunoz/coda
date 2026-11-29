@@ -622,10 +622,12 @@ export function emptyState(title, body, action) {
 /**
  * A searchable single-select list used by the link wizard steps and the
  * switch-release dialog. Items carry `{data, title, meta?, search?,
- * artSeed?, artKind?, number?}`; `artKind` is `artist` (avatar), `track`
- * (note tile), or anything else (group cover), and `number` renders a year
- * tile when there is no art seed. Selection is single-pick: `onSelect`
- * fires on click and the pressed row is marked with `aria-pressed`.
+ * artSeed?, artKind?, number?, href?}`; `artKind` is `artist` (avatar),
+ * `track` (note tile), or anything else (group cover), and `number` renders
+ * a short tile when there is no art seed. Selection is single-pick: `onSelect`
+ * fires on click and the pressed row is marked with `aria-pressed`. When
+ * `href` is set, a MusicBrainz icon link renders beside the row (a sibling
+ * of the select button, never nested inside it).
  */
 export function picker(items, options) {
   const wrap = el('div', 'picker');
@@ -684,9 +686,21 @@ export function picker(items, options) {
       }
     });
 
-    listNode.append(button);
+    // An outbound link (MusicBrainz) sits beside the select button so
+    // keyboard and screen-reader users get two distinct controls.
+    const row = item.href ? el('div', 'pick-row') : null;
+    if (row) {
+      row.append(
+        button,
+        mbLogoLink(item.href, 'pick__ext', `Open ${item.title} on MusicBrainz`),
+      );
+      listNode.append(row);
+    } else {
+      listNode.append(button);
+    }
     entries.push({
       button,
+      row: row ?? button,
       text: normalize(
         `${item.title} ${item.meta ?? ''} ${item.search ?? ''}`,
       ),
@@ -704,7 +718,7 @@ export function picker(items, options) {
     let visible = 0;
     for (const entry of entries) {
       const show = !query || entry.text.includes(query);
-      entry.button.hidden = !show;
+      entry.row.hidden = !show;
       if (show) visible += 1;
     }
     noMatch.hidden = visible > 0;

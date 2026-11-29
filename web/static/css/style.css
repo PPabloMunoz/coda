@@ -2359,6 +2359,31 @@ dialog[open] {
 	background: var(--accent-soft);
 }
 
+/* Picker rows with an outbound link (switch-release dialog): the select
+   button and the MusicBrainz icon sit side by side. */
+.pick-row {
+	display: flex;
+	align-items: center;
+	gap: 0.3rem;
+}
+
+.pick-row .pick {
+	flex: 1;
+	min-width: 0;
+}
+
+.pick__ext {
+	flex: none;
+	padding: 0.35rem;
+	border-radius: 6px;
+	font-size: 0.9rem;
+	line-height: 0;
+}
+
+.pick__ext:hover {
+	background: var(--panel-2);
+}
+
 .pick__art {
 	width: 42px;
 }

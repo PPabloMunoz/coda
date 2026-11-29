@@ -402,6 +402,7 @@ function initReleaseGroupPage() {
       release.track_count > 0 ? plural(release.track_count, 'track') : '';
     const counts = [discs, tracks].filter(Boolean).join(', ');
     if (counts) parts.push(counts);
+    parts.push(release.id);
     return parts.join(' · ');
   }
 
@@ -431,8 +432,9 @@ function initReleaseGroupPage() {
             data: item,
             title: item.title,
             meta: switchMeta(item, item.id === release.id),
-            number: yearOf(item.date) || '—',
-            search: `${item.disambiguation ?? ''} ${item.country ?? ''} ${item.date ?? ''}`,
+            number: item.country || '––',
+            href: mbUrl.release(item.id),
+            search: `${item.disambiguation ?? ''} ${item.country ?? ''} ${item.date ?? ''} ${item.id}`,
           })),
           {
             placeholder: 'Find a release…',
