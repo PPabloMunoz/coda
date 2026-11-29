@@ -27,10 +27,11 @@ before upgrading and back up your database (see
   file carries both `MUSICBRAINZ_RELEASEGROUPID` and `MUSICBRAINZ_ALBUMID`.
   It replaces the group's saved release with that edition — any status, not
   only official — and refuses when the saved release still has linked files,
-  so no existing link is remapped or unlinked. The file itself stays
-  unlinked. File responses now expose the stored `mb_release_group_id` and
-  `mb_release_id` tag evidence; the first scan after upgrading re-reads
-  unlinked files once to fill them.
+  so no existing link is remapped or unlinked. The confirmation dialog links
+  to the release group and the tagged MusicBrainz release. The file itself
+  stays unlinked. File responses now expose the stored
+  `mb_release_group_id` and `mb_release_id` tag evidence; the first scan
+  after upgrading re-reads unlinked files once to fill them.
 - Rescan just the unlinked files from the Unlinked page: the new
   **Rescan unlinked** button (`POST /api/v1/scan/unlinked`,
   `GET /api/v1/scan/unlinked/status`) re-reads changed tags for files without
