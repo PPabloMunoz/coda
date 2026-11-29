@@ -186,8 +186,8 @@ export const api = {
     ),
   getFileStats: () => request('/api/v1/files/stats'),
   getStats: () => request('/api/v1/stats'),
-  listUnlinkedFiles: (limit, offset) =>
-    listFilesPage(limit, offset, { unlinked: true }),
+  listUnlinkedFiles: (limit, offset, options = {}) =>
+    listFilesPage(limit, offset, { ...options, unlinked: true }),
   listAllUnlinkedFiles: async () => {
     const items = [];
     const pageSize = 100;

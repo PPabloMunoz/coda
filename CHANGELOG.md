@@ -28,6 +28,10 @@ before upgrading and back up your database (see
 
 ### Changed
 
+- The unlinked-files page is paginated server-side (`limit`/`offset`/`q`
+  on `GET /files?unlink=1`, 25/50/100 per page, deep-linkable like All
+  files) instead of loading every unlinked file up front. The Formats
+  stat card and format filter were removed with the client-side list.
 - Linking writes tags and the front cover in a single atomic temp-copy +
   rename per file instead of one rewrite for tags and another for the
   cover: half the full-file copies, fsyncs, and ownership-preservation
