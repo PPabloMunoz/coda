@@ -132,7 +132,30 @@ func linkFile(ctx context.Context, st *store.Store, coverDir string, fileID int6
 	}
 	finalPath := dst
 
-	if err := tags.WriteTags(finalPath, tags.ToMap(tags.SnapshotFromLink(info))); err != nil {
+	// Tags and cover land in one atomic temp-copy + rename so a linked file
+	// over a slow (network) filesystem pays one full copy/fsync instead of
+	// two. The cover bytes resolve first (DB + cache read, same no-op and
+	// stale-row handling as EmbedCover) and ride along in the same mutate.
+	coverImg, _, err := resolveCoverBytes(ctx, st, coverDir, fullRelease.ID)
+	if err != nil {
+		if moved {
+			if rbErr := moveFileNoReplace("link-rollback", fileID, trackID, dst, src); rbErr != nil {
+				return false, false, apperrors.Wrap(
+					apperrors.ErrInternal,
+					fmt.Errorf("link file=%d track=%q resolve cover: %w; rollback %q -> %q: %w",
+						fileID, trackID, err, dst, src, rbErr),
+				)
+			}
+		}
+		if _, ok := apperrors.Get(err); ok {
+			return false, false, fmt.Errorf("link file=%d track=%q resolve cover: %w", fileID, trackID, err)
+		}
+		return false, false, apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("link file=%d track=%q resolve cover: %w", fileID, trackID, err),
+		)
+	}
+	if err := tags.WriteTagsAndCover(finalPath, tags.ToMap(tags.SnapshotFromLink(info)), coverImg); err != nil {
 		if moved {
 			if rbErr := moveFileNoReplace("link-rollback", fileID, trackID, dst, src); rbErr != nil {
 				return false, false, apperrors.Wrap(
@@ -148,24 +171,6 @@ func linkFile(ctx context.Context, st *store.Store, coverDir string, fileID int6
 		return false, false, apperrors.Wrap(
 			apperrors.ErrInternal,
 			fmt.Errorf("link file=%d track=%q write tags: %w", fileID, trackID, err),
-		)
-	}
-	if err := EmbedCover(ctx, st, coverDir, finalPath, fullRelease.ID); err != nil {
-		if moved {
-			if rbErr := moveFileNoReplace("link-rollback", fileID, trackID, dst, src); rbErr != nil {
-				return false, false, apperrors.Wrap(
-					apperrors.ErrInternal,
-					fmt.Errorf("link file=%d track=%q write cover: %w; rollback %q -> %q: %w",
-						fileID, trackID, err, dst, src, rbErr),
-				)
-			}
-		}
-		if _, ok := apperrors.Get(err); ok {
-			return false, false, fmt.Errorf("link file=%d track=%q write cover: %w", fileID, trackID, err)
-		}
-		return false, false, apperrors.Wrap(
-			apperrors.ErrInternal,
-			fmt.Errorf("link file=%d track=%q write cover: %w", fileID, trackID, err),
 		)
 	}
 

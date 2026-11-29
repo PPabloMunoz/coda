@@ -11,6 +11,12 @@ before upgrading and back up your database (see
 
 ### Added
 
+- Scan auto-link parallelism: `autolink_workers` (`CODA_AUTOLINK_WORKERS`,
+  default `2`, 1–8) sets how many files the auto-link pass links at once.
+  Per-file and per-destination locks still serialize colliding links, and
+  the single SQLite connection still serializes the short DB queries while
+  the slow filesystem copies and TagLib rewrites overlap. Shown in
+  `coda --check-config`.
 - Cover and artist-photo images are normalized on save: every provider
   image, URL import, and file upload is downscaled to 1200px on the longest
   side (never upscaled), flattened onto white, and stored as JPEG quality
@@ -22,6 +28,13 @@ before upgrading and back up your database (see
 
 ### Changed
 
+- Linking writes tags and the front cover in a single atomic temp-copy +
+  rename per file instead of one rewrite for tags and another for the
+  cover: half the full-file copies, fsyncs, and ownership-preservation
+  chowns on slow (network) filesystems, and one `preserve ownership`
+  warning per file instead of two where chown is denied (e.g. squashed
+  NFS). Tag+cover application is atomic together; rollback semantics are
+  unchanged.
 - Cover and artist-photo responses stream the cached file from disk
   (`http.ServeContent`) instead of loading it into memory, with
   `Accept-Ranges: bytes` and `206 Partial Content` support for `Range`

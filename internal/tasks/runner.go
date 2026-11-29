@@ -20,6 +20,9 @@ type Runner struct {
 	coverDir string
 	// scanTimeout bounds the whole scan (walk + sync + auto-link + prune).
 	scanTimeout time.Duration
+	// autolinkWorkers bounds parallel file links in the auto-link pass.
+	// Zero means the default; it is defaulted on load and clamped 1-8.
+	autolinkWorkers int
 	// baseCtx is the queue-run context from Start, used only to tell
 	// shutdown interruptions apart from live failures.
 	baseCtx context.Context
@@ -29,18 +32,29 @@ type Runner struct {
 // defaultScanTimeout is the scan bound when no timeout is configured.
 const defaultScanTimeout = 10 * time.Minute
 
+// defaultAutolinkWorkers is the auto-link parallelism when none is
+// configured. Two workers overlap slow-filesystem copies while keeping
+// transient WASM and page-cache pressure bounded.
+const defaultAutolinkWorkers = 2
+
+// maxAutolinkWorkers caps auto-link parallelism: beyond this the NAS and the
+// single SQLite connection serialize anyway, so more workers only add
+// memory pressure.
+const maxAutolinkWorkers = 8
+
 // NewRunner returns a Runner dispatching queued scan/import/prune work.
 func NewRunner(st *store.Store, mb *musicbrainz.Client, l *utils.Logger, q *Queue,
 	art *artwork.Fetcher, coverDir string,
 ) *Runner {
 	return &Runner{
-		queue:       q,
-		st:          st,
-		mb:          mb,
-		art:         art,
-		coverDir:    coverDir,
-		scanTimeout: defaultScanTimeout,
-		log:         l,
+		queue:           q,
+		st:              st,
+		mb:              mb,
+		art:             art,
+		coverDir:        coverDir,
+		scanTimeout:     defaultScanTimeout,
+		autolinkWorkers: defaultAutolinkWorkers,
+		log:             l,
 	}
 }
 
@@ -49,6 +63,33 @@ func (r *Runner) SetScanTimeout(d time.Duration) {
 	if d > 0 {
 		r.scanTimeout = d
 	}
+}
+
+// SetAutolinkWorkers overrides the auto-link parallelism; out-of-range
+// values clamp to 1-maxAutolinkWorkers, non-positive keeps the default.
+func (r *Runner) SetAutolinkWorkers(n int) {
+	if n <= 0 {
+		return
+	}
+	if n < 1 {
+		n = 1
+	}
+	if n > maxAutolinkWorkers {
+		n = maxAutolinkWorkers
+	}
+	r.autolinkWorkers = n
+}
+
+// autolinkWorkersOrDefault returns the configured auto-link parallelism or
+// the default, clamped to the supported range.
+func (r *Runner) autolinkWorkersOrDefault() int {
+	if r.autolinkWorkers <= 0 {
+		return defaultAutolinkWorkers
+	}
+	if r.autolinkWorkers > maxAutolinkWorkers {
+		return maxAutolinkWorkers
+	}
+	return r.autolinkWorkers
 }
 
 // scanTimeoutOrDefault returns the configured scan bound or the default.

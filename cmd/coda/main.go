@@ -80,6 +80,10 @@ func main() {
 		)
 		fmt.Fprintf(
 			flag.CommandLine.Output(),
+			"  CODA_AUTOLINK_WORKERS  auto-link parallelism 1-8 (default 2)\n",
+		)
+		fmt.Fprintf(
+			flag.CommandLine.Output(),
 			"  CODA_DEBUG   1/true/yes/on enables debug logs\n",
 		)
 		fmt.Fprintf(
@@ -156,6 +160,7 @@ func main() {
 			fmt.Printf("  - %s\n", h)
 		}
 		fmt.Printf("scan_timeout: %s\n", cfg.ScanTimeout)
+		fmt.Printf("autolink_workers: %d\n", cfg.AutolinkWorkers)
 		fmt.Printf("db: %s\n", dbPath)
 		fmt.Printf("covers: %s\n", config.CoverDirFromDBPath(dsn))
 		fmt.Printf("lock: %s\n", lock.PathForDB(dsn))
@@ -207,6 +212,7 @@ func main() {
 	queue := tasks.NewQueue(log, st)
 	runner := tasks.NewRunner(st, mb, log, queue, art, coverDir)
 	runner.SetScanTimeout(cfg.ScanTimeout)
+	runner.SetAutolinkWorkers(cfg.AutolinkWorkers)
 	scheduler := tasks.NewScheduler(queue, log)
 
 	// Recover durable intent from before a restart: interrupted imports go

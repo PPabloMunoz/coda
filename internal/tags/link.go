@@ -104,12 +104,28 @@ func ToMap(s *Snapshot) map[string][]string {
 // Picard casing. Both passes land on a temp copy that replaces path
 // atomically, so a crash mid-write cannot corrupt the file.
 func WriteTags(path string, tags map[string][]string) error {
+	return WriteTagsAndCover(path, tags, nil)
+}
+
+// WriteTagsAndCover writes tags and, when img is non-empty, the front cover
+// in a single atomic temp-copy + rename. A nil or empty img skips the cover
+// pass, making this a single-rewrite tags-only write. TagLib tag writes
+// preserve existing pictures, and the MP3 TXXX normalization runs between
+// the two TagLib calls, so the combined result matches the old sequential
+// WriteTags + WriteCover pair with one file copy, one fsync, and one
+// ownership preservation instead of two.
+func WriteTagsAndCover(path string, tags map[string][]string, img []byte) error {
 	return mutate(path, func(tmp string) error {
 		if err := taglib.WriteTags(tmp, tags, 0); err != nil {
 			return fmt.Errorf("tags: write %q: %w", path, err)
 		}
 		if err := normalizeMP3TXXX(tmp); err != nil {
 			return fmt.Errorf("tags: write %q: %w", path, err)
+		}
+		if len(img) > 0 {
+			if err := taglib.WriteImage(tmp, img); err != nil {
+				return fmt.Errorf("tags: write cover %q: %w", path, err)
+			}
 		}
 		return nil
 	})

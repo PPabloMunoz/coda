@@ -30,6 +30,12 @@ type Config struct {
 	// ScanTimeout bounds the whole library scan (walk + sync + auto-link
 	// + prune). Zero means the default (10m); it is defaulted on load.
 	ScanTimeout time.Duration `yaml:"scan_timeout"`
+	// AutolinkWorkers bounds parallel file links in the scan auto-link
+	// pass. Zero means the default (2); it is defaulted on load and
+	// clamped to 1-8. Higher values overlap slow-filesystem copies at the
+	// cost of page cache and NAS load; the SQLite connection still
+	// serializes the short DB queries.
+	AutolinkWorkers int `yaml:"autolink_workers"`
 }
 
 const (
@@ -39,7 +45,17 @@ const (
 // DefaultScanTimeout is the scan bound when scan_timeout is omitted.
 const DefaultScanTimeout = 10 * time.Minute
 
-var DefaultConfig = Config{Host: "", Port: 8687, Roots: []string{}, ScanTimeout: DefaultScanTimeout}
+// DefaultAutolinkWorkers is the auto-link parallelism when
+// autolink_workers is omitted. Two workers overlap slow-filesystem copies
+// while keeping transient WASM and page-cache pressure bounded.
+const DefaultAutolinkWorkers = 2
+
+// MaxAutolinkWorkers caps autolink_workers: beyond this the NAS and the
+// single SQLite connection serialize anyway, so more workers only add
+// memory pressure.
+const MaxAutolinkWorkers = 8
+
+var DefaultConfig = Config{Host: "", Port: 8687, Roots: []string{}, ScanTimeout: DefaultScanTimeout, AutolinkWorkers: DefaultAutolinkWorkers}
 
 // ListenAddr returns the TCP address for http.Server.Addr. An empty Host
 // keeps the previous all-interfaces behavior (":port").
@@ -109,13 +125,15 @@ func GetConfig(log *utils.Logger) (*Config, error) {
 }
 
 // applyEnvOverrides lets CODA_HOST, CODA_PORT, CODA_ROOTS,
-// CODA_ALLOWED_HOSTS and CODA_SCAN_TIMEOUT override the file.
+// CODA_ALLOWED_HOSTS, CODA_SCAN_TIMEOUT and CODA_AUTOLINK_WORKERS override
+// the file.
 // CODA_ROOTS uses the OS path list (filepath.SplitList): colon-separated
 // on macOS/Linux, semicolon-separated on Windows. Empty entries are dropped.
 // CODA_ALLOWED_HOSTS is comma-separated and replaces the file's
 // allowed_hosts. An empty CODA_HOST leaves the file's host untouched.
 // CODA_SCAN_TIMEOUT is a Go duration (e.g. "15m"); empty leaves the file's
-// scan_timeout untouched.
+// scan_timeout untouched. CODA_AUTOLINK_WORKERS is an integer 1-8; empty
+// leaves the file's autolink_workers untouched.
 func applyEnvOverrides(conf *Config) error {
 	if h := strings.TrimSpace(os.Getenv("CODA_HOST")); h != "" {
 		conf.Host = h
@@ -155,6 +173,16 @@ func applyEnvOverrides(conf *Config) error {
 	if conf.ScanTimeout == 0 {
 		conf.ScanTimeout = DefaultScanTimeout
 	}
+	if raw := strings.TrimSpace(os.Getenv("CODA_AUTOLINK_WORKERS")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil {
+			return fmt.Errorf("config: invalid CODA_AUTOLINK_WORKERS %q: %w", raw, err)
+		}
+		conf.AutolinkWorkers = n
+	}
+	if conf.AutolinkWorkers == 0 {
+		conf.AutolinkWorkers = DefaultAutolinkWorkers
+	}
 	return nil
 }
 
@@ -186,9 +214,10 @@ func normalizeHost(conf *Config) error {
 
 // validateConfig cleans root paths, resolves symlinks, and rejects empty,
 // relative, duplicate, or nested roots plus invalid hosts/ports,
-// non-directories, and non-positive scan timeouts. A zero scan timeout
-// means "omitted" and defaults to DefaultScanTimeout (old configs and
-// direct validateConfig callers without the field).
+// non-directories, non-positive scan timeouts, and out-of-range autolink
+// workers. Zero scan timeout / workers mean "omitted" and default to
+// DefaultScanTimeout / DefaultAutolinkWorkers (old configs and direct
+// validateConfig callers without the fields).
 func validateConfig(conf *Config) error {
 	if conf.Port < 1 || conf.Port > 65535 {
 		return fmt.Errorf("port must be between 1-65535")
@@ -197,6 +226,11 @@ func validateConfig(conf *Config) error {
 		conf.ScanTimeout = DefaultScanTimeout
 	} else if conf.ScanTimeout < 0 {
 		return fmt.Errorf("scan_timeout must be positive")
+	}
+	if conf.AutolinkWorkers == 0 {
+		conf.AutolinkWorkers = DefaultAutolinkWorkers
+	} else if conf.AutolinkWorkers < 1 || conf.AutolinkWorkers > MaxAutolinkWorkers {
+		return fmt.Errorf("autolink_workers must be between 1-%d", MaxAutolinkWorkers)
 	}
 
 	if err := normalizeHost(conf); err != nil {

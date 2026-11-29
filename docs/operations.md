@@ -102,7 +102,11 @@ off by default; enable with `CODA_DEBUG=1` (or `CODA_LOG_LEVEL=debug`).
   shows `tag_reads` near 0 with `unchanged` covering the library. The last
   `done`/`failed` run survives a restart. `scan_timeout` (default `10m`,
   `CODA_SCAN_TIMEOUT` override) bounds the whole scan; increase it for
-  large or slow libraries.
+  large or slow libraries. `autolink_workers` (default `2`,
+  `CODA_AUTOLINK_WORKERS` override, 1–8) sets how many files the auto-link
+  pass links in parallel; raise it to 3–4 for NAS-backed libraries if the
+  host and network keep up, keeping in mind each worker holds one file's
+  copy plus its tags/cover in page cache and WASM memory.
 
 ## Troubleshooting
 
@@ -126,6 +130,17 @@ never overwrites; resolve the duplicate by hand and retry.
 **Permission errors on link/scan.** The service user (or `PUID:PGID` in
 Docker) needs read/write on the roots — linking moves files. The installer
 warns about this; fix with `chown`.
+
+**`preserve ownership ... operation not permitted` warnings on scan.**
+Expected on NFS (especially with `all_squash` / "map all users" exports)
+and on LXC bind mounts with unmapped user namespaces: the NAS/container
+denies the best-effort `chown` that keeps the original uid/gid on the
+rewritten file. The tag write still commits — one warning per linked file
+(one for tags+cover combined) — and with squashed NFS exports the
+NAS-side owner is unchanged. Confirm with `stat` on the host/NAS before
+and after a scan. To quiet the noise the code would need a
+per-filesystem "chown not permitted" suppression; the warning is harmless
+as-is.
 
 **MusicBrainz errors (502).** Upstream trouble. Coda rate-limits itself to
 about one request per 1.1s and retries with backoff; try again later.
