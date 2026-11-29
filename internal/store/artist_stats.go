@@ -32,6 +32,7 @@ func (st *Store) attachArtistTrackStats(ctx context.Context, artists []Artist) e
 		LEFT JOIN local_files lf ON lf.track_id = t.id
 		WHERE aci.artist_id IN (`+ph+`)
 		  AND aci.position = 0
+		  AND rg.active = 1
 		GROUP BY aci.artist_id`,
 		args...,
 	)

@@ -596,6 +596,47 @@ function initReleaseGroupPage() {
     }
   }
 
+  async function toggleGroupActive(button) {
+    if (!currentGroup) return;
+    const nextActive = currentGroup.active === 0;
+    // Icon-only button: plain disabled flag, so setBusy never injects
+    // text into it (load() rebuilds the actions row anyway).
+    button.disabled = true;
+    try {
+      const response = await api.setReleaseGroupActive(
+        currentGroup.id,
+        nextActive,
+      );
+      if (!response.ok) {
+        let message = response.statusText;
+        try {
+          const body = await response.json();
+          if (typeof body?.error === 'string' && body.error) {
+            message = body.error;
+          }
+        } catch {
+          /* keep status text */
+        }
+        toast(`Could not update release group: ${message}`, 'error');
+        return;
+      }
+      currentGroup.active = nextActive ? 1 : 0;
+      toast(
+        nextActive
+          ? `"${currentGroup.title}" restored to linked totals.`
+          : `"${currentGroup.title}" skipped (excluded from linked totals).`,
+        'ok',
+      );
+      await load();
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error);
+      toast(`Could not update release group: ${message}`, 'error');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   async function deleteGroup(button) {
     if (!currentGroup) return;
     const groupTitle = currentGroup.title;
@@ -824,6 +865,29 @@ function initReleaseGroupPage() {
         () => void openSwitch(currentRelease),
       );
       heroSwitchButton = switchButton;
+      const activeToggleButton = el(
+        'button',
+        'btn btn--secondary btn--icon bookmark-btn',
+        '',
+      );
+      activeToggleButton.type = 'button';
+      activeToggleButton.setAttribute(
+        'aria-label',
+        group.active === 0
+          ? 'Restore group (include in linked totals)'
+          : 'Skip group (exclude from linked totals)',
+      );
+      activeToggleButton.setAttribute(
+        'aria-pressed',
+        group.active === 0 ? 'true' : 'false',
+      );
+      activeToggleButton.title =
+        group.active === 0
+          ? 'Restore: include in linked/total track counts'
+          : 'Skip: exclude from linked/total track counts';
+      activeToggleButton.addEventListener('click', () =>
+        toggleGroupActive(activeToggleButton),
+      );
       const deleteButton = el(
         'button',
         'btn btn--danger btn--icon btn--icon-trash',
@@ -833,7 +897,7 @@ function initReleaseGroupPage() {
       deleteButton.addEventListener('click', () =>
         deleteGroup(deleteButton),
       );
-      actions.replaceChildren(switchButton, deleteButton);
+      actions.replaceChildren(switchButton, activeToggleButton, deleteButton);
 
       renderRelease(release, group);
       status.hidden = true;

@@ -94,7 +94,7 @@ func (st *Store) ListReleaseGroups(
 
 	queryArgs := append(append([]any{}, args...), opts.Limit, opts.Offset)
 	rows, err := st.db.QueryContext(ctx, `
-		SELECT rg.id, rg.title, rg.type, rg.artist_credit_id
+		SELECT rg.id, rg.title, rg.type, rg.active, rg.artist_credit_id
 		FROM release_groups rg
 		LEFT JOIN artist_credit_items aci0
 		  ON aci0.artist_credit_id = rg.artist_credit_id AND aci0.position = 0
@@ -117,7 +117,7 @@ func (st *Store) ListReleaseGroups(
 	for rows.Next() {
 		var g ReleaseGroupParams
 		var creditID sql.NullInt64
-		if err := rows.Scan(&g.ID, &g.Title, &g.Type, &creditID); err != nil {
+		if err := rows.Scan(&g.ID, &g.Title, &g.Type, &g.Active, &creditID); err != nil {
 			return nil, 0, apperrors.Wrap(
 				apperrors.ErrInternal,
 				fmt.Errorf("scan release_group: %w", err),
@@ -243,11 +243,11 @@ func (st *Store) GetReleaseGroup(ctx context.Context, id string) (*ReleaseGroupP
 	var g ReleaseGroupParams
 	var creditID sql.NullInt64
 	if err := st.db.QueryRowContext(ctx, `
-		SELECT DISTINCT rg.id, rg.title, rg.type, rg.artist_credit_id
+		SELECT DISTINCT rg.id, rg.title, rg.type, rg.active, rg.artist_credit_id
 		FROM release_groups rg
 		LEFT JOIN artist_credit_items aci ON aci.artist_credit_id = rg.artist_credit_id
 		WHERE rg.id = ?`, id).Scan(
-		&g.ID, &g.Title, &g.Type, &creditID,
+		&g.ID, &g.Title, &g.Type, &g.Active, &creditID,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, apperrors.ErrNotFound
@@ -349,5 +349,35 @@ func (st *Store) DeleteReleaseGroup(ctx context.Context, id string, permanent bo
 		)
 	}
 
+	return nil
+}
+
+// SetReleaseGroupActive toggles a release group without deleting rows.
+// Deactivated groups stay in the library but are excluded from linked/total
+// track stats; the artist page renders them under a Skipped bucket.
+func (st *Store) SetReleaseGroupActive(ctx context.Context, id string, active bool) error {
+	value := 0
+	if active {
+		value = 1
+	}
+	res, err := st.db.ExecContext(ctx,
+		`UPDATE release_groups SET active = ? WHERE id = ?`, value, id,
+	)
+	if err != nil {
+		return apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("update release group active: %w", err),
+		)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("rows affected release group active: %w", err),
+		)
+	}
+	if n == 0 {
+		return apperrors.ErrNotFound
+	}
 	return nil
 }

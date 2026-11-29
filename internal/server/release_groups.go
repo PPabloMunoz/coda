@@ -17,6 +17,10 @@ type updateReleaseBody struct {
 	NewReleaseID string `json:"new_release_id"`
 }
 
+type setReleaseGroupActiveBody struct {
+	Active *bool `json:"active"`
+}
+
 // getReleaseGroups lists release groups with artist/type/has-release/primary filters.
 func (h *Handler) getReleaseGroups(c *gin.Context) {
 	ctx := c.Request.Context()
@@ -200,6 +204,41 @@ func (h *Handler) deleteReleaseGroup(c *gin.Context) {
 	if oldErr == nil {
 		_ = h.st.DeleteCover(ctx, oldRelease.ID)
 		h.removeCoverFiles(oldRelease.ID)
+	}
+
+	c.JSON(http.StatusOK, nil)
+}
+
+// setReleaseGroupActive activates or deactivates a release group without
+// deleting rows. Deactivated groups stay listed but are excluded from
+// linked/total track stats and render as Skipped in the UI.
+func (h *Handler) setReleaseGroupActive(c *gin.Context) {
+	ctx := c.Request.Context()
+	releaseGroupID, err := requireMBID(c.Param("id"))
+	if err != nil {
+		h.writeAppError(c, err)
+		return
+	}
+
+	var body setReleaseGroupActiveBody
+	if err := c.ShouldBindBodyWith(&body, binding.JSON); err != nil {
+		h.writeAppError(c, apperrors.Wrap(
+			apperrors.ErrInvalidInput,
+			fmt.Errorf("body invalid: %w", err)),
+		)
+		return
+	}
+	if body.Active == nil {
+		h.writeAppError(c, apperrors.Wrap(
+			apperrors.ErrInvalidInput,
+			fmt.Errorf("body invalid: 'active' is required"),
+		))
+		return
+	}
+
+	if err := h.st.SetReleaseGroupActive(ctx, releaseGroupID, *body.Active); err != nil {
+		h.writeAppError(c, err)
+		return
 	}
 
 	c.JSON(http.StatusOK, nil)

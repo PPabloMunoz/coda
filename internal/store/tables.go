@@ -26,6 +26,7 @@ type ReleaseGroupParams struct {
 	ID      string          `json:"id"`
 	Title   string          `json:"title"`
 	Type    string          `json:"type"` // album/ep/single/other
+	Active  int             `json:"active"`
 	Credit  []CreditEntry   `json:"credit"`
 	Release *ReleaseSummary `json:"release,omitempty"`
 }
@@ -116,9 +117,10 @@ type ReleaseRef struct {
 }
 
 type ReleaseGroupRef struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Type  string `json:"type"`
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Type   string `json:"type"`
+	Active int    `json:"active"`
 }
 
 // IgnoredEntry is a permanently deleted artist or release group.
