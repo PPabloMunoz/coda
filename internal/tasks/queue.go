@@ -22,8 +22,12 @@ type Queue struct {
 	// here only; terminal states (done/failed) also persist via scan_runs
 	// so the last run survives a restart.
 	scan *ScanStatus
-	st   *store.Store // nil disables persistence (tests)
-	log  *utils.Logger
+	// unlinkedRescan is the observable targeted unlinked-files rescan
+	// lifecycle. It is memory-only: the pass is user-triggered and a
+	// restart simply lets the user run it again.
+	unlinkedRescan *UnlinkedRescanStatus
+	st             *store.Store // nil disables persistence (tests)
+	log            *utils.Logger
 }
 
 // NewQueue returns an empty serial FIFO queue with artist-import tracking.
@@ -169,6 +173,39 @@ func (q *Queue) EnqueueScan(force bool) {
 	}
 	q.mu.Unlock()
 	q.debugf("task scan-roots queued (depth=%d force=%v)", depth, force)
+	q.signal()
+}
+
+// EnqueueRescanUnlinked queues the targeted unlinked-files rescan (re-read
+// tags, retry auto-link) unless one is already pending. The pass is
+// user-triggered and memory-only: a restart simply lets the user run it
+// again. A running scan does not block it; the serial queue runs the rescan
+// after the scan finishes.
+func (q *Queue) EnqueueRescanUnlinked() {
+	q.mu.Lock()
+	for _, t := range q.items {
+		if t.Key == TaskRescanUnlinked {
+			q.mu.Unlock()
+			q.debug("task rescan-unlinked already queued")
+			return
+		}
+	}
+	q.items = append(q.items, Task{Key: TaskRescanUnlinked})
+	depth := len(q.items)
+	if q.unlinkedRescan == nil {
+		q.unlinkedRescan = &UnlinkedRescanStatus{}
+	}
+	if q.unlinkedRescan.State != ScanRunning {
+		now := time.Now().UTC()
+		q.unlinkedRescan.State = ScanQueued
+		q.unlinkedRescan.QueuedAt = &now
+		q.unlinkedRescan.StartedAt = nil
+		q.unlinkedRescan.FinishedAt = nil
+		q.unlinkedRescan.DurationMs = 0
+		q.unlinkedRescan.Error = ""
+	}
+	q.mu.Unlock()
+	q.debugf("task rescan-unlinked queued (depth=%d)", depth)
 	q.signal()
 }
 
@@ -503,6 +540,90 @@ func (q *Queue) ScanStatus() ScanStatus {
 		return *q.scan
 	}
 	return ScanStatus{State: ScanIdle}
+}
+
+// UnlinkedRescanStatus returns the current targeted-rescan lifecycle, or
+// idle when the pass has never been queued this session.
+func (q *Queue) UnlinkedRescanStatus() UnlinkedRescanStatus {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	if q.unlinkedRescan != nil {
+		return *q.unlinkedRescan
+	}
+	return UnlinkedRescanStatus{State: ScanIdle}
+}
+
+// markUnlinkedRescanRunning moves the targeted rescan to running with a
+// start timestamp. Counters from the previous run stay visible until the
+// new run finishes.
+func (q *Queue) markUnlinkedRescanRunning() {
+	q.mu.Lock()
+	now := time.Now().UTC()
+	if q.unlinkedRescan == nil {
+		q.unlinkedRescan = &UnlinkedRescanStatus{}
+	}
+	q.unlinkedRescan.State = ScanRunning
+	q.unlinkedRescan.StartedAt = &now
+	q.unlinkedRescan.FinishedAt = nil
+	q.unlinkedRescan.DurationMs = 0
+	q.unlinkedRescan.Error = ""
+	q.mu.Unlock()
+}
+
+// markUnlinkedRescanDone records a completed targeted rescan with its
+// counters. The status is memory-only, so nothing is persisted.
+func (q *Queue) markUnlinkedRescanDone(res UnlinkedRescanResult, duration time.Duration) {
+	q.mu.Lock()
+	now := time.Now().UTC()
+	if q.unlinkedRescan == nil {
+		q.unlinkedRescan = &UnlinkedRescanStatus{}
+	}
+	failed := append([]string(nil), res.Failed...)
+	if len(failed) > MaxScanFailedFiles {
+		failed = failed[:MaxScanFailedFiles]
+	}
+	status := q.unlinkedRescan
+	status.State = ScanDone
+	status.FinishedAt = &now
+	status.DurationMs = duration.Milliseconds()
+	status.Files = res.Files
+	status.TagReads = res.TagReads
+	status.Linked = res.Linked
+	status.Moved = res.Moved
+	status.SkippedConflict = res.SkippedConflict
+	status.Missing = res.Missing
+	status.FailedCount = len(res.Failed)
+	status.FailedFiles = failed
+	status.Error = ""
+	q.mu.Unlock()
+}
+
+// markUnlinkedRescanFailed records a failed targeted rescan. Counters reset:
+// a failed run produced no reliable counts.
+func (q *Queue) markUnlinkedRescanFailed(err error, duration time.Duration) {
+	if err == nil {
+		return
+	}
+	q.mu.Lock()
+	now := time.Now().UTC()
+	if q.unlinkedRescan == nil {
+		q.unlinkedRescan = &UnlinkedRescanStatus{}
+	}
+	status := q.unlinkedRescan
+	status.State = ScanFailed
+	status.FinishedAt = &now
+	status.DurationMs = duration.Milliseconds()
+	status.Files = 0
+	status.TagReads = 0
+	status.Linked = 0
+	status.Moved = 0
+	status.SkippedConflict = 0
+	status.Missing = 0
+	status.FailedCount = 0
+	status.FailedFiles = nil
+	status.Error = err.Error()
+	q.mu.Unlock()
 }
 
 // markScanRunning moves the scan to running with a start timestamp. A scan

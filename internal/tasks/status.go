@@ -71,3 +71,37 @@ type ScanStatus struct {
 	TagReads        int        `json:"tag_reads,omitempty"`
 	Unchanged       int        `json:"unchanged,omitempty"`
 }
+
+// UnlinkedRescanStatus is the observable lifecycle of the targeted
+// unlinked-files rescan: it re-reads tags for unlinked files and retries
+// auto-linking without walking the roots. The status is memory-only (a
+// user-triggered pass); a restart simply lets the user start it again.
+type UnlinkedRescanStatus struct {
+	State           ScanState  `json:"state"`
+	QueuedAt        *time.Time `json:"queued_at,omitempty"`
+	StartedAt       *time.Time `json:"started_at,omitempty"`
+	FinishedAt      *time.Time `json:"finished_at,omitempty"`
+	DurationMs      int64      `json:"duration_ms,omitempty"`
+	Files           int        `json:"files"`
+	TagReads        int        `json:"tag_reads"`
+	Linked          int        `json:"linked"`
+	Moved           int        `json:"moved"`
+	SkippedConflict int        `json:"skipped_conflict"`
+	Missing         int        `json:"missing"`
+	FailedCount     int        `json:"failed_count"`
+	FailedFiles     []string   `json:"failed_files,omitempty"`
+	Error           string     `json:"error,omitempty"`
+}
+
+// UnlinkedRescanResult carries the counters a finished unlinked rescan
+// reports. Failed lists paths whose tags could not be read; Missing counts
+// rows whose path no longer exists (left for a full scan to prune or move).
+type UnlinkedRescanResult struct {
+	Files           int
+	TagReads        int
+	Linked          int
+	Moved           int
+	SkippedConflict int
+	Missing         int
+	Failed          []string
+}

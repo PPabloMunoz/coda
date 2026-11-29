@@ -91,6 +91,8 @@ integers; other values are `INVALID_ID` (400).
 | GET    | `/health`      | Liveness                       |
 | POST   | `/scan`        | Enqueue a library rescan       |
 | GET    | `/scan/status` | Scan lifecycle and last run    |
+| POST   | `/scan/unlinked` | Re-read unlinked files' tags and retry linking |
+| GET    | `/scan/unlinked/status` | Targeted-rescan lifecycle |
 
 `GET /health` returns `200` with the plain text `ok` (not JSON).
 
@@ -149,6 +151,43 @@ are memory-only.
 curl -X POST http://localhost:8687/api/v1/scan
 curl -X POST 'http://localhost:8687/api/v1/scan?force_prune=true'
 ```
+
+### `POST /scan/unlinked`
+
+Always returns `202` with an empty body; the pass runs asynchronously. It is
+the targeted counterpart of a scan for the Unlinked page: every file row
+without a track link under an active root is re-stat'ed, its tags are read
+again (ignoring the settled size+mtime shortcut), and any file whose
+release-track MBID resolves to a known track is linked and moved through the
+normal auto-link pipeline. It does not walk the roots, so brand-new or
+externally moved files still need a full `POST /scan`; rows whose path has
+vanished are counted as `missing` and left for that scan to prune. A pending
+targeted rescan is not queued twice, and a running full scan does not block
+it (the serial queue runs it afterwards).
+
+`GET /scan/unlinked/status` returns the lifecycle plus counters. The status
+is memory-only: it shows `idle` after a restart.
+
+```json
+{
+  "state": "done",
+  "queued_at": "2026-11-27T12:00:00Z",
+  "started_at": "2026-11-27T12:00:01Z",
+  "finished_at": "2026-11-27T12:00:03Z",
+  "duration_ms": 2400,
+  "files": 37,
+  "tag_reads": 35,
+  "linked": 5,
+  "moved": 4,
+  "skipped_conflict": 0,
+  "missing": 2,
+  "failed_count": 0
+}
+```
+
+`files` counts rows examined, `tag_reads` counts tag parses attempted,
+`missing` counts paths no longer on disk, and `failed_count`/`failed_files`
+describe unreadable tags (the path list is bounded to 50).
 
 ## Stats
 

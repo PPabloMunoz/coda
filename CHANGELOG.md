@@ -17,6 +17,13 @@ before upgrading and back up your database (see
   date, country, format, and track count) in a searchable picker that marks the
   current release (preselected on open), with the paste-an-MBID field kept as a collapsed fallback.
   Each row shows its 2-letter country tile, its MBID, and a MusicBrainz link.
+- Rescan just the unlinked files from the Unlinked page: the new
+  **Rescan unlinked** button (`POST /api/v1/scan/unlinked`,
+  `GET /api/v1/scan/unlinked/status`) re-reads tags for every file without a
+  track link and retries auto-linking, without walking the library roots.
+  Useful after tagging files outside Coda; new or moved files still need a
+  normal rescan, and missing paths are reported but left for that scan to
+  prune.
 - Scan auto-link parallelism: `autolink_workers` (`CODA_AUTOLINK_WORKERS`,
   default `2`, 1–8) sets how many files the auto-link pass links at once.
   Per-file and per-destination locks still serialize colliding links, and

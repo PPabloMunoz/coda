@@ -354,6 +354,9 @@ export const api = {
     ),
   scan: () => fetch('/api/v1/scan', { method: 'POST' }),
   scanStatus: () => request('/api/v1/scan/status'),
+  rescanUnlinked: () =>
+    fetch('/api/v1/scan/unlinked', { method: 'POST' }),
+  rescanUnlinkedStatus: () => request('/api/v1/scan/unlinked/status'),
   unlink: (fileID) =>
     fetch(`/api/v1/files/${fileID}/link`, { method: 'DELETE' }),
   refreshFile: (fileID) =>

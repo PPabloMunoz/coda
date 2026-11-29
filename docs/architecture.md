@@ -124,6 +124,14 @@ drops them and lazy cover GETs backfill the gaps.
    incremental counters (`tag_reads`, `unchanged`) are logged and exposed
    in the scan status.
 
+A targeted rescan (`POST /api/v1/scan/unlinked`, the Unlinked page's
+**Rescan unlinked** button) skips the walk entirely: it pages unlinked rows
+from the database, re-stats and force-reads their tags through the same
+`SyncFileChunk` machinery (`SyncChunkOptions.ForceTagRead` bypasses the
+settled-size+mtime skip), then runs the auto-link candidate pass restricted
+to unlinked rows. Missing paths are counted and left alone; new or moved
+files still require a full scan.
+
 ## Data model
 
 `artists / artist_credits / artist_credit_items / release_groups /

@@ -22,6 +22,7 @@ import {
   el,
   emptyState,
   link,
+  setBusy,
   setFormStatus,
   coverArt,
   picker,
@@ -46,6 +47,7 @@ function initLinkPage() {
   const prev = byId('prev');
   const next = byId('next');
   const refresh = byId('refresh');
+  const rescanUnlinked = byId('rescan-unlinked');
   const statUnlinked = byId('stat-unlinked');
   const statLinked = byId('stat-linked');
 
@@ -881,6 +883,103 @@ function initLinkPage() {
     advance();
   });
 
+  let rescanTimer = null;
+
+  function stopRescanWatch() {
+    window.clearInterval(rescanTimer);
+    rescanTimer = null;
+  }
+
+  function rescanSummary(status) {
+    const files = status.files ?? 0;
+    if (status.state === 'failed') {
+      return `Unlinked rescan failed: ${status.error || 'unknown error'}`;
+    }
+    if (files === 0) return 'No unlinked files to rescan.';
+    const details = [];
+    if (status.linked) details.push(`${status.linked} linked`);
+    if (status.moved) details.push(`${status.moved} moved`);
+    if (status.missing) details.push(`${status.missing} missing`);
+    if (status.failed_count) details.push(`${status.failed_count} failed`);
+    const suffix = details.length ? `: ${details.join(', ')}` : '';
+    return `Rescanned ${plural(files, 'unlinked file')}${suffix}.`;
+  }
+
+  // watchRescan polls the targeted-rescan lifecycle until done/failed. It
+  // mirrors the masthead scan watcher but uses its own endpoint, so a full
+  // scan running in parallel can't be mistaken for this pass.
+  function watchRescan() {
+    stopRescanWatch();
+    let polls = 0;
+    let failures = 0;
+    let inFlight = false;
+
+    const tick = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      polls += 1;
+      try {
+        const status = await api.rescanUnlinkedStatus();
+        failures = 0;
+        if (status?.state === 'queued') {
+          setBusy(rescanUnlinked, true, 'Rescan queued…');
+        } else if (status?.state === 'running') {
+          setBusy(rescanUnlinked, true, 'Rescanning…');
+        } else if (status?.state === 'done' || status?.state === 'failed') {
+          stopRescanWatch();
+          setBusy(rescanUnlinked, false);
+          toast(
+            rescanSummary(status),
+            status.state === 'failed' ? 'error' : 'ok',
+          );
+          void loadFiles();
+          return;
+        }
+      } catch {
+        failures += 1;
+        if (failures >= 3) {
+          stopRescanWatch();
+          setBusy(rescanUnlinked, false);
+          toast('Rescan status unavailable. Check the logs.', 'error');
+          return;
+        }
+      } finally {
+        inFlight = false;
+      }
+      if (polls >= 400) {
+        stopRescanWatch();
+        setBusy(rescanUnlinked, false);
+      }
+    };
+
+    rescanTimer = window.setInterval(tick, 1500);
+    void tick();
+  }
+
+  async function startRescanUnlinked() {
+    setBusy(rescanUnlinked, true, 'Rescan queued…');
+    try {
+      const response = await api.rescanUnlinked();
+      if (!response.ok) {
+        let message = response.statusText;
+        try {
+          message = (await response.json()).error ?? message;
+        } catch {
+          /* keep status text */
+        }
+        toast(`Could not start rescan: ${message}`, 'error');
+        setBusy(rescanUnlinked, false);
+        return;
+      }
+      watchRescan();
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error);
+      toast(`Could not start rescan: ${message}`, 'error');
+      setBusy(rescanUnlinked, false);
+    }
+  }
+
   filter.addEventListener('input', () => {
     window.clearTimeout(searchTimer);
     searchTimer = window.setTimeout(() => {
@@ -902,6 +1001,20 @@ function initLinkPage() {
     void loadFiles();
   });
   refresh.addEventListener('click', loadFiles);
+  rescanUnlinked.addEventListener('click', () => void startRescanUnlinked());
+
+  // If a targeted rescan is already queued/running (another tab), reflect it
+  // instead of looking idle.
+  api
+    .rescanUnlinkedStatus()
+    .then((status) => {
+      if (status?.state === 'queued' || status?.state === 'running') {
+        watchRescan();
+      }
+    })
+    .catch(() => {
+      /* status is optional */
+    });
 
   void loadFiles();
 }

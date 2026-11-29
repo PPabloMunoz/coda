@@ -142,8 +142,23 @@ func trackIDFromTags(snap *tags.Snapshot) (string, bool) {
 // copies and TagLib rewrites overlap. Stats and logs aggregate sequentially
 // after each batch so output stays deterministic.
 func (r *Runner) autoLinkMoves(ctx context.Context) AutoLinkStats {
+	return r.autoLinkMovesFrom(ctx, false)
+}
+
+// autoLinkUnlinkedMoves retries linking for unlinked rows only. The targeted
+// unlinked rescan uses it so a stale MBID stored on a linked row is never
+// touched by that pass.
+func (r *Runner) autoLinkUnlinkedMoves(ctx context.Context) AutoLinkStats {
+	return r.autoLinkMovesFrom(ctx, true)
+}
+
+func (r *Runner) autoLinkMovesFrom(ctx context.Context, unlinkedOnly bool) AutoLinkStats {
 	var stats AutoLinkStats
 	workers := r.autolinkWorkersOrDefault()
+	list := r.st.ListAutoLinkCandidates
+	if unlinkedOnly {
+		list = r.st.ListUnlinkedAutoLinkCandidates
+	}
 
 	const batch = 200
 	var afterID int64
@@ -153,7 +168,7 @@ func (r *Runner) autoLinkMoves(ctx context.Context) AutoLinkStats {
 			return stats
 		default:
 		}
-		candidates, err := r.st.ListAutoLinkCandidates(ctx, afterID, batch)
+		candidates, err := list(ctx, afterID, batch)
 		if err != nil {
 			r.log.Warnf("scan auto-link list candidates: %s", apperrors.LogDetail(err))
 			return stats
