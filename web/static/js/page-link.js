@@ -905,6 +905,21 @@ function initLinkPage() {
     return `Rescanned ${plural(files, 'unlinked file')}${suffix}.`;
   }
 
+  // runningLabel renders the button label for an in-flight pass: the
+  // reading phase shows row progress (files/total), the linking phase is a
+  // short indeterminate tail.
+  function runningLabel(status) {
+    if (status?.phase === 'linking') return 'Linking…';
+    if (
+      status?.phase === 'reading' &&
+      Number.isInteger(status?.total) &&
+      status.total > 0
+    ) {
+      return `Rescanning… ${status.files ?? 0}/${status.total}`;
+    }
+    return 'Rescanning…';
+  }
+
   // watchRescan polls the targeted-rescan lifecycle until done/failed. It
   // mirrors the masthead scan watcher but uses its own endpoint, so a full
   // scan running in parallel can't be mistaken for this pass.
@@ -924,7 +939,7 @@ function initLinkPage() {
         if (status?.state === 'queued') {
           setBusy(rescanUnlinked, true, 'Rescan queued…');
         } else if (status?.state === 'running') {
-          setBusy(rescanUnlinked, true, 'Rescanning…');
+          setBusy(rescanUnlinked, true, runningLabel(status));
         } else if (status?.state === 'done' || status?.state === 'failed') {
           stopRescanWatch();
           setBusy(rescanUnlinked, false);

@@ -556,7 +556,7 @@ func (q *Queue) UnlinkedRescanStatus() UnlinkedRescanStatus {
 
 // markUnlinkedRescanRunning moves the targeted rescan to running with a
 // start timestamp. Counters from the previous run stay visible until the
-// new run finishes.
+// new run finishes; progress restarts from zero.
 func (q *Queue) markUnlinkedRescanRunning() {
 	q.mu.Lock()
 	now := time.Now().UTC()
@@ -564,10 +564,26 @@ func (q *Queue) markUnlinkedRescanRunning() {
 		q.unlinkedRescan = &UnlinkedRescanStatus{}
 	}
 	q.unlinkedRescan.State = ScanRunning
+	q.unlinkedRescan.Phase = ""
 	q.unlinkedRescan.StartedAt = &now
 	q.unlinkedRescan.FinishedAt = nil
 	q.unlinkedRescan.DurationMs = 0
+	q.unlinkedRescan.Files = 0
+	q.unlinkedRescan.Total = 0
 	q.unlinkedRescan.Error = ""
+	q.mu.Unlock()
+}
+
+// setUnlinkedRescanProgress reports the running pass's progress: processed
+// rows out of total in the given phase (reading or linking).
+func (q *Queue) setUnlinkedRescanProgress(processed, total int, phase string) {
+	q.mu.Lock()
+	if q.unlinkedRescan == nil {
+		q.unlinkedRescan = &UnlinkedRescanStatus{}
+	}
+	q.unlinkedRescan.Phase = phase
+	q.unlinkedRescan.Files = processed
+	q.unlinkedRescan.Total = total
 	q.mu.Unlock()
 }
 
@@ -612,9 +628,11 @@ func (q *Queue) markUnlinkedRescanFailed(err error, duration time.Duration) {
 	}
 	status := q.unlinkedRescan
 	status.State = ScanFailed
+	status.Phase = ""
 	status.FinishedAt = &now
 	status.DurationMs = duration.Milliseconds()
 	status.Files = 0
+	status.Total = 0
 	status.TagReads = 0
 	status.Linked = 0
 	status.Moved = 0

@@ -464,6 +464,26 @@ type UnlinkedFile struct {
 	FormatHint string
 }
 
+// CountUnlinkedFilesForRescan counts unlinked rows under active roots. The
+// targeted rescan reads it once up front so the status can report progress
+// as files/total.
+func (st *Store) CountUnlinkedFilesForRescan(ctx context.Context) (int, error) {
+	var total int
+	if err := st.db.QueryRowContext(ctx, `
+		SELECT COUNT(*)
+		FROM local_files lf
+		JOIN roots r ON r.id = lf.root_id
+		WHERE r.active = 1
+		  AND lf.track_id IS NULL`,
+	).Scan(&total); err != nil {
+		return 0, apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("count unlinked files for rescan: %w", err),
+		)
+	}
+	return total, nil
+}
+
 // ListUnlinkedFilesForRescan pages unlinked files under active roots by id.
 // The targeted rescan re-reads their tags and retries auto-linking without a
 // root walk; files that moved or appeared since the last scan are left for a
@@ -533,15 +553,6 @@ type SyncOptions struct {
 	// ForcePrune allows pruning a root whose complete walk yielded zero
 	// files but still has rows. It never overrides IncompleteRoots.
 	ForcePrune bool
-}
-
-// SyncChunkOptions controls one streamed sync chunk.
-type SyncChunkOptions struct {
-	// ForceTagRead re-reads tags even when the file's size+mtime match
-	// the stored snapshot and evidence is already present. The targeted
-	// unlinked-files rescan uses it to pick up tag edits made outside
-	// Coda between full scans.
-	ForceTagRead bool
 }
 
 // knownFile is the previous-scan state for one path: on-disk stat plus tag
@@ -716,10 +727,9 @@ func (st *Store) queryKnownChunk(ctx context.Context, paths []string) (map[strin
 // applies batched multi-row upserts. It never
 // touches track_id (linking is the auto-link pass's job); it only stores
 // mb_track_id evidence and tags_read_at. Unchanged files (same size+mtime
-// with evidence) skip the tag parse unless opts.ForceTagRead is set. A failed
-// read preserves the old evidence but clears tags_read_at so the next scan
-// retries. No pruning.
-func (st *Store) SyncFileChunk(ctx context.Context, files []ScannedFile, scanStart string, rootIDs map[string]int64, opts SyncChunkOptions) (SyncStats, error) {
+// with evidence) skip the tag parse. A failed read preserves the old
+// evidence but clears tags_read_at so the next scan retries. No pruning.
+func (st *Store) SyncFileChunk(ctx context.Context, files []ScannedFile, scanStart string, rootIDs map[string]int64) (SyncStats, error) {
 	var stats SyncStats
 	if len(files) == 0 {
 		return stats, nil
@@ -739,22 +749,17 @@ func (st *Store) SyncFileChunk(ctx context.Context, files []ScannedFile, scanSta
 		}
 	}
 
-	known := map[string]knownFile{}
-	if !opts.ForceTagRead {
-		paths := make([]string, 0, len(files))
-		for _, f := range files {
-			paths = append(paths, f.Path)
-		}
-		var err error
-		known, err = st.queryKnownChunk(ctx, paths)
-		if err != nil {
-			return SyncStats{}, err
-		}
+	paths := make([]string, 0, len(files))
+	for _, f := range files {
+		paths = append(paths, f.Path)
+	}
+	known, err := st.queryKnownChunk(ctx, paths)
+	if err != nil {
+		return SyncStats{}, err
 	}
 
 	// First pass (no I/O): split settled files from files needing a tag
-	// read, so workers only parse what changed. A forced read parses every
-	// file, including ones whose size+mtime still match the stored snapshot.
+	// read, so workers only parse what changed.
 	var unchanged, readOK, readFailed []chunkRow
 	bases := make([]chunkRow, len(files))
 	toRead := make([]int, 0, len(files))
@@ -767,12 +772,10 @@ func (st *Store) SyncFileChunk(ctx context.Context, files []ScannedFile, scanSta
 		id := rootIDs[f.LibraryRoot]
 		base := chunkRow{rootID: id, path: f.Path, size: f.SizeBytes, mtime: f.MtimeNs, hint: f.FormatHint}
 		bases[i] = base
-		if !opts.ForceTagRead {
-			if prev, ok := known[f.Path]; ok && prev.mtime == f.MtimeNs && prev.size == f.SizeBytes && prev.tagsReadAt != nil {
-				unchanged = append(unchanged, base)
-				stats.Unchanged++
-				continue
-			}
+		if prev, ok := known[f.Path]; ok && prev.mtime == f.MtimeNs && prev.size == f.SizeBytes && prev.tagsReadAt != nil {
+			unchanged = append(unchanged, base)
+			stats.Unchanged++
+			continue
 		}
 		toRead = append(toRead, i)
 	}
@@ -1027,7 +1030,7 @@ func (st *Store) SyncLocalFiles(ctx context.Context,
 		default:
 		}
 		end := min(start+syncUpsertBatch, len(files))
-		chunkStats, err := st.SyncFileChunk(ctx, files[start:end], scanStart, rootIDs, SyncChunkOptions{})
+		chunkStats, err := st.SyncFileChunk(ctx, files[start:end], scanStart, rootIDs)
 		if err != nil {
 			return SyncStats{}, err
 		}

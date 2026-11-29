@@ -39,6 +39,15 @@ func TestEnqueueRescanUnlinkedDedupAndStatus(t *testing.T) {
 		t.Fatalf("running state = %+v, want running with start time", got)
 	}
 
+	q.setUnlinkedRescanProgress(3, 10, UnlinkedRescanPhaseReading)
+	if got := q.UnlinkedRescanStatus(); got.Phase != UnlinkedRescanPhaseReading || got.Files != 3 || got.Total != 10 {
+		t.Fatalf("progress = %+v, want reading 3/10", got)
+	}
+	q.setUnlinkedRescanProgress(10, 10, UnlinkedRescanPhaseLinking)
+	if got := q.UnlinkedRescanStatus(); got.Phase != UnlinkedRescanPhaseLinking || got.Files != 10 {
+		t.Fatalf("progress = %+v, want linking 10/10", got)
+	}
+
 	q.markUnlinkedRescanDone(UnlinkedRescanResult{
 		Files: 4, TagReads: 3, Linked: 2, Moved: 1, SkippedConflict: 1,
 		Missing: 1, Failed: []string{"/music/bad.mp3"},
@@ -59,15 +68,17 @@ func TestEnqueueRescanUnlinkedDedupAndStatus(t *testing.T) {
 	if got.State != ScanFailed || got.Error != "boom" {
 		t.Fatalf("failed status = %+v, want failed with boom", got)
 	}
-	if got.Files != 0 || got.Linked != 0 || got.FailedCount != 0 || got.FailedFiles != nil {
+	if got.Files != 0 || got.Total != 0 || got.Phase != "" || got.Linked != 0 || got.FailedCount != 0 || got.FailedFiles != nil {
 		t.Errorf("failed counters = %+v, want zeroed", got)
 	}
 }
 
 // TestRescanUnlinkedRelinksAndReportsMissing is the targeted-rescan
-// acceptance: an unlinked file whose on-disk tags name a known track is
-// re-read, linked, and moved; an untagged file stays unlinked; a row whose
-// path is gone is counted as missing and kept for a full scan.
+// acceptance: an unlinked file whose stored tag evidence names a known track
+// links without any tag re-read (settled files skip the parse); an untagged
+// file stays unlinked; a row whose path is gone is counted as missing and
+// kept for a full scan. A repeat run then examines the leftovers but parses
+// no tags.
 func TestRescanUnlinkedRelinksAndReportsMissing(t *testing.T) {
 	root := t.TempDir()
 	r, st := newEmbedRunner(t, root)
@@ -118,8 +129,11 @@ func TestRescanUnlinkedRelinksAndReportsMissing(t *testing.T) {
 	if status.State != ScanDone {
 		t.Fatalf("state = %q, want done", status.State)
 	}
-	if status.Files != 3 || status.TagReads != 2 {
-		t.Errorf("files/read = %d/%d, want 3/2", status.Files, status.TagReads)
+	if status.Files != 3 || status.Total != 3 {
+		t.Errorf("files/total = %d/%d, want 3/3", status.Files, status.Total)
+	}
+	if status.TagReads != 0 {
+		t.Errorf("tag reads = %d, want 0 (settled files skip the parse)", status.TagReads)
 	}
 	if status.Linked != 1 || status.Moved != 1 || status.SkippedConflict != 0 {
 		t.Errorf("link counters = %+v, want exactly 1 linked + 1 moved", status)
@@ -157,5 +171,93 @@ func TestRescanUnlinkedRelinksAndReportsMissing(t *testing.T) {
 	// the file up at its new path.
 	if _, err := st.GetFile(ctx, ids[missingPath], false); err != nil {
 		t.Errorf("missing row = %v, want kept", err)
+	}
+
+	// A repeat run examines the two leftovers (untagged + missing) but
+	// parses no tags: the pass is incremental.
+	r.rescanUnlinked(ctx)
+	rerun := r.queue.UnlinkedRescanStatus()
+	if rerun.State != ScanDone {
+		t.Fatalf("rerun state = %q, want done", rerun.State)
+	}
+	if rerun.Files != 2 || rerun.Total != 2 {
+		t.Errorf("rerun files/total = %d/%d, want 2/2", rerun.Files, rerun.Total)
+	}
+	if rerun.TagReads != 0 || rerun.Linked != 0 || rerun.Missing != 1 {
+		t.Errorf("rerun reads/linked/missing = %d/%d/%d, want 0/0/1",
+			rerun.TagReads, rerun.Linked, rerun.Missing)
+	}
+}
+
+// TestRescanUnlinkedRereadsExternallyRetaggedFile covers the reason the
+// targeted pass re-stats and syncs: a file tagged outside Coda after the
+// last scan changed on disk, so its tags are re-read and the new MBID links.
+func TestRescanUnlinkedRereadsExternallyRetaggedFile(t *testing.T) {
+	root := t.TempDir()
+	r, st := newEmbedRunner(t, root)
+	_, trackIDs := seedMultiTrackRelease(t, st, 1)
+	ctx := context.Background()
+
+	path := filepath.Join(root, "retagged.wav")
+	writeTestWav(t, path)
+	if err := tags.WriteTags(path, tags.ToMap(&tags.Snapshot{Title: "Before"})); err != nil {
+		t.Fatalf("WriteTags before = %v", err)
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SyncLocalFiles(ctx, []store.ScannedFile{{
+		LibraryRoot: root, Path: path,
+		SizeBytes: fi.Size(), MtimeNs: fi.ModTime().UnixNano(), FormatHint: "wav",
+	}}, "2024-01-01 00:00:00", store.SyncOptions{}); err != nil {
+		t.Fatalf("SyncLocalFiles = %v", err)
+	}
+
+	// Tag the file outside Coda with a longer title so the on-disk stat
+	// changes even on coarse filesystems.
+	if err := tags.WriteTags(path, tags.ToMap(&tags.Snapshot{
+		Title: "Retagged with a much longer title so the file grows",
+		Album: "Parallel Release", ArtistRaw: "Parallel Artist",
+		TrackNumber: 1, DiscNumber: 1, MBReleaseTrackID: trackIDs[0],
+	})); err != nil {
+		t.Fatalf("WriteTags after = %v", err)
+	}
+
+	rows, err := st.ListUnlinkedFilesForRescan(ctx, 0, 10)
+	if err != nil {
+		t.Fatalf("ListUnlinkedFilesForRescan = %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("unlinked rows = %d, want 1", len(rows))
+	}
+	fileID := rows[0].ID
+
+	r.rescanUnlinked(ctx)
+
+	status := r.queue.UnlinkedRescanStatus()
+	if status.State != ScanDone {
+		t.Fatalf("state = %q, want done", status.State)
+	}
+	if status.Files != 1 || status.TagReads != 1 {
+		t.Errorf("files/reads = %d/%d, want 1/1 (changed file re-read)", status.Files, status.TagReads)
+	}
+	if status.Linked != 1 || status.Moved != 1 {
+		t.Errorf("link counters = %+v, want 1 linked + 1 moved", status)
+	}
+
+	row, err := st.GetFile(ctx, fileID, false)
+	if err != nil {
+		t.Fatalf("GetFile = %v", err)
+	}
+	if row.TrackID == nil || *row.TrackID != trackIDs[0] {
+		t.Errorf("track = %v, want %q", row.TrackID, trackIDs[0])
+	}
+	files, err := st.ListUnlinkedFilesForRescan(ctx, 0, 10)
+	if err != nil {
+		t.Fatalf("ListUnlinkedFilesForRescan after = %v", err)
+	}
+	if len(files) != 0 {
+		t.Errorf("unlinked rows after = %d, want 0 (file linked)", len(files))
 	}
 }

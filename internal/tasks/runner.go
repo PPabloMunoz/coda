@@ -213,7 +213,7 @@ func (r *Runner) scanRoots(ctx context.Context, forcePrune bool) {
 		if len(chunk) == 0 {
 			return nil
 		}
-		stats, err := r.st.SyncFileChunk(ctx, chunk, scanStart, rootIDs, store.SyncChunkOptions{})
+		stats, err := r.st.SyncFileChunk(ctx, chunk, scanStart, rootIDs)
 		if err != nil {
 			return err
 		}

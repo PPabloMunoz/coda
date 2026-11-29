@@ -125,12 +125,14 @@ drops them and lazy cover GETs backfill the gaps.
    in the scan status.
 
 A targeted rescan (`POST /api/v1/scan/unlinked`, the Unlinked page's
-**Rescan unlinked** button) skips the walk entirely: it pages unlinked rows
-from the database, re-stats and force-reads their tags through the same
-`SyncFileChunk` machinery (`SyncChunkOptions.ForceTagRead` bypasses the
-settled-size+mtime skip), then runs the auto-link candidate pass restricted
-to unlinked rows. Missing paths are counted and left alone; new or moved
-files still require a full scan.
+**Rescan unlinked** button) skips the walk entirely: it counts unlinked rows
+up front (for `total` progress), pages them from the database, re-stats and
+syncs their tags through the same `SyncFileChunk` machinery under the scan's
+settle rule (changed or never-read files re-read; settled files skip the
+parse), then runs the auto-link candidate pass restricted to unlinked rows.
+Missing paths are counted and left alone; new or moved files still require
+a full scan. Progress (`phase` `reading`/`linking`, `files`/`total`) is
+reported in the memory-only status the button polls.
 
 ## Data model
 

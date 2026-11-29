@@ -72,17 +72,27 @@ type ScanStatus struct {
 	Unchanged       int        `json:"unchanged,omitempty"`
 }
 
+// Unlinked rescan phases reported in UnlinkedRescanStatus.Phase while the
+// pass is running: reading walks the unlinked rows and re-reads changed
+// tags; linking retries auto-linking from stored evidence.
+const (
+	UnlinkedRescanPhaseReading = "reading"
+	UnlinkedRescanPhaseLinking = "linking"
+)
+
 // UnlinkedRescanStatus is the observable lifecycle of the targeted
-// unlinked-files rescan: it re-reads tags for unlinked files and retries
-// auto-linking without walking the roots. The status is memory-only (a
-// user-triggered pass); a restart simply lets the user start it again.
+// unlinked-files rescan: it re-reads changed tags for unlinked files and
+// retries auto-linking without walking the roots. The status is memory-only
+// (a user-triggered pass); a restart simply lets the user start it again.
 type UnlinkedRescanStatus struct {
 	State           ScanState  `json:"state"`
+	Phase           string     `json:"phase,omitempty"`
 	QueuedAt        *time.Time `json:"queued_at,omitempty"`
 	StartedAt       *time.Time `json:"started_at,omitempty"`
 	FinishedAt      *time.Time `json:"finished_at,omitempty"`
 	DurationMs      int64      `json:"duration_ms,omitempty"`
 	Files           int        `json:"files"`
+	Total           int        `json:"total"`
 	TagReads        int        `json:"tag_reads"`
 	Linked          int        `json:"linked"`
 	Moved           int        `json:"moved"`

@@ -9,12 +9,17 @@ import (
 	"github.com/ppablomunoz/coda/internal/store"
 )
 
-// rescanUnlinked re-reads tags for every unlinked file under active roots and
-// retries auto-linking, without walking the roots. It is the targeted
-// counterpart of scanRoots for the unlinked-files page: tag edits made
-// outside Coda are picked up without a full-library scan. Files that moved or
-// appeared since the last scan still need a full scan, and missing rows are
-// counted but left in place for that scan to prune.
+// rescanUnlinked re-reads changed tags for every unlinked file under active
+// roots and retries auto-linking, without walking the roots. It is the
+// targeted counterpart of scanRoots for the unlinked-files page: tag edits
+// made outside Coda are picked up without a full-library scan. Files that
+// moved or appeared since the last scan still need a full scan, and missing
+// rows are counted but left in place for that scan to prune.
+//
+// Sync uses the scan's settle rule, so unchanged files (same size+mtime with
+// stored evidence) skip the tag parse and a repeat run reads nothing; the
+// auto-link pass still retries every unlinked row from stored evidence, so
+// newly imported tracks link without any tag reads.
 func (r *Runner) rescanUnlinked(ctx context.Context) {
 	start := time.Now()
 	scanStart := time.Now().UTC().Format(time.RFC3339)
@@ -32,6 +37,13 @@ func (r *Runner) rescanUnlinked(ctx context.Context) {
 		return
 	}
 
+	total, err := r.st.CountUnlinkedFilesForRescan(ctx)
+	if err != nil {
+		r.failUnlinkedRescan(ctx, err, start)
+		return
+	}
+	r.queue.setUnlinkedRescanProgress(0, total, UnlinkedRescanPhaseReading)
+
 	const batch = 200
 	var afterID int64
 	var result UnlinkedRescanResult
@@ -48,6 +60,7 @@ func (r *Runner) rescanUnlinked(ctx context.Context) {
 		}
 		afterID = rows[len(rows)-1].ID
 		result.Files += len(rows)
+		r.queue.setUnlinkedRescanProgress(result.Files, total, UnlinkedRescanPhaseReading)
 
 		chunk := make([]store.ScannedFile, 0, len(rows))
 		for _, row := range rows {
@@ -71,9 +84,7 @@ func (r *Runner) rescanUnlinked(ctx context.Context) {
 			continue
 		}
 
-		stats, err := r.st.SyncFileChunk(ctx, chunk, scanStart, rootIDs, store.SyncChunkOptions{
-			ForceTagRead: true,
-		})
+		stats, err := r.st.SyncFileChunk(ctx, chunk, scanStart, rootIDs)
 		if err != nil {
 			r.failUnlinkedRescan(ctx, err, start)
 			return
@@ -83,6 +94,7 @@ func (r *Runner) rescanUnlinked(ctx context.Context) {
 		tagReadMs += stats.TagReadMs
 	}
 
+	r.queue.setUnlinkedRescanProgress(result.Files, total, UnlinkedRescanPhaseLinking)
 	auto := r.autoLinkUnlinkedMoves(ctx)
 	result.Linked = auto.Linked
 	result.Moved = auto.Moved

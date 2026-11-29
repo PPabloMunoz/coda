@@ -1,64 +1,38 @@
 package store
 
 import (
-	"sync/atomic"
 	"testing"
-
-	"github.com/ppablomunoz/coda/internal/tags"
 )
 
-// TestSyncFileChunkForceTagRead guards the targeted unlinked rescan: a forced
-// chunk parses tags even when size+mtime match the stored snapshot, and
-// overwrites the evidence the incremental scan would have kept.
-func TestSyncFileChunkForceTagRead(t *testing.T) {
+// TestCountUnlinkedFilesForRescan covers the upfront count the targeted
+// rescan reports progress against: unlinked rows under active roots only.
+func TestCountUnlinkedFilesForRescan(t *testing.T) {
 	root := t.TempDir()
 	st := newTestStore(t, root)
+	rootID := testRootID(t, st)
 
-	var mb atomic.Value
-	mb.Store(testTrackID)
-	prev := syncReadTags
-	syncReadTags = func(string) (*tags.Snapshot, error) {
-		return &tags.Snapshot{MBReleaseTrackID: mb.Load().(string)}, nil
-	}
-	defer func() { syncReadTags = prev }()
+	insertFile(t, st, rootID, root+"/first.mp3", nil)
+	insertFile(t, st, rootID, root+"/second.mp3", nil)
+	linked := testTrackID
+	insertFile(t, st, rootID, root+"/linked.mp3", &linked)
 
-	files := []ScannedFile{
-		{LibraryRoot: root, Path: root + "/a.mp3", SizeBytes: 100, MtimeNs: 1000, FormatHint: "mp3"},
-		{LibraryRoot: root, Path: root + "/b.mp3", SizeBytes: 200, MtimeNs: 2000, FormatHint: "mp3"},
-	}
-	if _, err := st.SyncLocalFiles(ctx(), files, "2024-06-01 00:00:00", SyncOptions{}); err != nil {
-		t.Fatalf("seed SyncLocalFiles = %v", err)
-	}
-	rootIDs, _, err := st.LoadSyncState(ctx())
+	total, err := st.CountUnlinkedFilesForRescan(ctx())
 	if err != nil {
-		t.Fatalf("LoadSyncState = %v", err)
+		t.Fatalf("CountUnlinkedFilesForRescan = %v", err)
+	}
+	if total != 2 {
+		t.Errorf("total = %d, want 2 (linked row excluded)", total)
 	}
 
-	settled, err := st.SyncFileChunk(ctx(), files, "2024-06-02 00:00:00", rootIDs, SyncChunkOptions{})
+	if _, err := st.db.Exec("UPDATE roots SET active = 0 WHERE id = ?", rootID); err != nil {
+		t.Fatalf("deactivate root = %v", err)
+	}
+	total, err = st.CountUnlinkedFilesForRescan(ctx())
 	if err != nil {
-		t.Fatalf("settled SyncFileChunk = %v", err)
+		t.Fatalf("CountUnlinkedFilesForRescan inactive = %v", err)
 	}
-	if settled.TagReads != 0 || settled.Unchanged != len(files) {
-		t.Errorf("settled reads=%d unchanged=%d, want 0/%d", settled.TagReads, settled.Unchanged, len(files))
-	}
-
-	changed := "aaaaaaaa-1111-4111-8111-111111111111"
-	mb.Store(changed)
-	forced, err := st.SyncFileChunk(ctx(), files, "2024-06-03 00:00:00", rootIDs, SyncChunkOptions{ForceTagRead: true})
-	if err != nil {
-		t.Fatalf("forced SyncFileChunk = %v", err)
-	}
-	if forced.TagReads != len(files) || forced.Unchanged != 0 {
-		t.Errorf("forced reads=%d unchanged=%d, want %d/0", forced.TagReads, forced.Unchanged, len(files))
-	}
-	var stored string
-	if err := st.db.QueryRow(
-		"SELECT mb_track_id FROM local_files WHERE path = ?", files[0].Path,
-	).Scan(&stored); err != nil {
-		t.Fatalf("read stored mb = %v", err)
-	}
-	if stored != changed {
-		t.Errorf("stored mb = %q, want %q (forced read overwrites evidence)", stored, changed)
+	if total != 0 {
+		t.Errorf("inactive total = %d, want 0", total)
 	}
 }
 
