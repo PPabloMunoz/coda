@@ -5,6 +5,7 @@ import {
   api,
   creditName,
   fmtDuration,
+  pageParams,
 } from './api.js';
 import {
   baseName,
@@ -12,6 +13,7 @@ import {
   extension,
   formatBytes,
   formatDate,
+  plural,
   typeLabel,
 } from './format.js';
 import {
@@ -40,12 +42,29 @@ function initLinkPage() {
   const list = byId('list');
   const empty = byId('empty');
   const status = byId('status');
+  const pageInfo = byId('page-info');
   const filter = byId('filter');
-  const formatFilter = byId('format-filter');
+  const limitSelect = byId('limit');
+  const prev = byId('prev');
+  const next = byId('next');
   const refresh = byId('refresh');
   const statUnlinked = byId('stat-unlinked');
   const statLinked = byId('stat-linked');
-  const statFormats = byId('stat-formats');
+
+  const initial = pageParams(50);
+  let limit = initial.limit;
+  let offset = initial.offset;
+  let total = 0;
+  let files = [];
+  let loadToken = 0;
+  let searchTimer;
+  let deepLinkHandled = false;
+  limitSelect.value = String(limit);
+
+  // Deep-linkable view state: limit/offset come from pageParams, the rest
+  // is restored here so shared URLs reopen the same filtered view.
+  const initialParams = new URLSearchParams(location.search);
+  filter.value = initialParams.get('q') ?? '';
 
   const dialog = byId('wizard');
   const wizardFileFormat = byId('wizard-file-format');
@@ -59,7 +78,6 @@ function initLinkPage() {
   const wizardBack = byId('wizard-back');
   const wizardNext = byId('wizard-next');
 
-  let unlinkedFiles = [];
   let fileStats = null;
   let artistsCache = null;
   const groupsCache = new Map();
@@ -112,60 +130,33 @@ function initLinkPage() {
   }
 
   function updateStats() {
-    const unlinked = unlinkedFiles.filter((file) => !file.track_id);
-    statUnlinked.textContent = String(
-      fileStats?.unlinked ?? unlinked.length,
-    );
+    statUnlinked.textContent = fileStats
+      ? String(fileStats.unlinked)
+      : String(total);
     statLinked.textContent = fileStats ? String(fileStats.linked) : '—';
-    statFormats.textContent = String(
-      new Set(unlinked.map((file) => formatKey(file))).size,
-    );
-  }
-
-  function populateFormats() {
-    const current = formatFilter.value;
-    const formats = Array.from(
-      new Set(unlinkedFiles.map(formatKey)),
-    ).toSorted();
-
-    clear(formatFilter);
-    const all = new Option('All formats', '');
-    formatFilter.append(all);
-    for (const format of formats) {
-      formatFilter.append(new Option(format, format));
-    }
-    formatFilter.value = formats.includes(current) ? current : '';
   }
 
   function renderFiles() {
-    const query = normalize(filter.value);
-    const selectedFormat = formatFilter.value;
-    const unlinked = unlinkedFiles.filter((file) => !file.track_id);
-    const visible = unlinked.filter((file) => {
-      if (selectedFormat && formatKey(file) !== selectedFormat)
-        return false;
-      if (!query) return true;
-      return normalize(`${file.path} ${formatKey(file)}`).includes(query);
-    });
+    const query = filter.value.trim();
 
     clear(list);
     const fragment = document.createDocumentFragment();
-    for (const file of visible) fragment.append(fileRow(file));
+    for (const file of files) fragment.append(fileRow(file));
     list.append(fragment);
 
-    if (visible.length === 0) {
+    if (files.length === 0) {
       empty.hidden = false;
       let state;
-      if (unlinked.length === 0) {
+      if (query) {
+        state = emptyState(
+          'No matching files',
+          'Try a different name or folder.',
+        );
+      } else if (fileStats && fileStats.unlinked === 0) {
         state = emptyState(
           'Everything is linked',
           'Every scanned file is tied to a MusicBrainz track. New files appear here after a scan.',
           { href: '/files', label: 'Browse all files' },
-        );
-      } else if (query || selectedFormat) {
-        state = emptyState(
-          'No matching files',
-          'Try a different name or format filter.',
         );
       } else {
         state = emptyState(
@@ -179,49 +170,91 @@ function initLinkPage() {
       empty.replaceChildren();
     }
 
-    status.textContent =
-      unlinked.length === 0
-        ? 'All files are linked'
-        : `${visible.length} of ${unlinked.length} unlinked files`;
+    if (total > 0) {
+      const end = offset + files.length;
+      status.textContent = `Showing ${offset + 1}–${end} of ${plural(total, 'unlinked file')}`;
+      pageInfo.textContent = `Page ${Math.floor(offset / limit) + 1}`;
+    } else {
+      status.textContent = query
+        ? '0 matches'
+        : fileStats && fileStats.unlinked === 0
+          ? 'All files are linked'
+          : '0 files';
+      pageInfo.textContent = '';
+    }
+
+    prev.disabled = offset <= 0;
+    next.disabled = offset + limit >= total;
+  }
+
+  function syncUrl() {
+    const query = filter.value.trim();
+    const urlParams = new URLSearchParams({
+      limit: String(limit),
+      offset: String(offset),
+    });
+    if (query) urlParams.set('q', query);
+    history.replaceState(history.state, '', `?${urlParams.toString()}`);
+  }
+
+  function takeDeepLinkParam() {
+    const params = new URLSearchParams(location.search);
+    const requested = Number(params.get('file'));
+    if (!Number.isInteger(requested) || requested <= 0) return 0;
+    params.delete('file');
+    const rest = params.toString();
+    history.replaceState(history.state, '', rest ? `?${rest}` : '/link');
+    return requested;
+  }
+
+  async function handleDeepLink() {
+    if (deepLinkHandled) return;
+    deepLinkHandled = true;
+    const requested = takeDeepLinkParam();
+    if (!requested) return;
+    const file = await api.getFile(requested).catch(() => null);
+    if (!file) return;
+    if (!file.track_id) {
+      openWizard(file);
+    } else {
+      toast('This file is already linked.', 'info');
+    }
   }
 
   async function loadFiles() {
+    const token = ++loadToken;
+    const query = filter.value.trim();
+
+    prev.disabled = true;
+    next.disabled = true;
     status.textContent = 'Loading files…';
     try {
       const [filesResult, statsResult] = await Promise.allSettled([
-        api.listAllUnlinkedFiles(),
+        api.listUnlinkedFiles(limit, offset, { query }),
         api.getFileStats(),
       ]);
+      if (token !== loadToken) return;
 
       if (filesResult.status === 'rejected') throw filesResult.reason;
 
-      unlinkedFiles = filesResult.value.items;
+      files = filesResult.value?.items ?? [];
+      total = filesResult.value?.total ?? 0;
       fileStats =
         statsResult.status === 'fulfilled' ? statsResult.value : null;
 
-      populateFormats();
+      if (files.length === 0 && offset > 0) {
+        offset = Math.max(0, offset - limit);
+        await loadFiles();
+        return;
+      }
+
       updateStats();
       renderFiles();
-
-      const requested = Number(
-        new URLSearchParams(location.search).get('file'),
-      );
-      if (Number.isInteger(requested) && requested > 0) {
-        const file = unlinkedFiles.find(
-          (candidate) => candidate.id === requested,
-        );
-        if (file && !file.track_id) {
-          history.replaceState(history.state, '', '/link');
-          openWizard(file);
-        } else {
-          const existing = await api.getFile(requested).catch(() => null);
-          if (existing) {
-            history.replaceState(history.state, '', '/link');
-            toast('This file is already linked.', 'info');
-          }
-        }
-      }
+      await handleDeepLink();
+      if (token !== loadToken) return;
+      syncUrl();
     } catch (error) {
+      if (token !== loadToken) return;
       clear(list);
       empty.hidden = false;
       const message =
@@ -942,11 +975,29 @@ function initLinkPage() {
     advance();
   });
 
-  filter.addEventListener('input', renderFiles);
-  formatFilter.addEventListener('change', renderFiles);
+  filter.addEventListener('input', () => {
+    window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(() => {
+      offset = 0;
+      void loadFiles();
+    }, 250);
+  });
+  limitSelect.addEventListener('change', () => {
+    limit = Number(limitSelect.value) || 50;
+    offset = 0;
+    void loadFiles();
+  });
+  prev.addEventListener('click', () => {
+    offset = Math.max(0, offset - limit);
+    void loadFiles();
+  });
+  next.addEventListener('click', () => {
+    offset += limit;
+    void loadFiles();
+  });
   refresh.addEventListener('click', loadFiles);
 
-  loadFiles();
+  void loadFiles();
 }
 
 initLinkPage();

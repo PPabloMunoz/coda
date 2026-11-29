@@ -110,12 +110,6 @@
             —
           </span>
         </div>
-        <div class="stat-card">
-          <span class="stat-card__label">Formats</span>
-          <span class="stat-card__value" id="stat-formats">
-            —
-          </span>
-        </div>
       </div>
 
       <div class="toolbar">
@@ -129,19 +123,33 @@
             aria-label="Filter unlinked files by name or folder"
           />
         </label>
-        <label class="inline-field">
-          <span>Format</span>
-          <select id="format-filter" name="format">
-            <option value="">All formats</option>
-          </select>
-        </label>
         <span class="toolbar__count" id="status">
           Loading files…
         </span>
+        <label class="inline-field">
+          <span>Per page</span>
+          <select id="limit" name="limit">
+            <option value="25">25</option>
+            <option value="50" selected>
+              50
+            </option>
+            <option value="100">100</option>
+          </select>
+        </label>
       </div>
 
       <div class="file-list" id="list" aria-live="polite"></div>
       <div id="empty" hidden></div>
+
+      <div class="toolbar toolbar--after">
+        <button class="btn btn--secondary" id="prev" type="button">
+          Previous
+        </button>
+        <span class="toolbar__count" id="page-info"></span>
+        <button class="btn btn--secondary" id="next" type="button">
+          Next
+        </button>
+      </div>
 
       <dialog id="wizard" class="wizard" aria-labelledby="wizard-title">
         <div class="wizard__shell">
