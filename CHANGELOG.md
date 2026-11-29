@@ -19,8 +19,10 @@ before upgrading and back up your database (see
   Each row shows its 2-letter country tile, its MBID, and a MusicBrainz link.
 - Rescan just the unlinked files from the Unlinked page: the new
   **Rescan unlinked** button (`POST /api/v1/scan/unlinked`,
-  `GET /api/v1/scan/unlinked/status`) re-reads tags for every file without a
-  track link and retries auto-linking, without walking the library roots.
+  `GET /api/v1/scan/unlinked/status`) re-reads changed tags for files without
+  a track link and retries auto-linking, without walking the library roots.
+  Settled files skip the tag parse and the button shows live progress
+  (`Rescanning… 320/1200`, then `Linking…`).
   Useful after tagging files outside Coda; new or moved files still need a
   normal rescan, and missing paths are reported but left for that scan to
   prune.
