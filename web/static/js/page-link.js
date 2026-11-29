@@ -3,8 +3,11 @@
 
 import {
   api,
+  ApiError,
   creditName,
   fmtDuration,
+  MBID_RE,
+  mbUrl,
   pageParams,
 } from './api.js';
 import {
@@ -78,6 +81,17 @@ function initLinkPage() {
   const wizardBack = byId('wizard-back');
   const wizardNext = byId('wizard-next');
 
+  const switchDialog = byId('switch-release-dialog');
+  const switchForm = byId('switch-release-form');
+  const switchFile = byId('switch-release-file');
+  const switchGroupLink = byId('switch-release-group-link');
+  const switchCurrent = byId('switch-release-current');
+  const switchReleaseLink = byId('switch-release-release-link');
+  const switchStatus = byId('switch-release-status');
+  const switchSubmit = byId('switch-release-submit');
+  const switchCancel = byId('switch-release-cancel');
+  const switchClose = byId('switch-release-close');
+
   let fileStats = null;
   let artistsCache = null;
   const groupsCache = new Map();
@@ -85,6 +99,8 @@ function initLinkPage() {
   let stepToken = 0;
   let suggestToken = 0;
   let pendingSuggestedTrackID = null;
+  let pendingSwitch = null;
+  let switchInFlight = false;
   // Artist id for which scoped suggestions were loaded (or attempted).
   // Reset whenever the artist pick changes so re-entering the group step
   // refetches instead of reusing a stale scope.
@@ -117,6 +133,29 @@ function initLinkPage() {
     linkButton.type = 'button';
     linkButton.addEventListener('click', () => openWizard(file));
     actions.append(linkButton);
+
+    // Tag-driven release switch: only meaningful when the file carries both
+    // MBIDs. The server re-reads the tags and refuses when the outgoing
+    // release still has linked files.
+    if (
+      MBID_RE.test(file.mb_release_group_id || '') &&
+      MBID_RE.test(file.mb_release_id || '')
+    ) {
+      const switchButton = el(
+        'button',
+        'btn btn--sm btn--secondary btn--icon btn--icon-repeat',
+        'Use tagged release',
+      );
+      switchButton.type = 'button';
+      switchButton.title =
+        'Replace the group’s saved release with the release tagged on this file';
+      switchButton.addEventListener(
+        'click',
+        () => void switchTaggedRelease(file, switchButton),
+      );
+      actions.append(switchButton);
+    }
+
     actions.append(
       link(
         `/file?id=${file.id}`,
@@ -127,6 +166,123 @@ function initLinkPage() {
 
     row.append(format, main, actions);
     return row;
+  }
+
+  // openSwitchDialog presents the confirmation with links to the release
+  // group and the tagged release before the switch request runs.
+  function openSwitchDialog(file, groupID, releaseID, saved) {
+    pendingSwitch = { file, groupID, releaseID };
+    switchFile.textContent = baseName(file.path);
+    switchGroupLink.textContent = saved.group?.title || groupID;
+    switchGroupLink.href = `/release-group?id=${encodeURIComponent(groupID)}`;
+    switchCurrent.textContent = saved.date
+      ? `${saved.title || '—'} · ${saved.date}`
+      : saved.title || '—';
+    switchCurrent.href = mbUrl.release(saved.id);
+    switchCurrent.title = 'Open the saved release on MusicBrainz';
+    switchReleaseLink.textContent = releaseID;
+    switchReleaseLink.href = mbUrl.release(releaseID);
+    switchReleaseLink.title = 'Open this release on MusicBrainz';
+    setFormStatus(switchStatus, '');
+    switchSubmit.textContent = 'Switch release';
+    switchSubmit.disabled = false;
+    switchCancel.disabled = false;
+    switchClose.disabled = false;
+    if (!switchDialog.open) switchDialog.showModal();
+  }
+
+  function closeSwitchDialog() {
+    if (switchInFlight) return;
+    switchDialog.close();
+  }
+
+  async function submitSwitchDialog() {
+    if (!pendingSwitch || switchInFlight) return;
+    const { file } = pendingSwitch;
+    switchInFlight = true;
+    setBusy(switchSubmit, true, 'Switching…');
+    switchCancel.disabled = true;
+    switchClose.disabled = true;
+    setFormStatus(switchStatus, 'Fetching the release from MusicBrainz…');
+    try {
+      const result = await api.switchFileRelease(file.id);
+      if (result?.changed === false) {
+        setFormStatus(
+          switchStatus,
+          'That release is already the saved release.',
+          'error',
+        );
+        return;
+      }
+      toast(
+        result?.release_title
+          ? `Saved release switched to “${result.release_title}”. The file is still unlinked.`
+          : 'Saved release switched. The file is still unlinked.',
+        'ok',
+      );
+      switchDialog.close();
+      await loadFiles();
+    } catch (error) {
+      let message =
+        error instanceof Error ? error.message : String(error);
+      if (error instanceof ApiError && error.status === 409) {
+        message =
+          'The saved release still has linked files. Unlink them first, or switch from the release group page.';
+      }
+      setFormStatus(
+        switchStatus,
+        `Could not switch release: ${message}`,
+        'error',
+      );
+    } finally {
+      switchInFlight = false;
+      setBusy(switchSubmit, false);
+      switchSubmit.disabled = false;
+      switchCancel.disabled = false;
+      switchClose.disabled = false;
+    }
+  }
+
+  // switchTaggedRelease validates that the saved release has no linked
+  // files, then opens the confirmation dialog. The tagged release itself is
+  // switched from submitSwitchDialog; the file stays unlinked.
+  async function switchTaggedRelease(file, button) {
+    const groupID = file.mb_release_group_id || '';
+    const releaseID = file.mb_release_id || '';
+    if (!MBID_RE.test(groupID) || !MBID_RE.test(releaseID)) return;
+
+    setBusy(button, true, 'Checking…');
+    try {
+      const saved = await api.getReleaseByGroup(groupID, true);
+      if (!saved) {
+        toast('No release is saved for that group yet.', 'info');
+        return;
+      }
+      if (saved.id === releaseID) {
+        toast('That release is already the saved release.', 'info');
+        return;
+      }
+
+      const linked = (saved.tracks ?? []).reduce(
+        (count, track) => count + (track.files?.length ?? 0),
+        0,
+      );
+      if (linked > 0) {
+        toast(
+          `“${saved.group?.title || 'That group'}” still has linked files. Unlink them first, or switch from the release group page.`,
+          'error',
+        );
+        return;
+      }
+
+      openSwitchDialog(file, groupID, releaseID, saved);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error);
+      toast(`Could not switch release: ${message}`, 'error');
+    } finally {
+      setBusy(button, false);
+    }
   }
 
   function updateStats() {
@@ -859,6 +1015,24 @@ function initLinkPage() {
     scopedArtistID = null;
     clear(wizardSuggest);
     wizardSuggest.hidden = true;
+  });
+
+  switchClose.addEventListener('click', closeSwitchDialog);
+  switchCancel.addEventListener('click', closeSwitchDialog);
+  switchDialog.addEventListener('click', (event) => {
+    if (event.target === switchDialog) closeSwitchDialog();
+  });
+  switchDialog.addEventListener('cancel', (event) => {
+    // The switch request cannot be canceled once MusicBrainz is fetching.
+    if (switchInFlight) event.preventDefault();
+  });
+  switchDialog.addEventListener('close', () => {
+    pendingSwitch = null;
+    setFormStatus(switchStatus, '');
+  });
+  switchForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void submitSwitchDialog();
   });
 
   wizardBack.addEventListener('click', () => {

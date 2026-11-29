@@ -367,6 +367,10 @@ export const api = {
     fetch(`/api/v1/files/${fileID}/link`, { method: 'DELETE' }),
   refreshFile: (fileID) =>
     fetch(`/api/v1/files/${fileID}/refresh`, { method: 'POST' }),
+  switchFileRelease: (fileID) =>
+    request(`/api/v1/files/${fileID}/switch-release`, {
+      method: 'POST',
+    }),
 
   listIgnored: (limit, offset, options = {}) => {
     const params = new URLSearchParams({

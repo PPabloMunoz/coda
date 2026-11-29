@@ -84,15 +84,17 @@ type FullReleaseParams struct {
 }
 
 type LocalFile struct {
-	ID         int64        `json:"id"`
-	RootID     int64        `json:"root_id"`
-	Path       string       `json:"path"`
-	SizeBytes  int64        `json:"size_bytes"`
-	MtimeNs    int64        `json:"mtime_ns"`
-	FormatHint string       `json:"format_hint"`
-	ScannedAt  string       `json:"scanned_at"`
-	TrackID    *string      `json:"track_id"`
-	Track      *LinkedTrack `json:"track,omitempty"`
+	ID               int64        `json:"id"`
+	RootID           int64        `json:"root_id"`
+	Path             string       `json:"path"`
+	SizeBytes        int64        `json:"size_bytes"`
+	MtimeNs          int64        `json:"mtime_ns"`
+	FormatHint       string       `json:"format_hint"`
+	ScannedAt        string       `json:"scanned_at"`
+	TrackID          *string      `json:"track_id"`
+	MBReleaseGroupID *string      `json:"mb_release_group_id"`
+	MBReleaseID      *string      `json:"mb_release_id"`
+	Track            *LinkedTrack `json:"track,omitempty"`
 }
 
 // LinkedTrack is the track context attached to a local file when file

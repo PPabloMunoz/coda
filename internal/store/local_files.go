@@ -84,7 +84,8 @@ func (st *Store) ListFiles(
 
 	queryArgs := append(append([]any{}, args...), opts.Limit, opts.Offset)
 	rows, err := st.db.QueryContext(ctx, `
-		SELECT id, root_id, path, size_bytes, mtime_ns, format_hint, scanned_at, track_id
+		SELECT id, root_id, path, size_bytes, mtime_ns, format_hint, scanned_at,
+			track_id, mb_release_group_id, mb_release_id
 		FROM local_files`+where+`
 		ORDER BY `+order+`
 		LIMIT ? OFFSET ?`,
@@ -112,6 +113,8 @@ func (st *Store) ListFiles(
 			&f.FormatHint,
 			&f.ScannedAt,
 			&f.TrackID,
+			&f.MBReleaseGroupID,
+			&f.MBReleaseID,
 		); err != nil {
 			return nil, 0, apperrors.Wrap(
 				apperrors.ErrInternal,
@@ -143,7 +146,8 @@ func (st *Store) GetFile(ctx context.Context, id int64, includeTrack bool) (*Loc
 	f := LocalFile{}
 
 	if err := st.db.QueryRowContext(ctx, `
-		SELECT id, root_id, path, size_bytes, mtime_ns, format_hint, scanned_at, track_id
+		SELECT id, root_id, path, size_bytes, mtime_ns, format_hint, scanned_at,
+			track_id, mb_release_group_id, mb_release_id
 		FROM local_files
 		WHERE id = ? AND `+activeRootCond,
 		id,
@@ -156,6 +160,8 @@ func (st *Store) GetFile(ctx context.Context, id int64, includeTrack bool) (*Loc
 		&f.FormatHint,
 		&f.ScannedAt,
 		&f.TrackID,
+		&f.MBReleaseGroupID,
+		&f.MBReleaseID,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, apperrors.ErrNotFound
@@ -566,12 +572,23 @@ type knownFile struct {
 
 // chunkRow is one file classified for the batched upsert.
 type chunkRow struct {
-	rootID int64
-	path   string
-	size   int64
-	mtime  int64
-	hint   string
-	mb     string // validated MBID or "" (NULL)
+	rootID    int64
+	path      string
+	size      int64
+	mtime     int64
+	hint      string
+	mb        string // validated release-track MBID or "" (NULL)
+	mbGroup   string // validated release-group MBID or "" (NULL)
+	mbRelease string // validated release MBID or "" (NULL)
+}
+
+// tagMBID returns a trimmed, validated MBID or "" for NULL storage.
+func tagMBID(raw string) string {
+	id := strings.TrimSpace(raw)
+	if utils.ValidateMBID(id) != nil {
+		return ""
+	}
+	return id
 }
 
 // loadRootIDs resolves configured root paths to their DB ids.
@@ -724,11 +741,11 @@ func (st *Store) queryKnownChunk(ctx context.Context, paths []string) (map[strin
 
 // SyncFileChunk upserts one bounded walk chunk: tag reads happen outside any
 // write tx (in parallel across a small worker pool), then one short tx
-// applies batched multi-row upserts. It never
-// touches track_id (linking is the auto-link pass's job); it only stores
-// mb_track_id evidence and tags_read_at. Unchanged files (same size+mtime
-// with evidence) skip the tag parse. A failed read preserves the old
-// evidence but clears tags_read_at so the next scan retries. No pruning.
+// applies batched multi-row upserts. It never touches track_id (linking is
+// the auto-link pass's job); it only stores the release-track, release-group,
+// and release MBID evidence plus tags_read_at. Unchanged files (same
+// size+mtime with evidence) skip the tag parse. A failed read preserves the
+// old evidence but clears tags_read_at so the next scan retries. No pruning.
 func (st *Store) SyncFileChunk(ctx context.Context, files []ScannedFile, scanStart string, rootIDs map[string]int64) (SyncStats, error) {
 	var stats SyncStats
 	if len(files) == 0 {
@@ -784,9 +801,11 @@ func (st *Store) SyncFileChunk(ctx context.Context, files []ScannedFile, scanSta
 	// and only touches its own result slot; aggregation below stays
 	// sequential so Failed order and logs match a sequential scan.
 	type tagReadOut struct {
-		mb    string
-		err   error
-		durMs int64
+		mb        string
+		mbGroup   string
+		mbRelease string
+		err       error
+		durMs     int64
 	}
 	outs := make([]tagReadOut, len(files))
 	if len(toRead) > 0 {
@@ -808,11 +827,9 @@ func (st *Store) SyncFileChunk(ctx context.Context, files []ScannedFile, scanSta
 						outs[idx].err = rerr
 						continue
 					}
-					if raw := strings.TrimSpace(snap.MBReleaseTrackID); raw != "" {
-						if utils.ValidateMBID(raw) == nil {
-							outs[idx].mb = raw
-						}
-					}
+					outs[idx].mb = tagMBID(snap.MBReleaseTrackID)
+					outs[idx].mbGroup = tagMBID(snap.MBReleaseGroupID)
+					outs[idx].mbRelease = tagMBID(snap.MBAlbumID)
 				}
 			}()
 		}
@@ -841,6 +858,8 @@ func (st *Store) SyncFileChunk(ctx context.Context, files []ScannedFile, scanSta
 				continue
 			}
 			base.mb = out.mb
+			base.mbGroup = out.mbGroup
+			base.mbRelease = out.mbRelease
 			readOK = append(readOK, base)
 		}
 	}
@@ -854,8 +873,8 @@ func (st *Store) SyncFileChunk(ctx context.Context, files []ScannedFile, scanSta
 
 // upsertChunkTx applies the three classified groups in one short write tx
 // with multi-row statements: unchanged rows only bump scanned_at,
-// read-OK rows overwrite mb evidence, failed rows clear tags_read_at to
-// force a retry while preserving the old mb and track link.
+// read-OK rows overwrite tag MBID evidence, failed rows clear tags_read_at
+// to force a retry while preserving the old evidence and track link.
 func (st *Store) upsertChunkTx(ctx context.Context, scanStart string, unchanged, readOK, readFailed []chunkRow) error {
 	if len(unchanged) == 0 && len(readOK) == 0 && len(readFailed) == 0 {
 		return nil
@@ -894,23 +913,29 @@ func (st *Store) upsertChunkTx(ctx context.Context, scanStart string, unchanged,
 }
 
 // execUpsert builds one multi-row INSERT ... ON CONFLICT for rows.
-// overwriteMB sets mb_track_id/tags_read_at from the new read; clearTags
-// sets tags_read_at=NULL to force a retry (failed reads).
+// overwriteMB sets mb_track_id/mb_release_group_id/mb_release_id/tags_read_at
+// from the new read; clearTags sets tags_read_at=NULL to force a retry
+// (failed reads) while keeping the old evidence.
 func execUpsert(ctx context.Context, tx *sql.Tx, scanStart string, rows []chunkRow, overwriteMB, clearTags bool) error {
-	const cols = "(root_id, path, size_bytes, mtime_ns, format_hint, scanned_at, track_id, mb_track_id, tags_read_at)"
+	const cols = "(root_id, path, size_bytes, mtime_ns, format_hint, scanned_at, track_id, mb_track_id, mb_release_group_id, mb_release_id, tags_read_at)"
 	var sb strings.Builder
 	sb.WriteString("INSERT INTO local_files" + cols + " VALUES ")
-	args := make([]any, 0, len(rows)*9)
+	args := make([]any, 0, len(rows)*11)
 	for i, r := range rows {
 		if i > 0 {
 			sb.WriteString(",")
 		}
-		sb.WriteString("(?,?,?,?,?,?,?,?,?)")
+		sb.WriteString("(?,?,?,?,?,?,?,?,?,?,?)")
 		args = append(args, r.rootID, r.path, r.size, r.mtime, r.hint, scanStart, nil)
 		if overwriteMB {
-			args = append(args, utils.NullIfEmpty(r.mb), scanStart)
+			args = append(args,
+				utils.NullIfEmpty(r.mb),
+				utils.NullIfEmpty(r.mbGroup),
+				utils.NullIfEmpty(r.mbRelease),
+				scanStart,
+			)
 		} else {
-			args = append(args, nil, nil)
+			args = append(args, nil, nil, nil, nil)
 		}
 	}
 	sb.WriteString(` ON CONFLICT(path) DO UPDATE SET
@@ -921,6 +946,8 @@ func execUpsert(ctx context.Context, tx *sql.Tx, scanStart string, rows []chunkR
 		scanned_at=excluded.scanned_at`)
 	if overwriteMB {
 		sb.WriteString(`, mb_track_id=excluded.mb_track_id,
+		mb_release_group_id=excluded.mb_release_group_id,
+		mb_release_id=excluded.mb_release_id,
 		tags_read_at=excluded.tags_read_at`)
 	} else if clearTags {
 		sb.WriteString(`, tags_read_at=NULL`)
@@ -1131,9 +1158,9 @@ func (st *Store) GetRoot(ctx context.Context, id int64) (*Root, error) {
 // Link ties a local file to a track and records its current on-disk state.
 // newPath/sizeBytes/mtimeNs describe the file AFTER the caller finished tag
 // writes and (optionally) the rename, so the DB never points at a path that
-// doesn't exist yet. It also stores the tag evidence (mb_track_id and
-// tags_read_at) so settled rescans skip the tag parse. Filesystem work
-// stays in the caller; store is DB-only.
+// doesn't exist yet. It also stores the tag evidence (release-track,
+// release-group, and release MBIDs plus tags_read_at) so settled rescans
+// skip the tag parse. Filesystem work stays in the caller; store is DB-only.
 func (st *Store) Link(ctx context.Context,
 	fileID int64, trackID, newPath string, sizeBytes, mtimeNs int64,
 ) error {
@@ -1157,10 +1184,13 @@ func (st *Store) Link(ctx context.Context,
 		)
 	}
 
-	var tID string
-	if err := st.db.QueryRowContext(ctx,
-		"SELECT id FROM tracks WHERE id = ?",
-		trackID).Scan(&tID); err != nil {
+	var tID, releaseID, groupID string
+	if err := st.db.QueryRowContext(ctx, `
+		SELECT t.id, t.release_id, r.release_group_id
+		FROM tracks t
+		JOIN releases r ON r.id = t.release_id
+		WHERE t.id = ?`,
+		trackID).Scan(&tID, &releaseID, &groupID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return apperrors.ErrNotFound
 		}
@@ -1187,9 +1217,10 @@ func (st *Store) Link(ctx context.Context,
 	res, err := st.db.ExecContext(ctx, `
 		UPDATE local_files
 		SET track_id = ?, path = ?, size_bytes = ?, mtime_ns = ?,
-			mb_track_id = ?, tags_read_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+			mb_track_id = ?, mb_release_group_id = ?, mb_release_id = ?,
+			tags_read_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 		WHERE id = ?`,
-		trackID, newPath, sizeBytes, mtimeNs, trackID, fileID,
+		trackID, newPath, sizeBytes, mtimeNs, trackID, groupID, releaseID, fileID,
 	)
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -1215,7 +1246,9 @@ func (st *Store) Unlink(ctx context.Context, localFileID int64) error {
 	// Update relation
 	res, err := st.db.ExecContext(ctx, `
 		UPDATE local_files
-		SET track_id = NULL, mb_track_id = NULL, tags_read_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+		SET track_id = NULL, mb_track_id = NULL, mb_release_group_id = NULL,
+			mb_release_id = NULL,
+			tags_read_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 		WHERE id = ? AND `+activeRootCond,
 		localFileID,
 	)

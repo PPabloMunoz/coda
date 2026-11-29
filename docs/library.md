@@ -166,6 +166,11 @@ synchronously) and a background task rewrites their tags, cover, and paths;
 non-matching files unlink. The pending rewrite survives a restart.
 The release-group page lists every official edition of the group to pick
 from (oldest first), with a paste-an-MBID fallback for direct entry.
+An unlinked file whose tags carry both `MUSICBRAINZ_RELEASEGROUPID` and
+`MUSICBRAINZ_ALBUMID` also offers **Use tagged release** on the Unlinked
+page. That path uses the tagged edition (any status, not only official) and
+refuses to switch while the group's saved release still has linked files, so
+it never remaps or unlinks existing links; the file itself stays unlinked.
 Discography refreshes keep a switched release
 and reconcile changed tracklists instead of aborting the import.
 

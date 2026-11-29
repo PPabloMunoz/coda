@@ -30,6 +30,27 @@ func (st *Store) GetReleaseIDOfGroup(ctx context.Context, groupID string) (strin
 	return releaseID, nil
 }
 
+// ReleaseHasLinkedFiles reports whether any scanned file is linked to a track
+// on the release. Inactive-root files count too: replacing the release would
+// unlink them even though file lists hide them.
+func (st *Store) ReleaseHasLinkedFiles(ctx context.Context, releaseID string) (bool, error) {
+	var linked bool
+	if err := st.db.QueryRowContext(ctx, `
+		SELECT EXISTS(
+			SELECT 1 FROM local_files lf
+			JOIN tracks t ON t.id = lf.track_id
+			WHERE t.release_id = ? AND lf.track_id IS NOT NULL
+		)`,
+		releaseID,
+	).Scan(&linked); err != nil {
+		return false, apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("check release links: %w", err),
+		)
+	}
+	return linked, nil
+}
+
 // GetReleaseOfGroup returns the single release kept for a release-group.
 // One release per group is enforced by the UNIQUE on releases.release_group_id.
 func (st *Store) GetReleaseOfGroup(ctx context.Context,
@@ -473,6 +494,19 @@ func (st *Store) SaveFullRelease(ctx context.Context, tx *sql.Tx, p FullReleaseP
 // release and tracks are then upserted, and a background task rewrites
 // tags, covers, and paths for the remapped files.
 func (st *Store) ReplaceRelease(ctx context.Context, groupID string, p FullReleaseParams) error {
+	return st.replaceRelease(ctx, groupID, p, false)
+}
+
+// ReplaceReleaseIfNoLinkedFiles is ReplaceRelease with a strict guard: when
+// any file is linked to the outgoing release the switch fails with
+// ALREADY_EXISTS (409) instead of remapping or unlinking files. The check
+// runs inside the replace transaction, so a concurrent link cannot slip
+// between the check and the delete.
+func (st *Store) ReplaceReleaseIfNoLinkedFiles(ctx context.Context, groupID string, p FullReleaseParams) error {
+	return st.replaceRelease(ctx, groupID, p, true)
+}
+
+func (st *Store) replaceRelease(ctx context.Context, groupID string, p FullReleaseParams, requireNoLinkedFiles bool) error {
 	if p.Group.ID != groupID {
 		return apperrors.Wrap(
 			apperrors.ErrInvalidInput,
@@ -554,6 +588,17 @@ func (st *Store) ReplaceRelease(ctx context.Context, groupID string, p FullRelea
 	}()
 	if err != nil {
 		return err
+	}
+
+	if requireNoLinkedFiles && len(oldLinks) > 0 {
+		return apperrors.Wrap(
+			apperrors.ErrAlreadyExists,
+			fmt.Errorf(
+				"release group %s has %d linked files",
+				groupID,
+				len(oldLinks),
+			),
+		)
 	}
 
 	res, err := tx.ExecContext(ctx,
