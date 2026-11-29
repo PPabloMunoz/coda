@@ -120,6 +120,10 @@ func (r *Runner) exec(ctx context.Context, t Task) {
 		sctx, cancel := context.WithTimeout(ctx, r.scanTimeoutOrDefault())
 		defer cancel()
 		r.scanRoots(sctx, t.ForcePrune)
+	case TaskRescanUnlinked:
+		sctx, cancel := context.WithTimeout(ctx, r.scanTimeoutOrDefault())
+		defer cancel()
+		r.rescanUnlinked(sctx)
 	case TaskImportDiscography:
 		sctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 		defer cancel()
@@ -209,7 +213,7 @@ func (r *Runner) scanRoots(ctx context.Context, forcePrune bool) {
 		if len(chunk) == 0 {
 			return nil
 		}
-		stats, err := r.st.SyncFileChunk(ctx, chunk, scanStart, rootIDs)
+		stats, err := r.st.SyncFileChunk(ctx, chunk, scanStart, rootIDs, store.SyncChunkOptions{})
 		if err != nil {
 			return err
 		}

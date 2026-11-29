@@ -453,6 +453,63 @@ type AutoLinkCandidate struct {
 	MbTrackID string
 }
 
+// UnlinkedFile is one row selected for the targeted unlinked-files rescan:
+// its root path plus the on-disk path/format the runner re-stats and
+// re-reads. Files under inactive roots are excluded.
+type UnlinkedFile struct {
+	ID         int64
+	RootID     int64
+	RootPath   string
+	Path       string
+	FormatHint string
+}
+
+// ListUnlinkedFilesForRescan pages unlinked files under active roots by id.
+// The targeted rescan re-reads their tags and retries auto-linking without a
+// root walk; files that moved or appeared since the last scan are left for a
+// full scan.
+func (st *Store) ListUnlinkedFilesForRescan(ctx context.Context, afterID int64, limit int) ([]UnlinkedFile, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	rows, err := st.db.QueryContext(ctx, `
+		SELECT lf.id, lf.root_id, r.path, lf.path, lf.format_hint
+		FROM local_files lf
+		JOIN roots r ON r.id = lf.root_id
+		WHERE r.active = 1
+		  AND lf.track_id IS NULL
+		  AND lf.id > ?
+		ORDER BY lf.id LIMIT ?`,
+		afterID, limit,
+	)
+	if err != nil {
+		return nil, apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("query unlinked files for rescan: %w", err),
+		)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := []UnlinkedFile{}
+	for rows.Next() {
+		var f UnlinkedFile
+		if err := rows.Scan(&f.ID, &f.RootID, &f.RootPath, &f.Path, &f.FormatHint); err != nil {
+			return nil, apperrors.Wrap(
+				apperrors.ErrInternal,
+				fmt.Errorf("scan unlinked file for rescan: %w", err),
+			)
+		}
+		out = append(out, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("reading unlinked files for rescan: %w", err),
+		)
+	}
+	return out, nil
+}
+
 // syncUpsertBatch is the chunk size for walk streaming and batched writes.
 // One short write transaction covers a chunk, so the single SQLite
 // connection is yielded between chunks.
@@ -476,6 +533,15 @@ type SyncOptions struct {
 	// ForcePrune allows pruning a root whose complete walk yielded zero
 	// files but still has rows. It never overrides IncompleteRoots.
 	ForcePrune bool
+}
+
+// SyncChunkOptions controls one streamed sync chunk.
+type SyncChunkOptions struct {
+	// ForceTagRead re-reads tags even when the file's size+mtime match
+	// the stored snapshot and evidence is already present. The targeted
+	// unlinked-files rescan uses it to pick up tag edits made outside
+	// Coda between full scans.
+	ForceTagRead bool
 }
 
 // knownFile is the previous-scan state for one path: on-disk stat plus tag
@@ -650,9 +716,10 @@ func (st *Store) queryKnownChunk(ctx context.Context, paths []string) (map[strin
 // applies batched multi-row upserts. It never
 // touches track_id (linking is the auto-link pass's job); it only stores
 // mb_track_id evidence and tags_read_at. Unchanged files (same size+mtime
-// with evidence) skip the tag parse. A failed read preserves the old
-// evidence but clears tags_read_at so the next scan retries. No pruning.
-func (st *Store) SyncFileChunk(ctx context.Context, files []ScannedFile, scanStart string, rootIDs map[string]int64) (SyncStats, error) {
+// with evidence) skip the tag parse unless opts.ForceTagRead is set. A failed
+// read preserves the old evidence but clears tags_read_at so the next scan
+// retries. No pruning.
+func (st *Store) SyncFileChunk(ctx context.Context, files []ScannedFile, scanStart string, rootIDs map[string]int64, opts SyncChunkOptions) (SyncStats, error) {
 	var stats SyncStats
 	if len(files) == 0 {
 		return stats, nil
@@ -672,17 +739,22 @@ func (st *Store) SyncFileChunk(ctx context.Context, files []ScannedFile, scanSta
 		}
 	}
 
-	paths := make([]string, 0, len(files))
-	for _, f := range files {
-		paths = append(paths, f.Path)
-	}
-	known, err := st.queryKnownChunk(ctx, paths)
-	if err != nil {
-		return SyncStats{}, err
+	known := map[string]knownFile{}
+	if !opts.ForceTagRead {
+		paths := make([]string, 0, len(files))
+		for _, f := range files {
+			paths = append(paths, f.Path)
+		}
+		var err error
+		known, err = st.queryKnownChunk(ctx, paths)
+		if err != nil {
+			return SyncStats{}, err
+		}
 	}
 
 	// First pass (no I/O): split settled files from files needing a tag
-	// read, so workers only parse what changed.
+	// read, so workers only parse what changed. A forced read parses every
+	// file, including ones whose size+mtime still match the stored snapshot.
 	var unchanged, readOK, readFailed []chunkRow
 	bases := make([]chunkRow, len(files))
 	toRead := make([]int, 0, len(files))
@@ -695,10 +767,12 @@ func (st *Store) SyncFileChunk(ctx context.Context, files []ScannedFile, scanSta
 		id := rootIDs[f.LibraryRoot]
 		base := chunkRow{rootID: id, path: f.Path, size: f.SizeBytes, mtime: f.MtimeNs, hint: f.FormatHint}
 		bases[i] = base
-		if prev, ok := known[f.Path]; ok && prev.mtime == f.MtimeNs && prev.size == f.SizeBytes && prev.tagsReadAt != nil {
-			unchanged = append(unchanged, base)
-			stats.Unchanged++
-			continue
+		if !opts.ForceTagRead {
+			if prev, ok := known[f.Path]; ok && prev.mtime == f.MtimeNs && prev.size == f.SizeBytes && prev.tagsReadAt != nil {
+				unchanged = append(unchanged, base)
+				stats.Unchanged++
+				continue
+			}
 		}
 		toRead = append(toRead, i)
 	}
@@ -953,7 +1027,7 @@ func (st *Store) SyncLocalFiles(ctx context.Context,
 		default:
 		}
 		end := min(start+syncUpsertBatch, len(files))
-		chunkStats, err := st.SyncFileChunk(ctx, files[start:end], scanStart, rootIDs)
+		chunkStats, err := st.SyncFileChunk(ctx, files[start:end], scanStart, rootIDs, SyncChunkOptions{})
 		if err != nil {
 			return SyncStats{}, err
 		}
@@ -978,8 +1052,23 @@ func (st *Store) SyncLocalFiles(ctx context.Context,
 // uses this instead of re-reading every file's tags; files whose track is
 // not imported yet are excluded by the JOIN until the import lands.
 func (st *Store) ListAutoLinkCandidates(ctx context.Context, afterID int64, limit int) ([]AutoLinkCandidate, error) {
+	return st.listAutoLinkCandidates(ctx, afterID, limit, false)
+}
+
+// ListUnlinkedAutoLinkCandidates is ListAutoLinkCandidates restricted to
+// unlinked rows. The targeted unlinked rescan uses it after re-reading tags
+// so a stale MBID on a linked file is never touched.
+func (st *Store) ListUnlinkedAutoLinkCandidates(ctx context.Context, afterID int64, limit int) ([]AutoLinkCandidate, error) {
+	return st.listAutoLinkCandidates(ctx, afterID, limit, true)
+}
+
+func (st *Store) listAutoLinkCandidates(ctx context.Context, afterID int64, limit int, unlinkedOnly bool) ([]AutoLinkCandidate, error) {
 	if limit <= 0 {
 		limit = 200
+	}
+	linkCond := "(lf.track_id IS NULL OR lf.track_id <> lf.mb_track_id)"
+	if unlinkedOnly {
+		linkCond = "lf.track_id IS NULL"
 	}
 	rows, err := st.db.QueryContext(ctx, `
 		SELECT lf.id, lf.mb_track_id
@@ -988,7 +1077,7 @@ func (st *Store) ListAutoLinkCandidates(ctx context.Context, afterID int64, limi
 		WHERE lf.root_id IN (SELECT id FROM roots WHERE active = 1)
 		  AND lf.id > ?
 		  AND lf.mb_track_id IS NOT NULL
-		  AND (lf.track_id IS NULL OR lf.track_id <> lf.mb_track_id)
+		  AND `+linkCond+`
 		ORDER BY lf.id LIMIT ?`,
 		afterID, limit,
 	)

@@ -35,6 +35,21 @@ func (h *Handler) postScan(c *gin.Context) {
 	c.JSON(http.StatusAccepted, nil)
 }
 
+// postScanUnlinked enqueues the targeted unlinked-files rescan: it re-reads
+// tags for unlinked files and retries auto-linking without walking the roots.
+// Dedup is pending-only, and it queues behind a running scan. Always 202.
+func (h *Handler) postScanUnlinked(c *gin.Context) {
+	h.queue.EnqueueRescanUnlinked()
+	c.JSON(http.StatusAccepted, nil)
+}
+
+// getScanUnlinkedStatus returns the targeted unlinked-rescan lifecycle plus
+// its counters. The status is memory-only: queued/running/done/failed this
+// session, idle after a restart.
+func (h *Handler) getScanUnlinkedStatus(c *gin.Context) {
+	c.JSON(http.StatusOK, h.queue.UnlinkedRescanStatus())
+}
+
 // getScanStatus returns the queued/running/done/failed scan lifecycle plus
 // the last completed run's counters. Terminal states persist, so the last
 // run survives a restart; queued/running are memory-only.

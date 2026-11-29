@@ -52,6 +52,12 @@ A scan:
   200 and link with up to `autolink_workers` files in parallel (default 2,
   `1` is serial); per-file and per-destination locks keep concurrent links
   from overwriting each other.
+- Rescans the unlinked files on demand: the **Rescan unlinked** button on
+  the Unlinked page (`POST /api/v1/scan/unlinked`) re-reads tags for every
+  file without a track link and retries auto-linking, without walking the
+  roots. Use it after tagging files outside Coda. It does not discover new
+  or externally moved files (a normal scan does) and never prunes missing
+  rows; those are reported as `missing`.
 - Removes stale tag-write temp copies: `.coda-tag-*` files older than 24
   hours are deleted at the start of each scan (each removal is logged).
   Fresh ones are left alone so in-flight link operations are never

@@ -10,6 +10,7 @@ const (
 	TaskEmbedReleaseCover     TaskKey = "embed-release-cover"
 	TaskClearReleaseCover     TaskKey = "clear-release-cover"
 	TaskRelinkRelease         TaskKey = "relink-release"
+	TaskRescanUnlinked        TaskKey = "rescan-unlinked"
 	TaskPrefetchCover         TaskKey = "prefetch-cover"
 	TaskPrefetchArtistCover   TaskKey = "prefetch-artist-cover"
 )

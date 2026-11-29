@@ -75,6 +75,8 @@ func NewHandler(l *utils.Logger, st *store.Store, mb *musicbrainz.Client, q *tas
 	v1.GET("/stats", handler.libraryStats)
 	v1.POST("/scan", handler.postScan)
 	v1.GET("/scan/status", handler.getScanStatus)
+	v1.POST("/scan/unlinked", handler.postScanUnlinked)
+	v1.GET("/scan/unlinked/status", handler.getScanUnlinkedStatus)
 
 	// Local Files
 	v1.GET("/files", handler.getLocalFiles)
