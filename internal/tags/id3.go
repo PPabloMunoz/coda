@@ -30,8 +30,10 @@ var picardTXXX = map[string]string{
 
 // normalizeMP3TXXX rewrites uppercase MusicBrainz TXXX descriptions in
 // MP3 files to Picard's casing. TagLib writes the frames; this second
-// pass only fixes their descriptions, preserving values, encoding and
-// every other frame in the tag.
+// pass only fixes their descriptions. Every re-added TXXX frame is forced
+// to UTF-8: bogem/id3v2 writes EncodingUTF16 as UTF-16BE with a BOM, which
+// TagLib (and therefore Navidrome) misreads as mojibake, while UTF-8
+// round-trips cleanly.
 func normalizeMP3TXXX(path string) error {
 	if !strings.EqualFold(filepath.Ext(path), ".mp3") {
 		return nil
@@ -61,6 +63,10 @@ func normalizeMP3TXXX(path string) error {
 			frame.Description = name
 			changed = true
 		}
+		if !frame.Encoding.Equals(id3v2.EncodingUTF8) {
+			frame.Encoding = id3v2.EncodingUTF8
+			changed = true
+		}
 		if i, ok := textIndex[frame.Description]; ok {
 			existing := normalized[i].(id3v2.UserDefinedTextFrame)
 			normalized[i] = mergeTXXX(existing, frame)
@@ -88,7 +94,8 @@ func normalizeMP3TXXX(path string) error {
 }
 
 // mergeTXXX combines two frames that normalize to the same description.
-// Multi-value TXXX values are NUL-separated in memory.
+// Multi-value TXXX values are NUL-separated in memory. The result is
+// always UTF-8 so the re-added frame round-trips through TagLib.
 func mergeTXXX(dst, src id3v2.UserDefinedTextFrame) id3v2.UserDefinedTextFrame {
 	values := splitTXXXValues(dst.Value)
 	seen := make(map[string]struct{}, len(values))
@@ -103,6 +110,7 @@ func mergeTXXX(dst, src id3v2.UserDefinedTextFrame) id3v2.UserDefinedTextFrame {
 		seen[v] = struct{}{}
 	}
 	dst.Value = strings.Join(values, "\x00")
+	dst.Encoding = id3v2.EncodingUTF8
 	return dst
 }
 
