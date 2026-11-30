@@ -112,6 +112,9 @@ before upgrading and back up your database (see
   original), so concurrent large covers can no longer stack hundreds of
   megabytes of transient decode memory. Large covers scale directly onto the
   target-size canvas instead of allocating a full-size intermediate.
+- Accepting a link suggestion now highlights the suggested track: the track
+  is preselected before the track step renders, so the row shows selected
+  and **Link file** is ready without re-picking.
 
 ## [0.3.1] - 2026-11-28
 
