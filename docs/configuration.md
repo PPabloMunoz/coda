@@ -29,7 +29,8 @@ allowed_hosts: []
 # prune) as a Go duration. Default 10m; increase for large or slow
 # (network) libraries.
 scan_timeout: 10m
-# autolink_workers: how many files the scan auto-link pass links in
+# autolink_workers: how many files the scan auto-link pass, the tag
+# refresh (relink) tasks, and the cover embed/clear tasks rewrite in
 # parallel. Default 2; 1 is fully serial. Higher values overlap
 # slow-filesystem copies at the cost of page cache and NAS load (the
 # single SQLite connection still serializes the short DB queries).

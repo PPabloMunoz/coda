@@ -104,7 +104,8 @@ off by default; enable with `CODA_DEBUG=1` (or `CODA_LOG_LEVEL=debug`).
   `CODA_SCAN_TIMEOUT` override) bounds the whole scan; increase it for
   large or slow libraries. `autolink_workers` (default `2`,
   `CODA_AUTOLINK_WORKERS` override, 1–8) sets how many files the auto-link
-  pass links in parallel; raise it to 3–4 for NAS-backed libraries if the
+  pass, the tag refresh (relink) tasks, and the cover embed/clear tasks
+  rewrite in parallel; raise it to 3–4 for NAS-backed libraries if the
   host and network keep up, keeping in mind each worker holds one file's
   copy plus its tags/cover in page cache and WASM memory.
 

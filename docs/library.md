@@ -51,7 +51,8 @@ A scan:
   row); nothing is guessed. Candidates page from the database in batches of
   200 and link with up to `autolink_workers` files in parallel (default 2,
   `1` is serial); per-file and per-destination locks keep concurrent links
-  from overwriting each other.
+  from overwriting each other. Tag refreshes and cover embed/clear tasks
+  rewrite their files with the same worker pool.
 - Rescans the unlinked files on demand: the **Rescan unlinked** button on
   the Unlinked page (`POST /api/v1/scan/unlinked`) re-reads changed tags for
   files without a track link and retries auto-linking, without walking the

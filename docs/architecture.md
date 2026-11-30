@@ -118,7 +118,9 @@ drops them and lazy cover GETs backfill the gaps.
    shared no-replace link pipeline as manual link: move first, then tags,
    cover, and database link. No tags are re-read here; settled rescans do
    zero tag parses in this pass. Occupied destinations are skipped and
-   reported, never overwritten.
+   reported, never overwritten. Files link with up to `autolink_workers`
+   in parallel; tag refresh (relink) and cover embed/clear tasks reuse the
+   same worker pool.
 4. Orphan credits and trackless collaborators are cleaned up. Per-phase
    timings (`walk_ms`, `sync_ms`, `tag_read_ms`, `autolink_ms`) and
    incremental counters (`tag_reads`, `unchanged`) are logged and exposed

@@ -20,7 +20,8 @@ type Runner struct {
 	coverDir string
 	// scanTimeout bounds the whole scan (walk + sync + auto-link + prune).
 	scanTimeout time.Duration
-	// autolinkWorkers bounds parallel file links in the auto-link pass.
+	// autolinkWorkers bounds parallel file rewrites in the auto-link pass,
+	// the tag refresh (relink) tasks, and the cover embed/clear tasks.
 	// Zero means the default; it is defaulted on load and clamped 1-8.
 	autolinkWorkers int
 	// baseCtx is the queue-run context from Start, used only to tell
@@ -32,12 +33,12 @@ type Runner struct {
 // defaultScanTimeout is the scan bound when no timeout is configured.
 const defaultScanTimeout = 10 * time.Minute
 
-// defaultAutolinkWorkers is the auto-link parallelism when none is
+// defaultAutolinkWorkers is the file-rewrite parallelism when none is
 // configured. Two workers overlap slow-filesystem copies while keeping
 // transient WASM and page-cache pressure bounded.
 const defaultAutolinkWorkers = 2
 
-// maxAutolinkWorkers caps auto-link parallelism: beyond this the NAS and the
+// maxAutolinkWorkers caps file-rewrite parallelism: beyond this the NAS and the
 // single SQLite connection serialize anyway, so more workers only add
 // memory pressure.
 const maxAutolinkWorkers = 8
