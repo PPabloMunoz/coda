@@ -618,7 +618,7 @@ select {
 	border: 0;
 	border-radius: 50%;
 	background: transparent;
-	color: var(--faint);
+	color: #fff;
 	font-size: 1.05rem;
 	line-height: 1;
 	cursor: pointer;
@@ -628,8 +628,8 @@ select {
 }
 
 .search-clear:hover {
-	background: rgb(255 255 255 / 0.08);
-	color: var(--text);
+	background: rgb(255 255 255 / 0.16);
+	color: #fff;
 }
 
 .search-control > input[type='search']:placeholder-shown + .search-clear {
