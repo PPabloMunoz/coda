@@ -564,7 +564,7 @@ select {
 	left: 0.8rem;
 	width: 0.62rem;
 	height: 0.62rem;
-	border: 1.6px solid var(--faint);
+	border: 1.6px solid #fff;
 	border-radius: 50%;
 	transform: translateY(-70%);
 	pointer-events: none;
@@ -578,7 +578,7 @@ select {
 	width: 0.36rem;
 	height: 1.6px;
 	border-radius: 2px;
-	background: var(--faint);
+	background: #fff;
 	transform: rotate(45deg);
 	transform-origin: left center;
 	pointer-events: none;
@@ -588,7 +588,7 @@ select {
 
 .search-control {
 	position: relative;
-	display: block;
+	display: flex;
 	width: 100%;
 	min-width: 0;
 }
@@ -2362,7 +2362,7 @@ dialog[open] {
 	left: 0.76rem;
 	width: 0.62rem;
 	height: 0.62rem;
-	border: 1.4px solid var(--faint);
+	border: 1.4px solid #fff;
 	border-radius: 50%;
 	transform: translateY(-62%);
 	pointer-events: none;
@@ -2375,7 +2375,7 @@ dialog[open] {
 	left: 1.34rem;
 	width: 0.34rem;
 	height: 1.5px;
-	background: var(--faint);
+	background: #fff;
 	transform: rotate(45deg);
 	pointer-events: none;
 }
