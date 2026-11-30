@@ -115,3 +115,36 @@ type UnlinkedRescanResult struct {
 	Missing         int
 	Failed          []string
 }
+
+// Refresh scopes for RefreshTagsStatus.Scope: one run per artist page or
+// release-group page target.
+const (
+	RefreshScopeArtist       = "artist"
+	RefreshScopeReleaseGroup = "release_group"
+)
+
+// RefreshTagsStatus is the observable lifecycle of a tag refresh started
+// from an artist or release-group page. One run covers every relink-release
+// task the refresh enqueued; the status aggregates their per-release file
+// counts and per-file outcomes. Like the unlinked rescan it is memory-only:
+// the queued rewrite itself still survives a restart via pending relink
+// tasks, but progress reporting starts over from idle. A run that never
+// started is reported as idle.
+type RefreshTagsStatus struct {
+	Scope           string     `json:"scope"`
+	TargetID        string     `json:"target_id"`
+	State           ScanState  `json:"state"`
+	QueuedAt        *time.Time `json:"queued_at,omitempty"`
+	StartedAt       *time.Time `json:"started_at,omitempty"`
+	FinishedAt      *time.Time `json:"finished_at,omitempty"`
+	DurationMs      int64      `json:"duration_ms,omitempty"`
+	Releases        int        `json:"releases"`
+	ReleasesDone    int        `json:"releases_done"`
+	Files           int        `json:"files"`
+	Total           int        `json:"total"`
+	Relinked        int        `json:"relinked"`
+	Moved           int        `json:"moved"`
+	SkippedConflict int        `json:"skipped_conflict"`
+	FailedCount     int        `json:"failed_count"`
+	Error           string     `json:"error,omitempty"`
+}

@@ -7,61 +7,83 @@ import (
 	"github.com/ppablomunoz/coda/internal/utils"
 )
 
+// RelinkStats counts one relink-release task's outcome: files processed,
+// rewritten, moved, skipped on occupied destinations, and failed.
+type RelinkStats struct {
+	Processed int
+	Relinked  int
+	Moved     int
+	Skipped   int
+	Failed    int
+}
+
 // relinkRelease rewrites tags, cover, and paths for every file linked to a
 // release after a release switch. The DB link is already remapped
 // synchronously in ReplaceRelease, so this only heals on-disk state.
 // Best-effort: per-file failures only log, occupied destinations are
 // skipped and retried by the next scan, and a missing release or no linked
-// files is a clean no-op.
-func (r *Runner) relinkRelease(ctx context.Context, releaseID string) {
+// files is a clean no-op. onProgress (nil-safe) reports processed files as
+// they complete so refresh runs can show live progress.
+func (r *Runner) relinkRelease(ctx context.Context, releaseID string, onProgress func(processed int)) RelinkStats {
+	var stats RelinkStats
+	report := func() {
+		if onProgress != nil {
+			onProgress(stats.Processed)
+		}
+	}
+
 	if err := utils.ValidateMBID(releaseID); err != nil {
 		r.log.Warnf("relink release %q: invalid id", releaseID)
-		return
+		return stats
 	}
 
 	files, err := r.st.ListFilesByRelease(ctx, releaseID)
 	if err != nil {
 		r.log.Warnf("relink release %q list files: %v", releaseID, err)
-		return
+		return stats
 	}
 	if len(files) == 0 {
-		return
+		return stats
 	}
 
-	relinked, moved, skipped, failed := 0, 0, 0, 0
 	for _, f := range files {
 		select {
 		case <-ctx.Done():
 			r.log.Warnf("relink release %q: stopped early (%d relinked, %d moved, %d skipped, %d failed)",
-				releaseID, relinked, moved, skipped, failed)
-			return
+				releaseID, stats.Relinked, stats.Moved, stats.Skipped, stats.Failed)
+			return stats
 		default:
 		}
 		if f.TrackID == nil {
+			stats.Processed++
+			report()
 			continue
 		}
 		linked, didMove, err := linkFile(ctx, r.st, r.coverDir, f.ID, *f.TrackID, true)
+		stats.Processed++
+		report()
 		if err != nil {
 			if apperrors.Is(err, apperrors.ErrAlreadyExists) {
-				skipped++
+				stats.Skipped++
 				r.log.Warnf("relink release %q file=%d: destination occupied, skipped", releaseID, f.ID)
 				continue
 			}
 			if apperrors.Is(err, apperrors.ErrNotFound) {
 				continue
 			}
-			failed++
+			stats.Failed++
 			r.log.Warnf("relink release %q file=%d: %v", releaseID, f.ID, err)
 			continue
 		}
 		if !linked {
 			continue
 		}
-		relinked++
+		stats.Relinked++
 		if didMove {
-			moved++
+			stats.Moved++
 		}
 	}
 	r.log.Infof("relink release %q done: %d relinked, %d moved, %d skipped, %d failed",
-		releaseID, relinked, moved, skipped, failed)
+		releaseID, stats.Relinked, stats.Moved, stats.Skipped, stats.Failed)
+	return stats
 }

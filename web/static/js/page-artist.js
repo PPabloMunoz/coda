@@ -109,6 +109,9 @@ function initArtistPage() {
   let artist = null;
   let coverInFlight = false;
   let heroTools = null;
+  let heroRefreshTagsButton = null;
+  let tagsRefreshInFlight = false;
+  let refreshTagsTimer = null;
   let coverMetaToken = 0;
   let importPollTimer;
   let importPollToken = 0;
@@ -120,6 +123,7 @@ function initArtistPage() {
   };
   // MPA: timers die with the page, but stop explicitly on hide.
   window.addEventListener('pagehide', stopImportPolling);
+  window.addEventListener('pagehide', stopRefreshTagsWatch);
 
   function showError(message) {
     status.hidden = false;
@@ -276,6 +280,155 @@ function initArtistPage() {
         error instanceof Error ? error.message : String(error);
       toast(`Could not queue refresh: ${message}`, 'error');
     } finally {
+      setBusy(button, false);
+    }
+  }
+
+  function stopRefreshTagsWatch() {
+    window.clearInterval(refreshTagsTimer);
+    refreshTagsTimer = null;
+    tagsRefreshInFlight = false;
+  }
+
+  function refreshTagsSummary(status) {
+    if (status.state === 'failed') {
+      return `Tag refresh failed: ${status.error || 'unknown error'}`;
+    }
+    const files = status.files ?? 0;
+    if (files === 0) return 'No linked files to refresh.';
+    const releases = status.releases ?? 0;
+    const across =
+      releases > 0
+        ? ` across ${releases} ${releases === 1 ? 'release' : 'releases'}`
+        : '';
+    const details = [];
+    if (status.moved) details.push(`${status.moved} moved`);
+    if (status.skipped_conflict) {
+      details.push(`${status.skipped_conflict} skipped`);
+    }
+    if (status.failed_count) {
+      details.push(`${status.failed_count} failed`);
+    }
+    const suffix = details.length ? `: ${details.join(', ')}` : '';
+    return `Refreshed ${plural(files, 'linked file')}${across}${suffix}.`;
+  }
+
+  function refreshTagsRunningLabel(status) {
+    if (status?.state === 'queued') return 'Refresh queued…';
+    if (
+      status?.state === 'running' &&
+      Number.isInteger(status?.total) &&
+      status.total > 0
+    ) {
+      return `Refreshing… ${status.files ?? 0}/${status.total}`;
+    }
+    return 'Refreshing…';
+  }
+
+  // watchRefreshTags polls the artist refresh lifecycle until it reaches a
+  // terminal state, mirroring the unlinked-rescan watcher. The button stays
+  // busy while queued/running; on completion the groups reload so moved
+  // files show their new paths.
+  function watchRefreshTags(button) {
+    if (!button) return;
+    stopRefreshTagsWatch();
+    tagsRefreshInFlight = true;
+    let polls = 0;
+    let failures = 0;
+    let inFlight = false;
+
+    const tick = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      polls += 1;
+      try {
+        const status = await api.refreshArtistTagsStatus(artist.id);
+        failures = 0;
+        if (!status) {
+          // Artist gone mid-refresh: stop quietly, the next load 404s.
+          stopRefreshTagsWatch();
+          setBusy(button, false);
+          return;
+        }
+        if (status.state === 'queued' || status.state === 'running') {
+          setBusy(button, true, refreshTagsRunningLabel(status));
+        } else if (status.state === 'done' || status.state === 'failed') {
+          stopRefreshTagsWatch();
+          setBusy(button, false);
+          toast(
+            refreshTagsSummary(status),
+            status.state === 'failed' ? 'error' : 'ok',
+          );
+          void reloadGroups();
+          return;
+        }
+      } catch {
+        failures += 1;
+        if (failures >= 3) {
+          stopRefreshTagsWatch();
+          setBusy(button, false);
+          toast('Refresh status unavailable. Check the logs.', 'error');
+          return;
+        }
+      } finally {
+        inFlight = false;
+      }
+      if (polls >= 400) {
+        stopRefreshTagsWatch();
+        setBusy(button, false);
+      }
+    };
+
+    refreshTagsTimer = window.setInterval(tick, 1500);
+    void tick();
+  }
+
+  async function refreshArtistTags(button) {
+    if (!artist || tagsRefreshInFlight) return;
+    tagsRefreshInFlight = true;
+    setBusy(button, true, 'Queueing…');
+    try {
+      const response = await api.refreshArtistTags(artist.id);
+      if (response.status === 404) {
+        toast('Artist not found.', 'error');
+        tagsRefreshInFlight = false;
+        setBusy(button, false);
+        return;
+      }
+      if (!response.ok) {
+        let message = response.statusText;
+        try {
+          const body = await response.json();
+          if (typeof body?.error === 'string' && body.error) {
+            message = body.error;
+          }
+        } catch {
+          /* keep status text */
+        }
+        toast(`Could not refresh tags: ${message}`, 'error');
+        tagsRefreshInFlight = false;
+        setBusy(button, false);
+        return;
+      }
+      let files = 0;
+      try {
+        const body = await response.json();
+        if (typeof body?.files === 'number') files = body.files;
+      } catch {
+        /* queued without a count */
+      }
+      if (files === 0) {
+        toast('No linked files to refresh.', 'info');
+        tagsRefreshInFlight = false;
+        setBusy(button, false);
+        return;
+      }
+      watchRefreshTags(button);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error);
+      toast(`Could not refresh tags: ${message}`, 'error');
+      tagsRefreshInFlight = false;
       setBusy(button, false);
     }
   }
@@ -549,12 +702,14 @@ function initArtistPage() {
     if (!current.stats) {
       trackTotal.textContent = '—';
       setLinkedBar(0, 0);
+      if (heroRefreshTagsButton) heroRefreshTagsButton.disabled = true;
       return;
     }
     const total = current.stats.track_count;
     const linkedCount = current.stats.linked_track_count;
     trackTotal.textContent = `${linkedCount} / ${total}`;
     setLinkedBar(linkedCount, total);
+    if (heroRefreshTagsButton) heroRefreshTagsButton.disabled = linkedCount === 0;
   }
 
   async function hydrateCards(entries, updateTotals = true) {
@@ -887,6 +1042,22 @@ function initArtistPage() {
       refreshButton.addEventListener('click', () =>
         refreshDiscography(refreshButton),
       );
+      const refreshTagsButton = el(
+        'button',
+        'btn btn--secondary btn--icon btn--icon-refresh',
+        'Refresh tags',
+      );
+      refreshTagsButton.type = 'button';
+      refreshTagsButton.title =
+        'Rewrite tags, embed the cached cover, and move every linked file in this artist’s primary release groups to its library path';
+      refreshTagsButton.setAttribute(
+        'aria-label',
+        'Refresh tags for every linked file in this artist’s primary release groups',
+      );
+      refreshTagsButton.addEventListener('click', () =>
+        refreshArtistTags(refreshTagsButton),
+      );
+      heroRefreshTagsButton = refreshTagsButton;
       const deleteButton = el(
         'button',
         'btn btn--danger btn--icon btn--icon-trash',
@@ -898,6 +1069,7 @@ function initArtistPage() {
       );
       artistActions.replaceChildren(
         refreshButton,
+        refreshTagsButton,
         deleteButton,
       );
 
@@ -907,6 +1079,23 @@ function initArtistPage() {
       content.hidden = false;
       renderGroups();
       startImportPolling(false);
+      // If a refresh is already queued/running (another tab), reflect it
+      // instead of looking idle.
+      void api
+        .refreshArtistTagsStatus(artist.id)
+        .then((refreshStatus) => {
+          if (
+            (refreshStatus?.state === 'queued' ||
+              refreshStatus?.state === 'running') &&
+            heroRefreshTagsButton &&
+            !heroRefreshTagsButton.disabled
+          ) {
+            watchRefreshTags(heroRefreshTagsButton);
+          }
+        })
+        .catch(() => {
+          /* status is optional */
+        });
     } catch (error) {
       const message =
         error instanceof Error ? error.message : String(error);

@@ -351,6 +351,8 @@ MUSICBRAINZ_FAILED` on MusicBrainz failure.
 | DELETE | `/artists/:id`               | Remove an artist                   |
 | GET    | `/artists/:id/import`        | Discography import status          |
 | POST   | `/artists/:id/refresh`       | Requeue discography import         |
+| POST   | `/artists/:id/refresh-tags`  | Refresh tags for primary groups    |
+| GET    | `/artists/:id/refresh-tags/status` | Tag refresh progress         |
 | GET    | `/artists/:id/cover`         | Cached artist photo (image)        |
 | POST   | `/artists/:id/cover/refresh` | Re-fetch the photo                 |
 
@@ -411,6 +413,48 @@ surviving library artist are kept so they still show in that artist's
 cannot resurrect it; an invalid `permanent` value is `400`. A permanently
 deleted artist also cancels an in-flight import instead of resurrecting it.
 
+### `GET /artists/:id/refresh-tags/status`
+
+Returns the observable lifecycle of the artist-wide tag refresh, so the
+button can stay busy with live progress instead of answering immediately:
+
+```json
+{"scope": "artist", "target_id": "83d91898-...", "state": "running",
+ "queued_at": "...", "started_at": "...",
+ "releases": 3, "releases_done": 1,
+ "files": 12, "total": 28,
+ "relinked": 10, "moved": 8, "skipped_conflict": 1, "failed_count": 0}
+```
+
+`state` is `idle` (no run this session), `queued`, `running`, or `done`
+(`failed` only on unexpected lifecycle errors — per-file failures land in
+`failed_count` and still finish `done`). `releases`/`total` are the press-time
+totals, `releases_done`/`files` the progress. Like the unlinked-rescan
+status it is memory-only: the queued rewrite itself still survives a restart
+via pending relink tasks, but progress reporting starts over from `idle`.
+Errors: `400` for a malformed artist id, `404` when the artist is not in
+the library.
+
+### `POST /artists/:id/refresh-tags`
+
+Queues a background rewrite of every file linked to the artist's primary
+release groups and answers `202`:
+
+```json
+{"releases": 3, "files": 28}
+```
+
+Each file gets the same treatment as `POST /files/:id/refresh` (standard
+tags rewritten, cached cover embedded, moved to its canonical library
+path). The work fans out to the relink task `POST
+/release-groups/:id/refresh-tags` uses, so repeat presses coalesce while
+queued and pending rewrites survive a restart. `releases` counts kept
+releases with at least one linked file and `files` counts those linked
+files under active roots; when both are `0` nothing is queued. Only
+primary groups are covered — guest appearances belong to another artist's
+page and are skipped. Errors: `400` for a malformed artist id, `404` when
+the artist is not in the library.
+
 ## MusicBrainz search
 
 | Method | Path                    | Purpose                          |
@@ -439,6 +483,7 @@ MusicBrainz, so callers do not need their own throttling.
 | GET    | `/release-groups/:id/cover`  | Cover of the group's release       |
 | PUT    | `/release-groups/:id/update` | Swap the kept release              |
 | POST   | `/release-groups/:id/refresh-tags` | Refresh tags for linked files  |
+| GET    | `/release-groups/:id/refresh-tags/status` | Tag refresh progress   |
 | PATCH  | `/release-groups/:id/active` | Skip/restore the group             |
 | DELETE | `/release-groups/:id`        | Delete the group                   |
 
@@ -551,6 +596,24 @@ presses coalesce while queued and the pending rewrite survives a restart.
 `files` counts linked files under active roots; when it is `0` nothing is
 queued. Errors: `400` for a malformed group id, `404` when the group or its
 saved release does not exist.
+
+### `GET /release-groups/:id/refresh-tags/status`
+
+Returns the observable lifecycle of the group's tag refresh, so the button
+can stay busy with live progress instead of answering immediately:
+
+```json
+{"scope": "release_group", "target_id": "f1a2...", "state": "running",
+ "queued_at": "...", "started_at": "...",
+ "releases": 1, "releases_done": 0,
+ "files": 5, "total": 12,
+ "relinked": 4, "moved": 3, "skipped_conflict": 0, "failed_count": 0}
+```
+
+Same shape and memory-only semantics as the artist status above (`idle`
+before the first run, press-time totals, `done` reconciles `files` with
+`total`). Errors: `400` for a malformed group id, `404` when the group or
+its saved release does not exist.
 
 `DELETE /release-groups/:id` returns `200` with an empty body and cascades to
 the release and its tracks. Files on disk are never touched.
@@ -722,10 +785,14 @@ the embed task, the removal succeeds first and per-file failures only log.
 
 ## Async operations
 
-`POST /scan`, `POST /artists`, and `POST /artists/:id/refresh` enqueue work
-that runs in a serial background queue. Progress is only observable for
-artist imports (`GET /artists/:id/import`); a scan is visible through
-`/stats` and `/files` once it has synced. See `operations.md` for the
+`POST /scan`, `POST /artists`, `POST /artists/:id/refresh`, and the
+refresh-tags endpoints enqueue work
+that runs in a serial background queue. Progress is observable for artist
+imports (`GET /artists/:id/import`), tag refreshes (`GET
+/artists/:id/refresh-tags/status`, `GET
+/release-groups/:id/refresh-tags/status`), and the unlinked rescan (`GET
+/scan/unlinked/status`); a scan is visible through `/stats` and `/files`
+once it has synced. See `operations.md` for the
 scheduler's periodic jobs.
 
 Import statuses and pending cover-embed, cover-clear, and release-relink

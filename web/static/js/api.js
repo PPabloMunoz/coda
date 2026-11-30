@@ -229,6 +229,15 @@ export const api = {
       `/api/v1/artists/${encodeURIComponent(id)}/refresh`,
       { method: 'POST' },
     ),
+  refreshArtistTags: (id) =>
+    fetch(
+      `/api/v1/artists/${encodeURIComponent(id)}/refresh-tags`,
+      { method: 'POST' },
+    ),
+  refreshArtistTagsStatus: (id) =>
+    request(
+      `/api/v1/artists/${encodeURIComponent(id)}/refresh-tags/status`,
+    ),
   searchMusicBrainzArtists: (query, signal) =>
     request(
       `/api/v1/musicbrainz/artists?q=${encodeURIComponent(query)}`,
@@ -282,6 +291,10 @@ export const api = {
     fetch(
       `/api/v1/release-groups/${encodeURIComponent(groupId)}/refresh-tags`,
       { method: 'POST' },
+    ),
+  refreshReleaseGroupTagsStatus: (groupId) =>
+    request(
+      `/api/v1/release-groups/${encodeURIComponent(groupId)}/refresh-tags/status`,
     ),
   setReleaseGroupActive: (groupId, active) =>
     fetch(`/api/v1/release-groups/${encodeURIComponent(groupId)}/active`, {
