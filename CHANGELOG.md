@@ -86,6 +86,13 @@ before upgrading and back up your database (see
   release/artist from the request path, stale-file recovery records what
   was dropped, and explicit refreshes/uploads/deletes log completion.
   Normal `404` cover misses now log only at debug level.
+- Tag refreshes and cover embed/clear tasks rewrite their files in
+  parallel with the scan auto-link worker pool (`autolink_workers`,
+  default 2, `1` is serial): each queued release fans out over its files
+  and the queue advances only when every started file finished. The
+  release cover resolves once per task and is shared by every worker, so
+  memory stays bounded by the worker count. Progress reporting stays
+  monotonic and logs/stats fold in file order, matching a serial run.
 
 ### Fixed
 

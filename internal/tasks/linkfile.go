@@ -77,11 +77,31 @@ func LinkFile(ctx context.Context, st *store.Store, coverDir string, fileID int6
 	return linkFile(ctx, st, coverDir, fileID, trackID, false)
 }
 
+// coverHint carries a cover resolved once for a whole release batch so
+// parallel workers share the same bytes instead of each re-reading the
+// cache file. nil means "resolve per file" (manual link, auto-link). The
+// bytes are read-only once resolved, so sharing them across workers adds no
+// memory beyond the single copy.
+type coverHint struct {
+	releaseID string
+	img       []byte
+	err       error
+}
+
 // linkFile is LinkFile with a force flag for the post-switch relink pass.
 // force=true skips the already-current no-op so files whose DB link was
 // remapped to a new track ID still get their tags, cover, and path
 // rewritten even when the canonical path did not change.
 func linkFile(ctx context.Context, st *store.Store, coverDir string, fileID int64, trackID string, force bool) (linked, moved bool, err error) {
+	return linkFileCover(ctx, st, coverDir, fileID, trackID, force, nil)
+}
+
+// linkFileCover is linkFile with an optional pre-resolved cover for the
+// release batch. When hint matches the file's release the shared bytes (or
+// the shared resolve error) are used; otherwise the cover resolves per
+// file as usual. A hint for a release whose cached cover vanished or errored
+// behaves exactly like every file resolving the same state on its own.
+func linkFileCover(ctx context.Context, st *store.Store, coverDir string, fileID int64, trackID string, force bool, hint *coverHint) (linked, moved bool, err error) {
 	fileMu := fileOpLock(fileID)
 	fileMu.Lock()
 	defer fileMu.Unlock()
@@ -136,7 +156,17 @@ func linkFile(ctx context.Context, st *store.Store, coverDir string, fileID int6
 	// over a slow (network) filesystem pays one full copy/fsync instead of
 	// two. The cover bytes resolve first (DB + cache read, same no-op and
 	// stale-row handling as EmbedCover) and ride along in the same mutate.
-	coverImg, _, err := resolveCoverBytes(ctx, st, coverDir, fullRelease.ID)
+	// A batch hint for this release skips the per-file cache read.
+	var coverImg []byte
+	if hint != nil && hint.releaseID == fullRelease.ID {
+		if hint.err != nil {
+			err = hint.err
+		} else {
+			coverImg = hint.img
+		}
+	} else {
+		coverImg, _, err = resolveCoverBytes(ctx, st, coverDir, fullRelease.ID)
+	}
 	if err != nil {
 		if moved {
 			if rbErr := moveFileNoReplace("link-rollback", fileID, trackID, dst, src); rbErr != nil {

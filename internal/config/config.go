@@ -30,8 +30,9 @@ type Config struct {
 	// ScanTimeout bounds the whole library scan (walk + sync + auto-link
 	// + prune). Zero means the default (10m); it is defaulted on load.
 	ScanTimeout time.Duration `yaml:"scan_timeout"`
-	// AutolinkWorkers bounds parallel file links in the scan auto-link
-	// pass. Zero means the default (2); it is defaulted on load and
+	// AutolinkWorkers bounds parallel file rewrites in the scan auto-link
+	// pass, the tag refresh (relink) tasks, and the cover embed/clear
+	// tasks. Zero means the default (2); it is defaulted on load and
 	// clamped to 1-8. Higher values overlap slow-filesystem copies at the
 	// cost of page cache and NAS load; the SQLite connection still
 	// serializes the short DB queries.
@@ -45,10 +46,14 @@ const (
 // DefaultScanTimeout is the scan bound when scan_timeout is omitted.
 const DefaultScanTimeout = 10 * time.Minute
 
-// DefaultAutolinkWorkers is the auto-link parallelism when
+// DefaultAutolinkWorkers is the file-rewrite parallelism when
 // autolink_workers is omitted. Two workers overlap slow-filesystem copies
 // while keeping transient WASM and page-cache pressure bounded.
 const DefaultAutolinkWorkers = 2
+
+// MaxAutolinkWorkers caps autolink_workers: beyond this the NAS and the
+// single SQLite connection serialize anyway, so more workers only add
+// memory pressure.
 
 // MaxAutolinkWorkers caps autolink_workers: beyond this the NAS and the
 // single SQLite connection serialize anyway, so more workers only add

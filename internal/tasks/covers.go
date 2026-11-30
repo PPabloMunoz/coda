@@ -408,7 +408,9 @@ func (r *Runner) coverJobs(ctx context.Context, artistID string) ([]coverJob, er
 }
 
 // embedReleaseCover re-stamps the currently cached release cover into every
-// linked file of the release. Best-effort: per-file failures only log, and
+// linked file of the release. Files embed in parallel (up to the configured
+// worker count); the task returns only when every started file finished.
+// Best-effort: per-file failures only log, and
 // a missing cover or no linked files is a clean no-op. The bytes are loaded
 // at run time (not enqueue time) so a later refresh wins over an older
 // upload when the two race.
@@ -461,25 +463,43 @@ func (r *Runner) embedReleaseCover(ctx context.Context, releaseID string) {
 	}
 
 	embedded, failed := 0, 0
-	for _, f := range files {
-		select {
-		case <-ctx.Done():
-			r.log.Warnf("embed cover release %q: stopped early (%d embedded, %d failed)", releaseID, embedded, failed)
-			return
-		default:
+	idxs := make([]int, len(files))
+	for i := range idxs {
+		idxs[i] = i
+	}
+	type outcome struct {
+		done bool
+		err  error
+	}
+	outs := make([]outcome, len(files))
+	parallelEach(ctx, idxs, r.autolinkWorkersOrDefault(), func(_ context.Context, i int) {
+		outs[i] = outcome{done: true, err: tags.WriteCover(files[i].Path, img)}
+	})
+	for i, f := range files {
+		o := outs[i]
+		if !o.done {
+			// Unstarted slot after a mid-task cancel; the next run
+			// retries the file.
+			continue
 		}
-		if err := tags.WriteCover(f.Path, img); err != nil {
+		if o.err != nil {
 			failed++
-			r.log.Warnf("embed cover release %q file=%d: %s", releaseID, f.ID, apperrors.LogDetail(err))
+			r.log.Warnf("embed cover release %q file=%d: %s", releaseID, f.ID, apperrors.LogDetail(o.err))
 			continue
 		}
 		embedded++
+	}
+	if ctx.Err() != nil {
+		r.log.Warnf("embed cover release %q: stopped early (%d embedded, %d failed)", releaseID, embedded, failed)
+		return
 	}
 	r.log.Infof("embed cover release %q done: %d embedded, %d failed", releaseID, embedded, failed)
 }
 
 // clearReleaseCover removes the embedded front cover from every linked file
-// of a user-removed release. Best-effort: per-file failures only log, and a
+// of a user-removed release. Files clear in parallel (up to the configured
+// worker count); the task returns only when every started file finished.
+// Best-effort: per-file failures only log, and a
 // missing row or no linked files is a clean no-op. The tombstone is checked
 // at run time (not enqueue time) so an upload or refresh that won the race
 // keeps its art: only a still-removed cover clears files.
@@ -510,19 +530,35 @@ func (r *Runner) clearReleaseCover(ctx context.Context, releaseID string) {
 	}
 
 	cleared, failed := 0, 0
-	for _, f := range files {
-		select {
-		case <-ctx.Done():
-			r.log.Warnf("clear cover release %q: stopped early (%d cleared, %d failed)", releaseID, cleared, failed)
-			return
-		default:
+	idxs := make([]int, len(files))
+	for i := range idxs {
+		idxs[i] = i
+	}
+	type outcome struct {
+		done bool
+		err  error
+	}
+	outs := make([]outcome, len(files))
+	parallelEach(ctx, idxs, r.autolinkWorkersOrDefault(), func(_ context.Context, i int) {
+		outs[i] = outcome{done: true, err: tags.ClearCover(files[i].Path)}
+	})
+	for i, f := range files {
+		o := outs[i]
+		if !o.done {
+			// Unstarted slot after a mid-task cancel; the next run
+			// retries the file.
+			continue
 		}
-		if err := tags.ClearCover(f.Path); err != nil {
+		if o.err != nil {
 			failed++
-			r.log.Warnf("clear cover release %q file=%d: %s", releaseID, f.ID, apperrors.LogDetail(err))
+			r.log.Warnf("clear cover release %q file=%d: %s", releaseID, f.ID, apperrors.LogDetail(o.err))
 			continue
 		}
 		cleared++
+	}
+	if ctx.Err() != nil {
+		r.log.Warnf("clear cover release %q: stopped early (%d cleared, %d failed)", releaseID, cleared, failed)
+		return
 	}
 	r.log.Infof("clear cover release %q done: %d cleared, %d failed", releaseID, cleared, failed)
 }
