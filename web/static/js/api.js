@@ -229,6 +229,11 @@ export const api = {
       `/api/v1/artists/${encodeURIComponent(id)}/refresh`,
       { method: 'POST' },
     ),
+  refreshArtistTags: (id) =>
+    fetch(
+      `/api/v1/artists/${encodeURIComponent(id)}/refresh-tags`,
+      { method: 'POST' },
+    ),
   searchMusicBrainzArtists: (query, signal) =>
     request(
       `/api/v1/musicbrainz/artists?q=${encodeURIComponent(query)}`,

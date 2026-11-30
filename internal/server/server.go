@@ -95,6 +95,7 @@ func NewHandler(l *utils.Logger, st *store.Store, mb *musicbrainz.Client, q *tas
 	v1.GET("/artists/:id/import", handler.getArtistImportStatus)
 	v1.POST("/artists", handler.postArtist)
 	v1.POST("/artists/:id/refresh", handler.refreshArtist)
+	v1.POST("/artists/:id/refresh-tags", handler.refreshArtistTags)
 	v1.GET("/artists/:id/cover", handler.getArtistCover)
 	v1.GET("/artists/:id/cover/meta", handler.getArtistCoverMeta)
 	v1.PUT("/artists/:id/cover", handler.uploadArtistCover)

@@ -351,6 +351,7 @@ MUSICBRAINZ_FAILED` on MusicBrainz failure.
 | DELETE | `/artists/:id`               | Remove an artist                   |
 | GET    | `/artists/:id/import`        | Discography import status          |
 | POST   | `/artists/:id/refresh`       | Requeue discography import         |
+| POST   | `/artists/:id/refresh-tags`  | Refresh tags for primary groups    |
 | GET    | `/artists/:id/cover`         | Cached artist photo (image)        |
 | POST   | `/artists/:id/cover/refresh` | Re-fetch the photo                 |
 
@@ -410,6 +411,26 @@ surviving library artist are kept so they still show in that artist's
 `?permanent=true` also tombstones the artist so later imports and re-adds
 cannot resurrect it; an invalid `permanent` value is `400`. A permanently
 deleted artist also cancels an in-flight import instead of resurrecting it.
+
+### `POST /artists/:id/refresh-tags`
+
+Queues a background rewrite of every file linked to the artist's primary
+release groups and answers `202`:
+
+```json
+{"releases": 3, "files": 28}
+```
+
+Each file gets the same treatment as `POST /files/:id/refresh` (standard
+tags rewritten, cached cover embedded, moved to its canonical library
+path). The work fans out to the relink task `POST
+/release-groups/:id/refresh-tags` uses, so repeat presses coalesce while
+queued and pending rewrites survive a restart. `releases` counts kept
+releases with at least one linked file and `files` counts those linked
+files under active roots; when both are `0` nothing is queued. Only
+primary groups are covered — guest appearances belong to another artist's
+page and are skipped. Errors: `400` for a malformed artist id, `404` when
+the artist is not in the library.
 
 ## MusicBrainz search
 
@@ -722,7 +743,8 @@ the embed task, the removal succeeds first and per-file failures only log.
 
 ## Async operations
 
-`POST /scan`, `POST /artists`, and `POST /artists/:id/refresh` enqueue work
+`POST /scan`, `POST /artists`, `POST /artists/:id/refresh`, and the
+refresh-tags endpoints enqueue work
 that runs in a serial background queue. Progress is only observable for
 artist imports (`GET /artists/:id/import`); a scan is visible through
 `/stats` and `/files` once it has synced. See `operations.md` for the

@@ -121,6 +121,98 @@ func (h *Handler) refreshArtist(c *gin.Context) {
 	c.JSON(http.StatusAccepted, h.queue.EnqueueRefreshArtist(artistID))
 }
 
+// refreshArtistTagsResponse is the 202 body for an artist-wide tag refresh.
+type refreshArtistTagsResponse struct {
+	Releases int `json:"releases"`
+	Files    int `json:"files"`
+}
+
+// refreshArtistTags queues a background tag/cover/path rewrite for every
+// file linked to the artist's primary release groups (202). It fans out to
+// the same relink task the single-group refresh uses, so the work dedupes
+// while queued and survives a restart. Groups with no saved release are
+// skipped via the has-release filter; releases with no linked files queue
+// nothing. Only primary groups are covered — guest appearances belong to
+// another artist's page.
+func (h *Handler) refreshArtistTags(c *gin.Context) {
+	ctx := c.Request.Context()
+	artistID, err := requireMBID(c.Param("id"))
+	if err != nil {
+		h.writeAppError(c, err)
+		return
+	}
+
+	art, err := h.st.GetArtistByID(ctx, artistID)
+	if err != nil {
+		h.writeAppError(c, err)
+		return
+	}
+	if art.InLibrary != 1 {
+		h.writeAppError(c, apperrors.ErrNotFound)
+		return
+	}
+
+	primary := true
+	hasRelease := true
+	const pageSize = 100
+	seen := map[string]struct{}{}
+	releases := 0
+	filesTotal := 0
+	offset := 0
+	for {
+		groups, total, err := h.st.ListReleaseGroups(
+			ctx, store.ReleaseGroupListOptions{
+				ArtistID:    artistID,
+				Primary:     &primary,
+				HasRelease:  &hasRelease,
+				PageOptions: store.PageOptions{Limit: pageSize, Offset: offset},
+			})
+		if err != nil {
+			h.writeAppError(c, err)
+			return
+		}
+
+		for _, g := range groups {
+			releaseID, err := h.st.GetReleaseIDOfGroup(ctx, g.ID)
+			if err != nil {
+				if apperrors.Is(err, apperrors.ErrNotFound) {
+					continue
+				}
+				h.writeAppError(c, err)
+				return
+			}
+			if _, ok := seen[releaseID]; ok {
+				continue
+			}
+			seen[releaseID] = struct{}{}
+
+			files, err := h.st.ListFilesByRelease(ctx, releaseID)
+			if err != nil {
+				h.writeAppError(c, err)
+				return
+			}
+			if len(files) == 0 {
+				continue
+			}
+			h.queue.EnqueueRelinkRelease(releaseID)
+			releases++
+			filesTotal += len(files)
+		}
+
+		offset += len(groups)
+		if len(groups) == 0 || offset >= total {
+			break
+		}
+	}
+
+	h.log.Infof("refresh tags artist=%q releases=%d files=%d",
+		artistID, releases, filesTotal)
+	c.JSON(http.StatusAccepted, refreshArtistTagsResponse{
+		Releases: releases,
+		Files:    filesTotal,
+	})
+}
+
 type PostArtistBody struct {
 	ID string `json:"id" binding:"required"`
 }

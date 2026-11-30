@@ -109,6 +109,8 @@ function initArtistPage() {
   let artist = null;
   let coverInFlight = false;
   let heroTools = null;
+  let heroRefreshTagsButton = null;
+  let tagsRefreshInFlight = false;
   let coverMetaToken = 0;
   let importPollTimer;
   let importPollToken = 0;
@@ -276,6 +278,54 @@ function initArtistPage() {
         error instanceof Error ? error.message : String(error);
       toast(`Could not queue refresh: ${message}`, 'error');
     } finally {
+      setBusy(button, false);
+    }
+  }
+
+  async function refreshArtistTags(button) {
+    if (!artist || tagsRefreshInFlight) return;
+    tagsRefreshInFlight = true;
+    setBusy(button, true, 'Queueing…');
+    try {
+      const response = await api.refreshArtistTags(artist.id);
+      if (response.status === 404) {
+        toast('Artist not found.', 'error');
+        return;
+      }
+      if (!response.ok) {
+        let message = response.statusText;
+        try {
+          const body = await response.json();
+          if (typeof body?.error === 'string' && body.error) {
+            message = body.error;
+          }
+        } catch {
+          /* keep status text */
+        }
+        toast(`Could not refresh tags: ${message}`, 'error');
+        return;
+      }
+      let releases = 0;
+      let files = 0;
+      try {
+        const body = await response.json();
+        if (typeof body?.releases === 'number') releases = body.releases;
+        if (typeof body?.files === 'number') files = body.files;
+      } catch {
+        /* queued without counts */
+      }
+      toast(
+        files === 0
+          ? 'No linked files to refresh.'
+          : `Tag refresh queued for ${files} linked ${files === 1 ? 'file' : 'files'} across ${releases} ${releases === 1 ? 'release' : 'releases'}.`,
+        files === 0 ? 'info' : 'ok',
+      );
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error);
+      toast(`Could not refresh tags: ${message}`, 'error');
+    } finally {
+      tagsRefreshInFlight = false;
       setBusy(button, false);
     }
   }
@@ -549,12 +599,14 @@ function initArtistPage() {
     if (!current.stats) {
       trackTotal.textContent = '—';
       setLinkedBar(0, 0);
+      if (heroRefreshTagsButton) heroRefreshTagsButton.disabled = true;
       return;
     }
     const total = current.stats.track_count;
     const linkedCount = current.stats.linked_track_count;
     trackTotal.textContent = `${linkedCount} / ${total}`;
     setLinkedBar(linkedCount, total);
+    if (heroRefreshTagsButton) heroRefreshTagsButton.disabled = linkedCount === 0;
   }
 
   async function hydrateCards(entries, updateTotals = true) {
@@ -887,6 +939,22 @@ function initArtistPage() {
       refreshButton.addEventListener('click', () =>
         refreshDiscography(refreshButton),
       );
+      const refreshTagsButton = el(
+        'button',
+        'btn btn--secondary btn--icon btn--icon-refresh',
+        'Refresh tags',
+      );
+      refreshTagsButton.type = 'button';
+      refreshTagsButton.title =
+        'Rewrite tags, embed the cached cover, and move every linked file in this artist’s primary release groups to its library path';
+      refreshTagsButton.setAttribute(
+        'aria-label',
+        'Refresh tags for every linked file in this artist’s primary release groups',
+      );
+      refreshTagsButton.addEventListener('click', () =>
+        refreshArtistTags(refreshTagsButton),
+      );
+      heroRefreshTagsButton = refreshTagsButton;
       const deleteButton = el(
         'button',
         'btn btn--danger btn--icon btn--icon-trash',
@@ -898,6 +966,7 @@ function initArtistPage() {
       );
       artistActions.replaceChildren(
         refreshButton,
+        refreshTagsButton,
         deleteButton,
       );
 
