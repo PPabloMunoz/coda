@@ -438,6 +438,7 @@ MusicBrainz, so callers do not need their own throttling.
 | GET    | `/release-groups/:id/releases` | Official editions of the group   |
 | GET    | `/release-groups/:id/cover`  | Cover of the group's release       |
 | PUT    | `/release-groups/:id/update` | Swap the kept release              |
+| POST   | `/release-groups/:id/refresh-tags` | Refresh tags for linked files  |
 | PATCH  | `/release-groups/:id/active` | Skip/restore the group             |
 | DELETE | `/release-groups/:id`        | Delete the group                   |
 
@@ -533,6 +534,23 @@ discography refresh keeps the switched release instead of overwriting it.
 The new release must belong to
 the group: `404` when MusicBrainz has no such release, `400` when it belongs
 to a different group, `502` on MusicBrainz failure.
+
+### `POST /release-groups/:id/refresh-tags`
+
+Queues a background rewrite of every file linked to the group's kept
+release and answers `202`:
+
+```json
+{"release_id": "...", "files": 12}
+```
+
+Each file gets the same treatment as `POST /files/:id/refresh` (standard
+tags rewritten, cached cover embedded, moved to its canonical library
+path). The work reuses the relink task the release switch uses, so repeat
+presses coalesce while queued and the pending rewrite survives a restart.
+`files` counts linked files under active roots; when it is `0` nothing is
+queued. Errors: `400` for a malformed group id, `404` when the group or its
+saved release does not exist.
 
 `DELETE /release-groups/:id` returns `200` with an empty body and cascades to
 the release and its tracks. Files on disk are never touched.

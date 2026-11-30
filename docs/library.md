@@ -173,6 +173,12 @@ refuses to switch while the group's saved release still has linked files, so
 it never remaps or unlinks existing links; the file itself stays unlinked.
 Discography refreshes keep a switched release
 and reconcile changed tracklists instead of aborting the import.
+The release-group page also offers **Refresh tags…** next to the switch
+action: it rewrites tags, re-embeds the cached cover, and moves every file
+linked to the saved release to its canonical library path — the same work
+as the per-file refresh, queued as one background task. Useful after
+editing release metadata or fixing files outside Coda; the queue coalesces
+repeat presses and the pending rewrite survives a restart.
 
 ## Custom covers
 

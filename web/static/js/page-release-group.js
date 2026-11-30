@@ -204,12 +204,14 @@ function initReleaseGroupPage() {
   let currentGroup = null;
   let currentRelease = null;
   let heroSwitchButton = null;
+  let heroRefreshTagsButton = null;
   let heroTools = null;
   let coverMetaToken = 0;
   let switchInFlight = false;
   let switchSelectedID = null;
   let switchToken = 0;
   let coverInFlight = false;
+  let tagsRefreshInFlight = false;
   let linkTrack = null;
   let linkFiles = [];
   let linkSelectedID = null;
@@ -783,6 +785,52 @@ function initReleaseGroupPage() {
     }
   }
 
+  async function refreshGroupTags(button) {
+    if (!currentGroup || !currentRelease || tagsRefreshInFlight) return;
+    tagsRefreshInFlight = true;
+    setBusy(button, true, 'Queueing…');
+    try {
+      const response = await api.refreshReleaseGroupTags(currentGroup.id);
+      if (response.status === 404) {
+        toast('Release group not found.', 'error');
+        return;
+      }
+      if (!response.ok) {
+        let message = response.statusText;
+        try {
+          const body = await response.json();
+          if (typeof body?.error === 'string' && body.error) {
+            message = body.error;
+          }
+        } catch {
+          /* keep status text */
+        }
+        toast(`Could not refresh tags: ${message}`, 'error');
+        return;
+      }
+      let files = 0;
+      try {
+        const body = await response.json();
+        if (typeof body?.files === 'number') files = body.files;
+      } catch {
+        /* queued without a count */
+      }
+      toast(
+        files === 0
+          ? 'No linked files to refresh.'
+          : `Tag refresh queued for ${files} linked ${files === 1 ? 'file' : 'files'}.`,
+        files === 0 ? 'info' : 'ok',
+      );
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error);
+      toast(`Could not refresh tags: ${message}`, 'error');
+    } finally {
+      tagsRefreshInFlight = false;
+      setBusy(button, false);
+    }
+  }
+
   function showError(message) {
     status.hidden = false;
     status.classList.add('is-error');
@@ -795,6 +843,17 @@ function initReleaseGroupPage() {
     const hasRelease = Boolean(release);
     if (heroTools) heroTools.tools.hidden = !hasRelease;
     if (heroSwitchButton) heroSwitchButton.hidden = !hasRelease;
+    if (heroRefreshTagsButton) {
+      heroRefreshTagsButton.hidden = !hasRelease;
+      if (hasRelease) {
+        const tracks = release.tracks ?? [];
+        const linkedFiles = tracks.reduce(
+          (sum, track) => sum + (track.files?.length ?? 0),
+          0,
+        );
+        heroRefreshTagsButton.disabled = linkedFiles === 0;
+      }
+    }
 
     if (!release) {
       savedStatus.textContent = 'None';
@@ -957,6 +1016,22 @@ function initReleaseGroupPage() {
         () => void openSwitch(currentRelease),
       );
       heroSwitchButton = switchButton;
+      const refreshTagsButton = el(
+        'button',
+        'btn btn--secondary btn--icon btn--icon-refresh',
+        'Refresh tags…',
+      );
+      refreshTagsButton.type = 'button';
+      refreshTagsButton.title =
+        'Rewrite tags, embed the cached cover, and move every file linked to this release to its library path';
+      refreshTagsButton.setAttribute(
+        'aria-label',
+        'Refresh tags for every file linked to this release',
+      );
+      refreshTagsButton.addEventListener('click', () =>
+        refreshGroupTags(refreshTagsButton),
+      );
+      heroRefreshTagsButton = refreshTagsButton;
       const activeToggleButton = el(
         'button',
         'btn btn--secondary btn--icon bookmark-btn',
@@ -989,7 +1064,12 @@ function initReleaseGroupPage() {
       deleteButton.addEventListener('click', () =>
         deleteGroup(deleteButton),
       );
-      actions.replaceChildren(switchButton, activeToggleButton, deleteButton);
+      actions.replaceChildren(
+        switchButton,
+        refreshTagsButton,
+        activeToggleButton,
+        deleteButton,
+      );
 
       renderRelease(release, group);
       status.hidden = true;

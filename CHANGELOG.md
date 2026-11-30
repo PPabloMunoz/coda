@@ -55,6 +55,13 @@ before upgrading and back up your database (see
   the front cover of linked files. A `GET` that lazily fetches provider art
   for an already-linked release now queues the background re-embed, so the
   new cover reaches the audio files without a manual refresh.
+- Refresh tags for a whole release group: the release-group page offers
+  **Refresh tags…** (`POST /api/v1/release-groups/:id/refresh-tags`,
+  `202` with `{"release_id", "files"}`), which queues one background task
+  that rewrites tags, re-embeds the cached cover, and moves every file
+  linked to the saved release — the same work as the per-file refresh.
+  Repeat presses coalesce while queued and the pending rewrite survives a
+  restart; groups with no linked files queue nothing.
 
 ### Changed
 
