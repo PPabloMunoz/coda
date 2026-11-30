@@ -540,6 +540,7 @@ function initLinkPage() {
               // A new pick invalidates any scoped suggestion: the next
               // group step refetches for this artist.
               scopedArtistID = null;
+              pendingSuggestedTrackID = null;
               clear(wizardSuggest);
               wizardSuggest.hidden = true;
               markChanged();
@@ -618,6 +619,7 @@ function initLinkPage() {
               state.group = group;
               state.release = null;
               state.track = null;
+              pendingSuggestedTrackID = null;
               markChanged();
               // One saved release per group: skip the release step and
               // jump straight to its tracks.
@@ -689,20 +691,20 @@ function initLinkPage() {
 
       state.release = release;
       state.track = null;
-      state.step = 2;
-      renderWizard();
-      if (pendingSuggestedTrackID && wizardState === state) {
-        const match = state.release.tracks.find(
+      if (pendingSuggestedTrackID) {
+        const match = release.tracks.find(
           (candidate) => candidate.id === pendingSuggestedTrackID,
         );
         if (match) {
           state.track = match;
-          markChanged();
         }
         pendingSuggestedTrackID = null;
       }
+      state.step = 2;
+      renderWizard();
     } catch (error) {
       if (token !== stepToken || wizardState !== state) return;
+      pendingSuggestedTrackID = null;
       clear(wizardBody);
       const message =
         error instanceof Error ? error.message : String(error);
