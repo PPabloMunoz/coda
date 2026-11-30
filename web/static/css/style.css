@@ -547,7 +547,6 @@ select {
 
 .search input {
 	width: 100%;
-	padding-left: 2.1rem;
 	border-radius: 8px;
 	background: var(--bg-soft);
 }
@@ -555,33 +554,6 @@ select {
 .search input[type='search']::-webkit-search-cancel-button {
 	cursor: pointer;
 	opacity: 0.6;
-}
-
-.search::before {
-	content: '';
-	position: absolute;
-	top: 50%;
-	left: 0.8rem;
-	width: 0.62rem;
-	height: 0.62rem;
-	border: 1.6px solid #fff;
-	border-radius: 50%;
-	transform: translateY(-70%);
-	pointer-events: none;
-}
-
-.search::after {
-	content: '';
-	position: absolute;
-	top: calc(50% + 0.14rem);
-	left: 1.36rem;
-	width: 0.36rem;
-	height: 1.6px;
-	border-radius: 2px;
-	background: #fff;
-	transform: rotate(45deg);
-	transform-origin: left center;
-	pointer-events: none;
 }
 
 /* ---------- search clear (×) button ---------- */
@@ -2351,33 +2323,7 @@ dialog[open] {
 
 .picker__search input {
 	width: 100%;
-	padding-left: 2.05rem;
 	font-size: 0.84rem;
-}
-
-.picker__search::before {
-	content: '';
-	position: absolute;
-	top: 50%;
-	left: 0.76rem;
-	width: 0.62rem;
-	height: 0.62rem;
-	border: 1.4px solid #fff;
-	border-radius: 50%;
-	transform: translateY(-62%);
-	pointer-events: none;
-}
-
-.picker__search::after {
-	content: '';
-	position: absolute;
-	top: 58%;
-	left: 1.34rem;
-	width: 0.34rem;
-	height: 1.5px;
-	background: #fff;
-	transform: rotate(45deg);
-	pointer-events: none;
 }
 
 .picker__list {
