@@ -8,3 +8,23 @@ coverage.out
 data/
 music/
 dist/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Never build inputs (the Dockerfile copies cmd/, internal/, web/ explicitly)
+*.md
+docs/
+scripts/
+justfile
+.golangci.yml
+docker-compose.yml
+.gitignore
+
+# Not compiled into the image
+**/*_test.go
+**/testdata/
+*.out
+*.test
