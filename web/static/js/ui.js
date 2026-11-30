@@ -643,6 +643,10 @@ export function attachSearchClear(input) {
   button.className = 'search-clear';
   button.setAttribute('aria-label', 'Clear search');
   button.title = 'Clear search';
+  // Kept out of the Tab order so Tab moves from the field straight to what
+  // follows it (e.g. the topbar result list); the button stays clickable
+  // with a pointer and reachable to assistive tech via its label.
+  button.tabIndex = -1;
   button.textContent = '×';
   button.addEventListener('click', () => {
     if (!input.value) {
