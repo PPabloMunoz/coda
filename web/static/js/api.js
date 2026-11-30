@@ -278,6 +278,11 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ new_release_id: newReleaseId }),
     }),
+  refreshReleaseGroupTags: (groupId) =>
+    fetch(
+      `/api/v1/release-groups/${encodeURIComponent(groupId)}/refresh-tags`,
+      { method: 'POST' },
+    ),
   setReleaseGroupActive: (groupId, active) =>
     fetch(`/api/v1/release-groups/${encodeURIComponent(groupId)}/active`, {
       method: 'PATCH',

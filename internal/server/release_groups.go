@@ -355,6 +355,49 @@ func (h *Handler) replaceRelease(c *gin.Context) {
 	c.JSON(http.StatusOK, nil)
 }
 
+// refreshReleaseGroupTagsResponse is the 202 body for a queued tag refresh.
+type refreshReleaseGroupTagsResponse struct {
+	ReleaseID string `json:"release_id"`
+	Files     int    `json:"files"`
+}
+
+// refreshReleaseGroupTags queues a background tag/cover/path rewrite for
+// every file linked to the group's kept release (202). It reuses the same
+// relink task the release switch uses, so the work dedupes while queued and
+// survives a restart. A group with no saved release answers 404; a group
+// with no linked files answers 202 with zero files and queues nothing.
+func (h *Handler) refreshReleaseGroupTags(c *gin.Context) {
+	ctx := c.Request.Context()
+	releaseGroupID, err := requireMBID(c.Param("id"))
+	if err != nil {
+		h.writeAppError(c, err)
+		return
+	}
+
+	releaseID, err := h.st.GetReleaseIDOfGroup(ctx, releaseGroupID)
+	if err != nil {
+		h.writeAppError(c, fmt.Errorf("refresh tags group=%q: %w", releaseGroupID, err))
+		return
+	}
+
+	files, err := h.st.ListFilesByRelease(ctx, releaseID)
+	if err != nil {
+		h.writeAppError(c, err)
+		return
+	}
+
+	if len(files) > 0 {
+		h.queue.EnqueueRelinkRelease(releaseID)
+	}
+
+	h.log.Infof("refresh tags group=%q release=%q files=%d queued=%v",
+		releaseGroupID, releaseID, len(files), len(files) > 0)
+	c.JSON(http.StatusAccepted, refreshReleaseGroupTagsResponse{
+		ReleaseID: releaseID,
+		Files:     len(files),
+	})
+}
+
 // deleteReleaseGroup deletes a release group and its cached cover files.
 // ?permanent=true also tombstones the group so later discography imports
 // skip it until the tombstone is removed from /ignored.
