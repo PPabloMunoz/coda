@@ -620,6 +620,48 @@ export function emptyState(title, body, action) {
 }
 
 /**
+ * Attaches a clear (×) button to a search input. The button lives inside a
+ * `span.search-control` wrapper so it can sit at the input's right edge no
+ * matter which label or container the field renders in. Visibility is purely
+ * CSS (`:placeholder-shown`), so programmatic clears (dialog resets, open
+ * handlers) hide it with no extra JS. Clicking clears the field, re-fires
+ * `input`/`change` so every existing filter re-runs, and keeps focus in the
+ * field. Safe to call twice — extra calls are no-ops.
+ */
+export function attachSearchClear(input) {
+  if (!input || input.type !== 'search') return;
+  if (input.dataset.clearAttached) return;
+  input.dataset.clearAttached = 'true';
+
+  const control = document.createElement('span');
+  control.className = 'search-control';
+  input.before(control);
+  control.append(input);
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'search-clear';
+  button.setAttribute('aria-label', 'Clear search');
+  button.title = 'Clear search';
+  // Kept out of the Tab order so Tab moves from the field straight to what
+  // follows it (e.g. the topbar result list); the button stays clickable
+  // with a pointer and reachable to assistive tech via its label.
+  button.tabIndex = -1;
+  button.textContent = '×';
+  button.addEventListener('click', () => {
+    if (!input.value) {
+      input.focus();
+      return;
+    }
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    input.focus();
+  });
+  control.append(button);
+}
+
+/**
  * A searchable single-select list used by the link wizard steps and the
  * switch-release dialog. Items carry `{data, title, meta?, search?,
  * artSeed?, artKind?, number?, href?}`; `artKind` is `artist` (avatar),
@@ -640,6 +682,7 @@ export function picker(items, options) {
   input.autocomplete = 'off';
   input.spellcheck = false;
   searchWrap.append(input);
+  attachSearchClear(input);
   wrap.append(searchWrap);
 
   const listNode = el('div', 'picker__list');

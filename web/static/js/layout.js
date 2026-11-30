@@ -3,7 +3,7 @@
 // runtime behaviour identical. Runs on every page.
 
 import { api } from './api.js';
-import { artistAvatar, setBusy, toast } from './ui.js';
+import { artistAvatar, attachSearchClear, setBusy, toast } from './ui.js';
 
 function setStat(key, value) {
   const node = document.querySelector(`[data-stat="${key}"]`);
@@ -63,6 +63,9 @@ function initLayout() {
     });
 
   initTopbarSearch();
+  for (const input of document.querySelectorAll('input[type="search"]')) {
+    attachSearchClear(input);
+  }
 }
 
 // startRescan enqueues a scan, then polls /scan/status until it reaches a
