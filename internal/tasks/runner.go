@@ -143,7 +143,15 @@ func (r *Runner) exec(ctx context.Context, t Task) {
 	case TaskRelinkRelease:
 		sctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 		defer cancel()
-		r.relinkRelease(sctx, t.ID)
+		r.queue.StartRelinkRelease(t.ID)
+		stats := r.relinkRelease(sctx, t.ID, func(processed int) {
+			r.queue.RelinkProgress(t.ID, processed)
+		})
+		if sctx.Err() == nil && !r.shuttingDown() {
+			r.queue.FinishRelinkRelease(t.ID, stats)
+		} else {
+			r.log.Warnf("relink release %q interrupted by shutdown, refresh status stays running", t.ID)
+		}
 	case TaskPrefetchCover:
 		sctx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()

@@ -96,6 +96,7 @@ func NewHandler(l *utils.Logger, st *store.Store, mb *musicbrainz.Client, q *tas
 	v1.POST("/artists", handler.postArtist)
 	v1.POST("/artists/:id/refresh", handler.refreshArtist)
 	v1.POST("/artists/:id/refresh-tags", handler.refreshArtistTags)
+	v1.GET("/artists/:id/refresh-tags/status", handler.getArtistRefreshTagsStatus)
 	v1.GET("/artists/:id/cover", handler.getArtistCover)
 	v1.GET("/artists/:id/cover/meta", handler.getArtistCoverMeta)
 	v1.PUT("/artists/:id/cover", handler.uploadArtistCover)
@@ -115,6 +116,7 @@ func NewHandler(l *utils.Logger, st *store.Store, mb *musicbrainz.Client, q *tas
 	v1.DELETE("/release-groups/:id", handler.deleteReleaseGroup)
 	v1.PUT("/release-groups/:id/update", handler.replaceRelease)
 	v1.POST("/release-groups/:id/refresh-tags", handler.refreshReleaseGroupTags)
+	v1.GET("/release-groups/:id/refresh-tags/status", handler.getReleaseGroupRefreshTagsStatus)
 	v1.PATCH("/release-groups/:id/active", handler.setReleaseGroupActive)
 
 	// Permanently deleted tombstones

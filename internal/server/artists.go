@@ -133,7 +133,9 @@ type refreshArtistTagsResponse struct {
 // while queued and survives a restart. Groups with no saved release are
 // skipped via the has-release filter; releases with no linked files queue
 // nothing. Only primary groups are covered — guest appearances belong to
-// another artist's page.
+// another artist's page. A repeat press while the run is queued/running
+// answers 202 with the same counts and queues nothing new; progress is
+// observable at GET /artists/:id/refresh-tags/status.
 func (h *Handler) refreshArtistTags(c *gin.Context) {
 	ctx := c.Request.Context()
 	artistID, err := requireMBID(c.Param("id"))
@@ -155,8 +157,7 @@ func (h *Handler) refreshArtistTags(c *gin.Context) {
 	primary := true
 	hasRelease := true
 	const pageSize = 100
-	seen := map[string]struct{}{}
-	releases := 0
+	releases := map[string]int{}
 	filesTotal := 0
 	offset := 0
 	for {
@@ -181,10 +182,9 @@ func (h *Handler) refreshArtistTags(c *gin.Context) {
 				h.writeAppError(c, err)
 				return
 			}
-			if _, ok := seen[releaseID]; ok {
+			if _, ok := releases[releaseID]; ok {
 				continue
 			}
-			seen[releaseID] = struct{}{}
 
 			files, err := h.st.ListFilesByRelease(ctx, releaseID)
 			if err != nil {
@@ -194,8 +194,7 @@ func (h *Handler) refreshArtistTags(c *gin.Context) {
 			if len(files) == 0 {
 				continue
 			}
-			h.queue.EnqueueRelinkRelease(releaseID)
-			releases++
+			releases[releaseID] = len(files)
 			filesTotal += len(files)
 		}
 
@@ -205,12 +204,44 @@ func (h *Handler) refreshArtistTags(c *gin.Context) {
 		}
 	}
 
-	h.log.Infof("refresh tags artist=%q releases=%d files=%d",
-		artistID, releases, filesTotal)
+	_, started := h.queue.BeginRefreshTags(tasks.RefreshScopeArtist, artistID, releases)
+	queued := false
+	if started {
+		for releaseID := range releases {
+			h.queue.EnqueueRelinkRelease(releaseID)
+		}
+		queued = len(releases) > 0
+	}
+
+	h.log.Infof("refresh tags artist=%q releases=%d files=%d queued=%v",
+		artistID, len(releases), filesTotal, queued)
 	c.JSON(http.StatusAccepted, refreshArtistTagsResponse{
-		Releases: releases,
+		Releases: len(releases),
 		Files:    filesTotal,
 	})
+}
+
+// getArtistRefreshTagsStatus returns the observable tag-refresh lifecycle
+// for an artist page run (queued/running/done/failed, idle when no run has
+// started this session). 404 for artists not in the library.
+func (h *Handler) getArtistRefreshTagsStatus(c *gin.Context) {
+	artistID, err := requireMBID(c.Param("id"))
+	if err != nil {
+		h.writeAppError(c, err)
+		return
+	}
+
+	art, err := h.st.GetArtistByID(c.Request.Context(), artistID)
+	if err != nil {
+		h.writeAppError(c, err)
+		return
+	}
+	if art.InLibrary != 1 {
+		h.writeAppError(c, apperrors.ErrNotFound)
+		return
+	}
+
+	c.JSON(http.StatusOK, h.queue.RefreshTagsStatus(tasks.RefreshScopeArtist, artistID))
 }
 
 type PostArtistBody struct {

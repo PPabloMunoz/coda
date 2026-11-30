@@ -212,6 +212,7 @@ function initReleaseGroupPage() {
   let switchToken = 0;
   let coverInFlight = false;
   let tagsRefreshInFlight = false;
+  let refreshTagsTimer = null;
   let linkTrack = null;
   let linkFiles = [];
   let linkSelectedID = null;
@@ -785,6 +786,103 @@ function initReleaseGroupPage() {
     }
   }
 
+  function stopRefreshTagsWatch() {
+    window.clearInterval(refreshTagsTimer);
+    refreshTagsTimer = null;
+    tagsRefreshInFlight = false;
+  }
+
+  function refreshTagsSummary(status) {
+    if (status.state === 'failed') {
+      return `Tag refresh failed: ${status.error || 'unknown error'}`;
+    }
+    const files = status.files ?? 0;
+    if (files === 0) return 'No linked files to refresh.';
+    const details = [];
+    if (status.moved) details.push(`${status.moved} moved`);
+    if (status.skipped_conflict) {
+      details.push(`${status.skipped_conflict} skipped`);
+    }
+    if (status.failed_count) {
+      details.push(`${status.failed_count} failed`);
+    }
+    const suffix = details.length ? `: ${details.join(', ')}` : '';
+    return `Refreshed ${plural(files, 'linked file')}${suffix}.`;
+  }
+
+  function refreshTagsRunningLabel(status) {
+    if (status?.state === 'queued') return 'Refresh queued…';
+    if (
+      status?.state === 'running' &&
+      Number.isInteger(status?.total) &&
+      status.total > 0
+    ) {
+      return `Refreshing… ${status.files ?? 0}/${status.total}`;
+    }
+    return 'Refreshing…';
+  }
+
+  // watchRefreshTags polls the group refresh lifecycle until it reaches a
+  // terminal state, mirroring the unlinked-rescan watcher. The button stays
+  // busy while queued/running; the terminal toast replaces the old
+  // fire-and-forget "queued" message and the page reloads so moved files
+  // show their new paths.
+  function watchRefreshTags(button) {
+    if (!button) return;
+    stopRefreshTagsWatch();
+    tagsRefreshInFlight = true;
+    let polls = 0;
+    let failures = 0;
+    let inFlight = false;
+
+    const tick = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      polls += 1;
+      try {
+        const status = await api.refreshReleaseGroupTagsStatus(
+          currentGroup.id,
+        );
+        failures = 0;
+        if (!status) {
+          // Group gone mid-refresh: stop quietly, the next load 404s.
+          stopRefreshTagsWatch();
+          setBusy(button, false);
+          return;
+        }
+        if (status.state === 'queued' || status.state === 'running') {
+          setBusy(button, true, refreshTagsRunningLabel(status));
+        } else if (status.state === 'done' || status.state === 'failed') {
+          stopRefreshTagsWatch();
+          setBusy(button, false);
+          toast(
+            refreshTagsSummary(status),
+            status.state === 'failed' ? 'error' : 'ok',
+          );
+          void load();
+          return;
+        }
+      } catch {
+        failures += 1;
+        if (failures >= 3) {
+          stopRefreshTagsWatch();
+          setBusy(button, false);
+          toast('Refresh status unavailable. Check the logs.', 'error');
+          return;
+        }
+      } finally {
+        inFlight = false;
+      }
+      if (polls >= 400) {
+        stopRefreshTagsWatch();
+        setBusy(button, false);
+      }
+    };
+
+    refreshTagsTimer = window.setInterval(tick, 1500);
+    void tick();
+  }
+
   async function refreshGroupTags(button) {
     if (!currentGroup || !currentRelease || tagsRefreshInFlight) return;
     tagsRefreshInFlight = true;
@@ -793,6 +891,8 @@ function initReleaseGroupPage() {
       const response = await api.refreshReleaseGroupTags(currentGroup.id);
       if (response.status === 404) {
         toast('Release group not found.', 'error');
+        tagsRefreshInFlight = false;
+        setBusy(button, false);
         return;
       }
       if (!response.ok) {
@@ -806,6 +906,8 @@ function initReleaseGroupPage() {
           /* keep status text */
         }
         toast(`Could not refresh tags: ${message}`, 'error');
+        tagsRefreshInFlight = false;
+        setBusy(button, false);
         return;
       }
       let files = 0;
@@ -815,17 +917,17 @@ function initReleaseGroupPage() {
       } catch {
         /* queued without a count */
       }
-      toast(
-        files === 0
-          ? 'No linked files to refresh.'
-          : `Tag refresh queued for ${files} linked ${files === 1 ? 'file' : 'files'}.`,
-        files === 0 ? 'info' : 'ok',
-      );
+      if (files === 0) {
+        toast('No linked files to refresh.', 'info');
+        tagsRefreshInFlight = false;
+        setBusy(button, false);
+        return;
+      }
+      watchRefreshTags(button);
     } catch (error) {
       const message =
         error instanceof Error ? error.message : String(error);
       toast(`Could not refresh tags: ${message}`, 'error');
-    } finally {
       tagsRefreshInFlight = false;
       setBusy(button, false);
     }
@@ -1074,6 +1176,23 @@ function initReleaseGroupPage() {
       renderRelease(release, group);
       status.hidden = true;
       content.hidden = false;
+      // If a refresh is already queued/running (another tab), reflect it
+      // instead of looking idle.
+      void api
+        .refreshReleaseGroupTagsStatus(group.id)
+        .then((refreshStatus) => {
+          if (
+            (refreshStatus?.state === 'queued' ||
+              refreshStatus?.state === 'running') &&
+            heroRefreshTagsButton &&
+            !heroRefreshTagsButton.hidden
+          ) {
+            watchRefreshTags(heroRefreshTagsButton);
+          }
+        })
+        .catch(() => {
+          /* status is optional */
+        });
     } catch (error) {
       const message =
         error instanceof Error ? error.message : String(error);
@@ -1083,6 +1202,8 @@ function initReleaseGroupPage() {
 
   byId('switch-close').addEventListener('click', closeSwitch);
   byId('switch-cancel').addEventListener('click', closeSwitch);
+  // MPA: timers die with the page, but stop explicitly on hide.
+  window.addEventListener('pagehide', stopRefreshTagsWatch);
   dialog.addEventListener('click', (event) => {
     if (event.target === dialog) closeSwitch();
   });

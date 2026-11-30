@@ -26,8 +26,12 @@ type Queue struct {
 	// lifecycle. It is memory-only: the pass is user-triggered and a
 	// restart simply lets the user run it again.
 	unlinkedRescan *UnlinkedRescanStatus
-	st             *store.Store // nil disables persistence (tests)
-	log            *utils.Logger
+	// refreshRuns tracks observable tag-refresh runs keyed by
+	// scope:target id (see refresh_tags.go). Memory-only like the
+	// unlinked rescan; the relink tasks themselves stay durable.
+	refreshRuns map[string]*refreshRun
+	st          *store.Store // nil disables persistence (tests)
+	log         *utils.Logger
 }
 
 // NewQueue returns an empty serial FIFO queue with artist-import tracking.

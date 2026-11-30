@@ -365,7 +365,10 @@ type refreshReleaseGroupTagsResponse struct {
 // every file linked to the group's kept release (202). It reuses the same
 // relink task the release switch uses, so the work dedupes while queued and
 // survives a restart. A group with no saved release answers 404; a group
-// with no linked files answers 202 with zero files and queues nothing.
+// with no linked files answers 202 with zero files and queues nothing. A
+// repeat press while the run is queued/running answers 202 with the same
+// counts and queues nothing new; progress is observable at
+// GET /release-groups/:id/refresh-tags/status.
 func (h *Handler) refreshReleaseGroupTags(c *gin.Context) {
 	ctx := c.Request.Context()
 	releaseGroupID, err := requireMBID(c.Param("id"))
@@ -386,16 +389,42 @@ func (h *Handler) refreshReleaseGroupTags(c *gin.Context) {
 		return
 	}
 
+	queued := false
 	if len(files) > 0 {
-		h.queue.EnqueueRelinkRelease(releaseID)
+		_, started := h.queue.BeginRefreshTags(
+			tasks.RefreshScopeReleaseGroup, releaseGroupID, map[string]int{releaseID: len(files)})
+		if started {
+			h.queue.EnqueueRelinkRelease(releaseID)
+			queued = true
+		}
 	}
 
 	h.log.Infof("refresh tags group=%q release=%q files=%d queued=%v",
-		releaseGroupID, releaseID, len(files), len(files) > 0)
+		releaseGroupID, releaseID, len(files), queued)
 	c.JSON(http.StatusAccepted, refreshReleaseGroupTagsResponse{
 		ReleaseID: releaseID,
 		Files:     len(files),
 	})
+}
+
+// getReleaseGroupRefreshTagsStatus returns the observable tag-refresh
+// lifecycle for a release-group page run (queued/running/done/failed, idle
+// when no run has started this session). 404 when the group or its saved
+// release does not exist.
+func (h *Handler) getReleaseGroupRefreshTagsStatus(c *gin.Context) {
+	ctx := c.Request.Context()
+	releaseGroupID, err := requireMBID(c.Param("id"))
+	if err != nil {
+		h.writeAppError(c, err)
+		return
+	}
+
+	if _, err := h.st.GetReleaseIDOfGroup(ctx, releaseGroupID); err != nil {
+		h.writeAppError(c, fmt.Errorf("refresh tags group=%q: %w", releaseGroupID, err))
+		return
+	}
+
+	c.JSON(http.StatusOK, h.queue.RefreshTagsStatus(tasks.RefreshScopeReleaseGroup, releaseGroupID))
 }
 
 // deleteReleaseGroup deletes a release group and its cached cover files.

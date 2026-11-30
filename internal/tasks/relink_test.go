@@ -72,7 +72,7 @@ func TestRelinkReleaseRewritesTags(t *testing.T) {
 		t.Fatalf("after switch track = %v, want %q (DB remapped)", afterSwitch.TrackID, newTrackID)
 	}
 
-	r.relinkRelease(ctx, newRelID)
+	r.relinkRelease(ctx, newRelID, nil)
 
 	final := fileIDRow(t, st, id)
 	if final.TrackID == nil || *final.TrackID != newTrackID {
