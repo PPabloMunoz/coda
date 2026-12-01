@@ -1,7 +1,8 @@
 # Library behaviour
 
 What the scan does, how files are laid out, and exactly which tags Coda
-writes. Nothing in Coda ever deletes an audio file.
+writes. Scans, unlinking, and deleting artists or release groups never
+delete an audio file; only the explicit file delete on an unlinked file does.
 
 ## Scanning
 
@@ -218,8 +219,10 @@ in the metadata row.
 
 ## What Coda never does
 
-- Never deletes an audio file. Unlinking and deleting artists only clear
-  database rows and tags.
+- Never deletes an audio file except through the explicit file delete:
+  unlinking and deleting artists only clear database rows and tags. The
+  file details page offers **Delete file** for unlinked files only
+  (`DELETE /api/v1/files/:id`), which removes the file from disk.
 - Never overwrites a file at a destination path (`409` instead).
 - Never guesses a link: only exact MBID matches auto-link; ambiguous files
   wait in the link wizard.

@@ -3,6 +3,8 @@ package server
 import (
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -184,6 +186,90 @@ func (h *Handler) unlink(c *gin.Context) {
 	}
 
 	h.log.Infof("unlink file=%d done in %s", localFileID, time.Since(start))
+	c.JSON(http.StatusNoContent, nil)
+}
+
+// deleteLocalFile permanently deletes an unlinked file from disk and removes
+// its DB row (204). Linked files are refused with 409 so an explicit unlink
+// comes first; nothing is touched in that case. It holds the per-file
+// operation lock so a concurrent link/unlink/refresh for the same file
+// serializes instead of interleaving on a stale path. A file already missing
+// from disk still drops its row and answers 204; a missing row or a file
+// under a removed root answers 404.
+func (h *Handler) deleteLocalFile(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	localFileID, err := requireLocalFileID(c.Param("id"))
+	if err != nil {
+		h.writeAppError(c, err)
+		return
+	}
+
+	start := time.Now()
+
+	unlock := tasks.LockFileOp(localFileID)
+	defer unlock()
+
+	localFile, err := h.st.GetFile(ctx, localFileID, false)
+	if err != nil {
+		h.writeAppError(c, fmt.Errorf("delete file=%d load: %w", localFileID, err))
+		return
+	}
+
+	if localFile.TrackID != nil {
+		h.writeAppError(c, apperrors.Wrap(
+			apperrors.ErrAlreadyExists,
+			fmt.Errorf("file %d is linked; unlink first", localFileID),
+		))
+		return
+	}
+
+	root, err := h.st.GetRoot(ctx, localFile.RootID)
+	if err != nil {
+		h.writeAppError(c, fmt.Errorf("delete file=%d load root: %w", localFileID, err))
+		return
+	}
+
+	cleanPath := filepath.Clean(localFile.Path)
+	rel, err := filepath.Rel(filepath.Clean(root.Path), cleanPath)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		h.writeAppError(c, apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("delete file=%d path outside root", localFileID)),
+		)
+		return
+	}
+
+	if fi, err := os.Lstat(localFile.Path); err != nil {
+		if !os.IsNotExist(err) {
+			h.writeAppError(c, apperrors.Wrap(
+				apperrors.ErrInternal,
+				fmt.Errorf("delete file=%d stat: %w", localFileID, err)),
+			)
+			return
+		}
+	} else if !fi.Mode().IsRegular() {
+		h.writeAppError(c, apperrors.Wrap(
+			apperrors.ErrInvalidInput,
+			fmt.Errorf("file %d is not a regular file", localFileID)),
+		)
+		return
+	}
+
+	if err := os.Remove(localFile.Path); err != nil && !os.IsNotExist(err) {
+		h.writeAppError(c, apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("delete file=%d remove: %w", localFileID, err)),
+		)
+		return
+	}
+
+	if err := h.st.DeleteFile(ctx, localFileID); err != nil {
+		h.writeAppError(c, fmt.Errorf("delete file=%d save: %w", localFileID, err))
+		return
+	}
+
+	h.log.Infof("delete file=%d done in %s", localFileID, time.Since(start))
 	c.JSON(http.StatusNoContent, nil)
 }
 

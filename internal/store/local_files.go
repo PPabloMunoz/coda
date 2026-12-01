@@ -1238,6 +1238,27 @@ func (st *Store) Link(ctx context.Context,
 	return nil
 }
 
+// DeleteFile removes a local file row. A missing or hidden (inactive root)
+// file is ErrNotFound.
+func (st *Store) DeleteFile(ctx context.Context, localFileID int64) error {
+	res, err := st.db.ExecContext(ctx, `
+		DELETE FROM local_files
+		WHERE id = ? AND `+activeRootCond,
+		localFileID,
+	)
+	if err != nil {
+		return apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("delete local_file: %w", err),
+		)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return apperrors.ErrNotFound
+	}
+
+	return nil
+}
+
 // Unlink clears the track link for a local file, keeping the file row.
 // It also clears the stored tag evidence (the caller just cleared the
 // tags), so the next scan re-reads rather than trusting stale MBIDs.

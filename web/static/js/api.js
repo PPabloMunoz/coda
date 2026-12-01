@@ -383,6 +383,8 @@ export const api = {
   rescanUnlinkedStatus: () => request('/api/v1/scan/unlinked/status'),
   unlink: (fileID) =>
     fetch(`/api/v1/files/${fileID}/link`, { method: 'DELETE' }),
+  deleteFile: (fileID) =>
+    fetch(`/api/v1/files/${fileID}`, { method: 'DELETE' }),
   refreshFile: (fileID) =>
     fetch(`/api/v1/files/${fileID}/refresh`, { method: 'POST' }),
   switchFileRelease: (fileID) =>

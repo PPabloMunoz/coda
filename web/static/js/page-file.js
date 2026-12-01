@@ -148,6 +148,43 @@ function initFilePage() {
     }
   }
 
+  async function deleteFile(button) {
+    if (!current) return;
+    const name = baseName(current.path);
+    const confirmed = window.confirm(
+      `Permanently delete “${name}” at ${current.path}? This cannot be undone.`,
+    );
+    if (!confirmed) return;
+
+    setBusy(button, true, 'Deleting…');
+    try {
+      const response = await api.deleteFile(current.id);
+      if (response.status === 409) {
+        toast('Unlink this file before deleting it.', 'error');
+        await load();
+        return;
+      }
+      if (!response.ok) {
+        let message = response.statusText;
+        try {
+          message = (await response.json()).error ?? message;
+        } catch {
+          /* keep status text */
+        }
+        toast(`Could not delete: ${message}`, 'error');
+        return;
+      }
+      toast(`${name} deleted.`, 'ok');
+      window.location.assign('/files');
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error);
+      toast(`Could not delete: ${message}`, 'error');
+    } finally {
+      setBusy(button, false);
+    }
+  }
+
   async function refreshFile(button) {
     if (!current) return;
     const name = baseName(current.path);
@@ -257,7 +294,15 @@ function initFilePage() {
         headerUnlink.addEventListener('click', () =>
           unlinkFile(headerUnlink),
         );
-        actions.append(headerRefresh, headerUnlink);
+        const headerDelete = el(
+          'button',
+          'btn btn--danger btn--icon btn--icon-trash',
+          'Delete file',
+        );
+        headerDelete.type = 'button';
+        headerDelete.disabled = true;
+        headerDelete.title = 'Unlink this file before deleting it.';
+        actions.append(headerRefresh, headerUnlink, headerDelete);
       } else if (file.track_id) {
         actions.append(
           mbLogoLink(
@@ -284,7 +329,26 @@ function initFilePage() {
         headerUnlink.addEventListener('click', () =>
           unlinkFile(headerUnlink),
         );
-        actions.append(headerRefresh, headerUnlink);
+        const headerDelete = el(
+          'button',
+          'btn btn--danger btn--icon btn--icon-trash',
+          'Delete file',
+        );
+        headerDelete.type = 'button';
+        headerDelete.disabled = true;
+        headerDelete.title = 'Unlink this file before deleting it.';
+        actions.append(headerRefresh, headerUnlink, headerDelete);
+      } else {
+        const headerDelete = el(
+          'button',
+          'btn btn--danger btn--icon btn--icon-trash',
+          'Delete file',
+        );
+        headerDelete.type = 'button';
+        headerDelete.addEventListener('click', () =>
+          deleteFile(headerDelete),
+        );
+        actions.append(headerDelete);
       }
 
       // The detail table renders for every file; only the link status

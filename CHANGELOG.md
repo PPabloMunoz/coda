@@ -11,6 +11,10 @@ before upgrading and back up your database (see
 
 ### Added
 
+- Delete an unlinked file from its details page: **Delete file**
+  (`DELETE /api/v1/files/:id`) permanently removes the audio file from disk
+  and drops its database row. Linked files are refused with `409` and must be
+  unlinked first; the button stays disabled until then.
 - Add a single release group by MBID from the Artists home: **Add release
   group** (`POST /api/v1/release-groups`) stores that group with its
   earliest release — the earliest official edition, or the earliest edition
