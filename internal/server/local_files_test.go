@@ -313,6 +313,7 @@ func TestFileActionsMissingEntitiesAre404(t *testing.T) {
 		{"link", "POST", "/api/v1/files/999999/link", map[string]string{"track_id": linkTestTrackID}},
 		{"unlink", "DELETE", "/api/v1/files/999999/link", nil},
 		{"refresh", "POST", "/api/v1/files/999999/refresh", nil},
+		{"delete", "DELETE", "/api/v1/files/999999", nil},
 		{"link unknown track", "POST", "/api/v1/files/" + itoa(id) + "/link", map[string]string{"track_id": unknownTrackID}},
 	}
 	for _, tc := range cases {
@@ -344,6 +345,7 @@ func TestFileActionsInactiveRootAre404(t *testing.T) {
 		{"link", "POST", "/api/v1/files/" + itoa(id) + "/link", map[string]string{"track_id": linkTestTrackID}},
 		{"unlink", "DELETE", "/api/v1/files/" + itoa(id) + "/link", nil},
 		{"refresh", "POST", "/api/v1/files/" + itoa(id) + "/refresh", nil},
+		{"delete", "DELETE", "/api/v1/files/" + itoa(id), nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -592,4 +594,57 @@ func TestFileJSONTimestampsAreRFC3339(t *testing.T) {
 	if _, err := time.Parse(time.RFC3339, body.ScannedAt); err != nil {
 		t.Errorf("scanned_at = %q, want RFC3339: %v", body.ScannedAt, err)
 	}
+}
+
+// TestDeleteFileRequiresUnlink guards the file delete guard: a linked file
+// is refused with 409 and left untouched; after unlinking the delete removes
+// the file from disk and drops its row.
+func TestDeleteFileRequiresUnlink(t *testing.T) {
+	root := t.TempDir()
+	env := newTestEnv(t, root)
+	seedLinkRelease(t, env.st)
+	id, path := syncLinkWav(t, env.st, root, "a.wav")
+	ctx := context.Background()
+
+	f, err := env.st.GetFile(ctx, id, false)
+	if err != nil {
+		t.Fatalf("GetFile = %v", err)
+	}
+	if err := env.st.Link(ctx, id, linkTestTrackID, path, f.SizeBytes, f.MtimeNs); err != nil {
+		t.Fatalf("Link = %v", err)
+	}
+
+	w := doRequest(t, env.router, "DELETE", "/api/v1/files/"+itoa(id), nil)
+	assertAPIError(t, w, http.StatusConflict, "ALREADY_EXISTS")
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("linked file missing at %q: %v", path, err)
+	}
+	row, err := env.st.GetFile(ctx, id, false)
+	if err != nil {
+		t.Fatalf("GetFile after refused delete = %v", err)
+	}
+	if row.TrackID == nil {
+		t.Error("file track = nil after refused delete, want still linked")
+	}
+
+	w = doRequest(t, env.router, "DELETE", "/api/v1/files/"+itoa(id)+"/link", nil)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("unlink = %d, want 204 (%s)", w.Code, w.Body.String())
+	}
+
+	w = doRequest(t, env.router, "DELETE", "/api/v1/files/"+itoa(id), nil)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("delete = %d, want 204 (%s)", w.Code, w.Body.String())
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("stat after delete = %v, want file gone", err)
+	}
+	w = doRequest(t, env.router, "GET", "/api/v1/files/"+itoa(id), nil)
+	assertAPIError(t, w, http.StatusNotFound, "NOT_FOUND")
+
+	w = doRequest(t, env.router, "DELETE", "/api/v1/files/"+itoa(id), nil)
+	assertAPIError(t, w, http.StatusNotFound, "NOT_FOUND")
+
+	w = doRequest(t, env.router, "DELETE", "/api/v1/files/abc", nil)
+	assertAPIError(t, w, http.StatusBadRequest, "INVALID_ID")
 }

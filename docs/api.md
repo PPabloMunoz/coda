@@ -229,6 +229,7 @@ include files under currently configured roots.
 | GET    | `/files/:id/suggestions` | Ranked link candidates                |
 | POST   | `/files/:id/link`        | Link to a track (writes tags, moves)  |
 | DELETE | `/files/:id/link`        | Unlink (clears tags, keeps file)      |
+| DELETE | `/files/:id`             | Delete an unlinked file from disk     |
 | POST   | `/files/:id/refresh`     | Re-apply tags/cover/move for the link |
 | POST   | `/files/:id/switch-release` | Save the release tagged on an unlinked file |
 
@@ -313,6 +314,14 @@ under a removed root answers `404 NOT_FOUND`. `POST
 /files/:id/refresh` re-applies tags, cover, and the move for the file's
 current link (`204`; `404` for a missing file or a file under a removed
 root, `400` if the file is not linked).
+
+### `DELETE /files/:id`
+
+`204` on success. Permanently deletes the audio file from disk and removes
+its DB row; the file must be unlinked first. A linked file is refused with
+`409 ALREADY_EXISTS` and nothing is touched. A missing file or a file under
+a removed root answers `404 NOT_FOUND`; a file already missing from disk
+still drops its row and answers `204`.
 
 ### `POST /files/:id/switch-release`
 
