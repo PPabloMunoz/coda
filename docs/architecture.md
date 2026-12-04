@@ -78,7 +78,9 @@ comes from fine-grained
 locks: per-file operation locks, per-release/per-artist cover locks, and
 per-destination move locks. The scheduler ticks: scan every 6h,
 orphan-credit prune (`prune-artists`) every 24h, `delete-inactive-artists`
-weekly. A scan gets 10 minutes, a discography import 30. Scan failures are
+weekly, and a discography refresh every Friday at 03:00 server-local time
+(one `refresh-discographies` fan-out that requeues an import per library
+artist). A scan gets 10 minutes, a discography import 30. Scan failures are
 logged and the previous database state keeps serving.
 
 Scan cleanup (and the weekly inactive-artist sweep right after it) also
@@ -91,10 +93,12 @@ Import lifecycles and pending release file jobs (cover embeds/clears,
 relinks) are durable: they persist in `artist_imports` and
 `pending_release_tasks` and are re-enqueued at startup, so a restart
 resumes an interrupted import instead of resetting its status to idle,
-and a promised cover embed still reaches linked files. Scans and periodic
-prunes are not persisted — the startup scan and the scheduler re-enqueue
-them. Cover prefetch tasks are best-effort and never persisted: a restart
-drops them and lazy cover GETs backfill the gaps.
+and a promised cover embed still reaches linked files. Scans, periodic
+prunes, and the weekly discography fan-out are not persisted — the startup
+scan and the scheduler re-enqueue them (a restart during the Friday window
+simply waits for the next Friday). Cover prefetch tasks are best-effort
+and never persisted: a restart drops them and lazy cover GETs backfill
+the gaps.
 
 ## Scan pipeline
 

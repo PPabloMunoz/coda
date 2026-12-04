@@ -262,8 +262,8 @@ func (st *Store) SaveFullRelease(ctx context.Context, tx *sql.Tx, p FullReleaseP
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO release_groups (id, title, type, artist_credit_id)
-		VALUES (?, ?, ?, ?)
+		INSERT INTO release_groups (id, title, type, artist_credit_id, created_at)
+		VALUES (?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 		ON CONFLICT(id) DO UPDATE SET
 			title=excluded.title,
 			type=excluded.type,

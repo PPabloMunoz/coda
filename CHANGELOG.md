@@ -66,6 +66,16 @@ before upgrading and back up your database (see
   linked to the saved release — the same work as the per-file refresh.
   Repeat presses coalesce while queued and the pending rewrite survives a
   restart; groups with no linked files queue nothing.
+- Weekly discography refresh: every Friday at 03:00 server-local time Coda
+  queues one import per library artist, so new releases land overnight
+  through the existing serial import pipeline (MusicBrainz rate limit
+  respected, per-artist progress at `GET /api/v1/artists/:id/import`).
+- Release groups page: **Release groups** in the navbar lists every group,
+  most recently added first (`GET /api/v1/release-groups?sort=created&order=desc&include=release`,
+  searchable by title/artist, filterable by type, 25/50/100 per page,
+  deep-linkable). Groups store a `created_at` timestamp on first insert;
+  re-imports and release switches never change it, and existing rows are
+  backfilled with the migration time (used for ordering only).
 
 ### Changed
 

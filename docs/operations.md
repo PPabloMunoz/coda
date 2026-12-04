@@ -108,6 +108,11 @@ off by default; enable with `CODA_DEBUG=1` (or `CODA_LOG_LEVEL=debug`).
   rewrite in parallel; raise it to 3–4 for NAS-backed libraries if the
   host and network keep up, keeping in mind each worker holds one file's
   copy plus its tags/cover in page cache and WASM memory.
+- Scheduled work: scan every 6h, orphan-credit prune daily, inactive-artist
+  purge weekly, and a discography refresh every Friday at 03:00
+  server-local time (one queued import per library artist, serial at
+  MusicBrainz's rate limit; per-artist progress stays visible at
+  `GET /api/v1/artists/:id/import`).
 
 ## Troubleshooting
 

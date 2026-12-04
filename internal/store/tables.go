@@ -23,12 +23,13 @@ type ArtistTrackStats struct {
 }
 
 type ReleaseGroupParams struct {
-	ID      string          `json:"id"`
-	Title   string          `json:"title"`
-	Type    string          `json:"type"` // album/ep/single/other
-	Active  int             `json:"active"`
-	Credit  []CreditEntry   `json:"credit"`
-	Release *ReleaseSummary `json:"release,omitempty"`
+	ID        string          `json:"id"`
+	Title     string          `json:"title"`
+	Type      string          `json:"type"` // album/ep/single/other
+	Active    int             `json:"active"`
+	CreatedAt string          `json:"created_at"`
+	Credit    []CreditEntry   `json:"credit"`
+	Release   *ReleaseSummary `json:"release,omitempty"`
 }
 
 // ReleaseSummary is the compact release view used when release groups are
