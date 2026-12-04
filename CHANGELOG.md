@@ -136,6 +136,7 @@ before upgrading and back up your database (see
 - Accepting a link suggestion now highlights the suggested track: the track
   is preselected before the track step renders, so the row shows selected
   and **Link file** is ready without re-picking.
+- Punctuation-only track titles link instead of failing with `INTERNAL_ERROR`: a name that sanitizes away entirely (e.g. `?`) falls back to `_` in the filename while tags keep the real title.
 
 ## [0.3.1] - 2026-11-28
 

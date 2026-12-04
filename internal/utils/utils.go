@@ -60,7 +60,8 @@ func NullIfEmpty(s string) *string {
 // titles cannot exceed NAME_MAX, and Windows reserved device names
 // (CON, PRN, AUX, NUL, COM1-9, LPT1-9, with or without an extension) are
 // mangled so the segment is creatable on Windows and on case-insensitive
-// filesystems.
+// filesystems. Blank input stays blank; non-blank input that sanitizes away
+// entirely (e.g. "?") falls back to "_" so callers can still build a path.
 func SanitizeSegment(s string) string {
 	return sanitizeSegment(s, 100)
 }
@@ -95,6 +96,12 @@ func sanitizeSegment(s string, maxBytes int) string {
 	s = truncateBytes(s, maxBytes)
 	s = strings.Trim(s, "._")
 	s = mangleReservedName(s, maxBytes)
+	if s == "" {
+		// Input was non-blank but every character sanitized away
+		// (e.g. "?", "..."). Fall back to "_" so path building
+		// still succeeds; tags keep the real title.
+		return "_"
+	}
 	return s
 }
 
