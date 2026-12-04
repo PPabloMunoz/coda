@@ -82,6 +82,9 @@ func TestSanitizeSegment(t *testing.T) {
 		{"reserved with ext", "COM1.txt", "COM1_.txt"},
 		{"reserved dotted", "aux.foo.bar", "aux_.foo.bar"},
 		{"non-reserved prefix", "Console", "Console"},
+		{"punctuation-only title", "?", "_"},
+		{"dots-only title", "...", "_"},
+		{"reserved chars only", "???", "_"},
 	}
 
 	for _, tt := range tests {

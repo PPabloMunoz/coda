@@ -288,6 +288,18 @@ func TestTargetPathErrors(t *testing.T) {
 	}
 }
 
+func TestTargetPathPunctuationOnlyTitle(t *testing.T) {
+	root := t.TempDir()
+	got, err := Target{Root: root, Artist: "Tate McRae", Album: "i used to think i could fly", Title: "?", Disc: 1, Track: 1, Ext: "mp3"}.Path()
+	if err != nil {
+		t.Fatalf("Path() = %v, want nil", err)
+	}
+	want := filepath.Join(root, "Tate_McRae", "i_used_to_think_i_could_fly", "01__.mp3")
+	if got != want {
+		t.Errorf("Path() = %q, want %q", got, want)
+	}
+}
+
 func TestTargetPathExtensionNormalized(t *testing.T) {
 	root := t.TempDir()
 	got, err := Target{Root: root, Artist: "A", Album: "B", Title: "C", Disc: 1, Track: 2, Ext: ".MP3"}.Path()
