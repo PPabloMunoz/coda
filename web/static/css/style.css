@@ -116,8 +116,7 @@ a {
 
 .page a:not(.btn):not(.artist-card):not(.rg-card):hover,
 .crumbs a:hover,
-.credit-line a:hover,
-.track-title:hover {
+.credit-line a:hover {
 	text-decoration: underline;
 	text-decoration-color: rgb(122 184 255 / 0.7);
 }
@@ -1740,10 +1739,6 @@ select {
 .track-title {
 	color: var(--text);
 	font-weight: 600;
-}
-
-.track-title:hover {
-	color: var(--accent-2);
 }
 
 .track-link {
