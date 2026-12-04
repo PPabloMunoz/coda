@@ -20,6 +20,7 @@ the previous design; don't add frontend infrastructure without asking.
 - `/artist?id=<mbid>` — artist, release groups, and saved release status
 - `/artists` — legacy redirect to `/`
 - `/release-group?id=<mbid>` — saved release for a group
+- `/release-groups` — every release group, most recently added first
 - `/link` — unlinked files and the artist → group → track wizard
 - `/files`, `/file?id=<id>` — scanned files and file details
 

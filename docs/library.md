@@ -253,6 +253,12 @@ in the metadata row.
 - Skipping a release group (artist page card or release-group page) keeps
   its release and tracks but excludes them from the artist linked/total
   track counts; the card renders gray and dimmed under a Skipped bucket.
+- The Release groups page lists every group, most recently added first
+  (`created_at` ordering, searchable/filterable/paginated). Groups store
+  their first-added time on insert; re-imports and release switches never
+  change it.
 - Background jobs: a daily prune of collaboration-only artists left
-  trackless, and a weekly purge of soft-deleted artists with no remaining
-  credits. See [operations.md](operations.md) for what runs when.
+  trackless, a weekly purge of soft-deleted artists with no remaining
+  credits, and a Friday 03:00 discography refresh (one import per library
+  artist, so new releases land overnight). See [operations.md](operations.md)
+  for what runs when.

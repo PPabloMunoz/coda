@@ -502,7 +502,7 @@ MusicBrainz, so callers do not need their own throttling.
 |---------------|---------------------------------------------|
 | `limit`, `offset`, `order` | Standard pagination (above)    |
 | `q`           | Matches title or credited artist name       |
-| `sort`        | `title` (default), `type`                   |
+| `sort`        | `title`, `type`, `created` (default: artist) |
 | `artist`      | Artist MBID filter                          |
 | `type`        | `album`, `ep`, `single`, `other`            |
 | `has_release` | `true` / `false`                            |
@@ -513,12 +513,18 @@ MusicBrainz, so callers do not need their own throttling.
 {"id": "f1a2...",
  "title": "...",
  "type": "album",
+ "created_at": "2026-11-27T12:00:00Z",
  "credit": [{"artist_id": "...", "name": "...", "credited_name": "...",
              "join_phrase": "", "sort_name": null, "disambiguation": null}],
  "release": {"id": "...", "title": "...", "date": "1977",
              "status": "Official", "track_count": 10,
              "linked_file_count": 8}}
 ```
+
+`created_at` is the RFC3339 UTC time the group was first stored; re-imports
+and release switches never bump it. `sort=created&order=desc` (recently
+added first) backs the Release groups page; ties (same-second imports)
+break on insertion order.
 
 `release` appears only with `include=release` and only when a release is
 saved for the group. One release per group is enforced by the schema.

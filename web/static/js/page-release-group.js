@@ -27,7 +27,6 @@ import {
   creditFragment,
   el,
   emptyState,
-  externalLink,
   link,
   mbLogoLink,
   normalize,
@@ -83,13 +82,7 @@ function renderTrack(track, onLink, options = {}) {
   const number = el('td', 'num', track.number || String(track.position));
 
   const titleCell = el('td');
-  const trackTitle = externalLink(
-    mbUrl.recording(track.recording_id),
-    track.title,
-    'track-title',
-  );
-  trackTitle.title = 'Open recording on MusicBrainz';
-  titleCell.append(trackTitle);
+  titleCell.append(el('span', 'track-title', track.title));
 
   const creditCell = el('td', 'credit-line');
   creditCell.append(creditFragment(track.credit));

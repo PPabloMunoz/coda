@@ -131,6 +131,39 @@ func (st *Store) GetArtistByID(ctx context.Context, id string) (*Artist, error) 
 	return &art, nil
 }
 
+// ListLibraryArtistIDs returns the MBIDs of all active library artists,
+// ordered for a stable weekly refresh fan-out.
+func (st *Store) ListLibraryArtistIDs(ctx context.Context) ([]string, error) {
+	rows, err := st.db.QueryContext(ctx,
+		`SELECT id FROM artists WHERE active = 1 AND in_library = 1 ORDER BY id`)
+	if err != nil {
+		return nil, apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("query library artists: %w", err),
+		)
+	}
+	defer func() { _ = rows.Close() }()
+
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, apperrors.Wrap(
+				apperrors.ErrInternal,
+				fmt.Errorf("scan library artist: %w", err),
+			)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("reading library artists: %w", err),
+		)
+	}
+	return ids, nil
+}
+
 // CreateArtist inserts an artist or reactivates it as active/in_library on conflict.
 // A permanent-deletion tombstone blocks the insert with ErrForbidden.
 func (st *Store) CreateArtist(ctx context.Context, art Artist) error {

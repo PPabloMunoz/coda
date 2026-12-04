@@ -294,6 +294,25 @@ func (q *Queue) EnqueueDeleteInactiveArtists() {
 	q.signal()
 }
 
+// EnqueueRefreshDiscographies queues a weekly all-artist discography
+// refresh unless one is already pending. The fan-out itself is not
+// persisted: a restart drops it and the next Friday tick re-queues it.
+func (q *Queue) EnqueueRefreshDiscographies() {
+	q.mu.Lock()
+	for _, t := range q.items {
+		if t.Key == TaskRefreshDiscographies {
+			q.mu.Unlock()
+			q.debugf("task %s already queued", TaskRefreshDiscographies)
+			return
+		}
+	}
+	q.items = append(q.items, Task{Key: TaskRefreshDiscographies})
+	depth := len(q.items)
+	q.mu.Unlock()
+	q.debugf("task %s queued (depth=%d)", TaskRefreshDiscographies, depth)
+	q.signal()
+}
+
 // EnqueueEmbedReleaseCover queues a background re-embed of the cached
 // release cover into its linked files. Dedupes per release while queued:
 // the task always embeds whatever bytes are cached at run time, so one

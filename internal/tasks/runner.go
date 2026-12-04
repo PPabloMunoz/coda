@@ -133,6 +133,8 @@ func (r *Runner) exec(ctx context.Context, t Task) {
 		r.pruneArtists(ctx)
 	case TaskDeleteInactiveArtists:
 		r.deleteInactiveArtists(ctx)
+	case TaskRefreshDiscographies:
+		r.refreshDiscographies(ctx)
 	case TaskEmbedReleaseCover:
 		sctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 		defer cancel()
@@ -492,6 +494,30 @@ func (r *Runner) deleteInactiveArtists(ctx context.Context) {
 		r.log.Infof("deleted %d artists", n)
 	}
 	r.pruneOrphanCovers(ctx)
+}
+
+// refreshDiscographies enqueues a discography import for every library
+// artist so new releases land weekly. Per-artist imports dedupe while
+// queued/running and run serially through the queue at MusicBrainz's rate
+// limit; a restart drops only the fan-out itself, the next Friday re-queues.
+func (r *Runner) refreshDiscographies(ctx context.Context) {
+	ids, err := r.st.ListLibraryArtistIDs(ctx)
+	if err != nil {
+		r.log.Errorf("refreshing discographies: %v", err)
+		return
+	}
+	if len(ids) == 0 {
+		r.log.Info("discography refresh: no library artists")
+		return
+	}
+	r.log.Infof("discography refresh: queuing %d artists", len(ids))
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			r.log.Warnf("discography refresh interrupted, queued partial list")
+			return
+		}
+		r.queue.EnqueueRefreshArtist(id)
+	}
 }
 
 // pruneOrphanCovers sweeps cached cover files with no live row (deleted

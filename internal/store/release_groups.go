@@ -88,13 +88,18 @@ func (st *Store) ListReleaseGroups(
 		order = titleOrder + " " + dir
 	case "type":
 		order = typeOrder + " " + dir + ", " + titleOrder + " ASC"
+	case "created":
+		// Recently added first by default (?sort=created&order=desc).
+		// rowid follows the direction so groups inserted in the same
+		// second stay deterministic both ways.
+		order = "rg.created_at " + dir + ", rg.rowid " + dir
 	default:
 		order = artistOrder + " " + dir + " NULLS LAST, " + typeOrder + " ASC, " + titleOrder + " ASC"
 	}
 
 	queryArgs := append(append([]any{}, args...), opts.Limit, opts.Offset)
 	rows, err := st.db.QueryContext(ctx, `
-		SELECT rg.id, rg.title, rg.type, rg.active, rg.artist_credit_id
+		SELECT rg.id, rg.title, rg.type, rg.active, rg.created_at, rg.artist_credit_id
 		FROM release_groups rg
 		LEFT JOIN artist_credit_items aci0
 		  ON aci0.artist_credit_id = rg.artist_credit_id AND aci0.position = 0
@@ -117,7 +122,7 @@ func (st *Store) ListReleaseGroups(
 	for rows.Next() {
 		var g ReleaseGroupParams
 		var creditID sql.NullInt64
-		if err := rows.Scan(&g.ID, &g.Title, &g.Type, &g.Active, &creditID); err != nil {
+		if err := rows.Scan(&g.ID, &g.Title, &g.Type, &g.Active, &g.CreatedAt, &creditID); err != nil {
 			return nil, 0, apperrors.Wrap(
 				apperrors.ErrInternal,
 				fmt.Errorf("scan release_group: %w", err),
@@ -243,11 +248,11 @@ func (st *Store) GetReleaseGroup(ctx context.Context, id string) (*ReleaseGroupP
 	var g ReleaseGroupParams
 	var creditID sql.NullInt64
 	if err := st.db.QueryRowContext(ctx, `
-		SELECT DISTINCT rg.id, rg.title, rg.type, rg.active, rg.artist_credit_id
+		SELECT DISTINCT rg.id, rg.title, rg.type, rg.active, rg.created_at, rg.artist_credit_id
 		FROM release_groups rg
 		LEFT JOIN artist_credit_items aci ON aci.artist_credit_id = rg.artist_credit_id
 		WHERE rg.id = ?`, id).Scan(
-		&g.ID, &g.Title, &g.Type, &g.Active, &creditID,
+		&g.ID, &g.Title, &g.Type, &g.Active, &g.CreatedAt, &creditID,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, apperrors.ErrNotFound

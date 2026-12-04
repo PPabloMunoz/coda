@@ -11,6 +11,12 @@ var (
 	scanRootsInterval             = 6 * time.Hour
 	pruneArtistsInterval          = 24 * time.Hour
 	deleteInactiveArtistsInterval = 24 * 7 * time.Hour // Once every week
+	// refreshDiscographiesWeekday is the weekly all-artist discography
+	// refresh: Friday at 03:00 server-local time, so new releases land
+	// overnight without competing with daytime imports.
+	refreshDiscographiesWeekday = time.Friday
+	refreshDiscographiesHour    = 3
+	refreshDiscographiesMinute  = 0
 )
 
 type Scheduler struct {
@@ -23,12 +29,16 @@ func NewScheduler(q *Queue, log *utils.Logger) *Scheduler {
 	return &Scheduler{queue: q, log: log}
 }
 
-// Start ticks every 6h (scan), 24h (prune), and 7d (delete inactive) until ctx ends.
+// Start ticks every 6h (scan), 24h (prune), 7d (delete inactive), and every
+// Friday at 03:00 local time (refresh all discographies) until ctx ends.
 func (s *Scheduler) Start(ctx context.Context) {
+	nextRefresh := nextWeeklyRun(time.Now(), refreshDiscographiesWeekday,
+		refreshDiscographiesHour, refreshDiscographiesMinute)
 	if s.log != nil {
 		s.log.Debugf(
-			"scheduler started (scan interval=%s prune interval=%s delete-inactive-artists interval=%s)",
+			"scheduler started (scan interval=%s prune interval=%s delete-inactive-artists interval=%s next discography refresh=%s)",
 			scanRootsInterval, pruneArtistsInterval, deleteInactiveArtistsInterval,
+			nextRefresh.Format(time.RFC3339),
 		)
 	}
 	scanTicker := time.NewTicker(scanRootsInterval)
@@ -37,6 +47,8 @@ func (s *Scheduler) Start(ctx context.Context) {
 	defer pruneTicker.Stop()
 	deleteInactiveArtistsTicker := time.NewTicker(deleteInactiveArtistsInterval)
 	defer deleteInactiveArtistsTicker.Stop()
+	refreshTimer := time.NewTimer(time.Until(nextRefresh))
+	defer refreshTimer.Stop()
 
 	for {
 		select {
@@ -57,6 +69,30 @@ func (s *Scheduler) Start(ctx context.Context) {
 				s.log.Debug("scheduler tick: enqueuing deleting inactive artists")
 			}
 			s.queue.EnqueueDeleteInactiveArtists()
+		case <-refreshTimer.C:
+			if s.log != nil {
+				s.log.Debug("scheduler tick: enqueuing discography refresh")
+			}
+			s.queue.EnqueueRefreshDiscographies()
+			nextRefresh = nextWeeklyRun(time.Now(), refreshDiscographiesWeekday,
+				refreshDiscographiesHour, refreshDiscographiesMinute)
+			refreshTimer.Reset(time.Until(nextRefresh))
+			if s.log != nil {
+				s.log.Debugf("scheduler next discography refresh=%s",
+					nextRefresh.Format(time.RFC3339))
+			}
 		}
 	}
+}
+
+// nextWeeklyRun returns the next local-time occurrence of weekday at
+// hour:minute strictly after now.
+func nextWeeklyRun(now time.Time, weekday time.Weekday, hour, minute int) time.Time {
+	candidate := time.Date(now.Year(), now.Month(), now.Day(), hour, minute, 0, 0, now.Location())
+	delta := (int(weekday) - int(candidate.Weekday()) + 7) % 7
+	candidate = candidate.AddDate(0, 0, delta)
+	if !candidate.After(now) {
+		candidate = candidate.AddDate(0, 0, 7)
+	}
+	return candidate
 }

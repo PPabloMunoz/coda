@@ -116,8 +116,7 @@ a {
 
 .page a:not(.btn):not(.artist-card):not(.rg-card):hover,
 .crumbs a:hover,
-.credit-line a:hover,
-.track-title:hover {
+.credit-line a:hover {
 	text-decoration: underline;
 	text-decoration-color: rgb(122 184 255 / 0.7);
 }
@@ -1742,10 +1741,6 @@ select {
 	font-weight: 600;
 }
 
-.track-title:hover {
-	color: var(--accent-2);
-}
-
 .track-link {
 	font-family: var(--font-mono);
 	font-size: 0.72rem;
@@ -2942,6 +2937,7 @@ dialog[open] {
 [data-page='artist'] .page,
 [data-page='artists'] .page,
 [data-page='release-group'] .page,
+[data-page='release-groups'] .page,
 [data-page='link'] .page,
 [data-page='files'] .page,
 [data-page='file'] .page {
