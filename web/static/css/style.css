@@ -2993,6 +2993,12 @@ dialog[open] {
 	height: 14px;
 }
 
+.ext-icon {
+	height: 14px;
+	width: auto;
+	flex: none;
+}
+
 .linked-bar {
 	height: 6px;
 	max-width: 320px;

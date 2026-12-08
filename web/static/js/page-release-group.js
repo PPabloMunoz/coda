@@ -72,6 +72,70 @@ function releaseLinkLabel(type) {
   return key.charAt(0).toUpperCase() + key.slice(1);
 }
 
+// Service icons matched by link hostname rather than the MusicBrainz
+// relation type, so e.g. a `free streaming` relation pointing at Spotify
+// renders as Spotify. Hosts match exactly or as sub-domains
+// (`open.spotify.com`, `artist.bandcamp.com`); unknown hosts keep the
+// text-only relation label above.
+const RELEASE_SERVICE_ICONS = [
+  { hosts: ['spotify.com'], label: 'Spotify', icon: '/icons/spotify.svg' },
+  { hosts: ['deezer.com'], label: 'Deezer', icon: '/icons/deezer.svg' },
+  {
+    hosts: ['music.apple.com'],
+    label: 'Apple Music',
+    icon: '/icons/applemusic.svg',
+  },
+  {
+    hosts: ['itunes.apple.com'],
+    label: 'iTunes',
+    icon: '/icons/itunes.svg',
+  },
+  { hosts: ['tidal.com'], label: 'Tidal', icon: '/icons/tidal.svg' },
+  {
+    hosts: ['music.youtube.com'],
+    label: 'YouTube Music',
+    icon: '/icons/youtubemusic.svg',
+  },
+  {
+    hosts: ['youtube.com', 'youtu.be'],
+    label: 'YouTube',
+    icon: '/icons/youtube.svg',
+  },
+  {
+    hosts: ['soundcloud.com'],
+    label: 'SoundCloud',
+    icon: '/icons/soundcloud.svg',
+  },
+  { hosts: ['bandcamp.com'], label: 'Bandcamp', icon: '/icons/bandcamp.svg' },
+  { hosts: ['discogs.com'], label: 'Discogs', icon: '/icons/discogs.svg' },
+  {
+    hosts: ['wikipedia.org'],
+    label: 'Wikipedia',
+    icon: '/icons/wikipedia.svg',
+  },
+  { hosts: ['wikidata.org'], label: 'Wikidata', icon: '/icons/wikidata.svg' },
+];
+
+function releaseServiceFor(rawUrl) {
+  let host = '';
+  try {
+    host = new URL(rawUrl).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  if (!host) return null;
+  for (const service of RELEASE_SERVICE_ICONS) {
+    if (
+      service.hosts.some(
+        (suffix) => host === suffix || host.endsWith(`.${suffix}`),
+      )
+    ) {
+      return service;
+    }
+  }
+  return null;
+}
+
 function renderFileCell(track, onLink) {
   const cell = el('td');
   const files = track.files || [];
@@ -1022,15 +1086,30 @@ function initReleaseGroupPage() {
         entry && /^https?:\/\//i.test((entry.url ?? '').trim()),
     );
     for (const entry of urls) {
+      const href = entry.url.trim();
+      // A known service host overrides the relation-type label, so a
+      // `free streaming` relation at open.spotify.com reads as Spotify.
+      const service = releaseServiceFor(href);
       const separator = el('span', '', '·');
       separator.setAttribute('aria-hidden', 'true');
       extRow.append(separator);
       const anchor = externalLink(
-        entry.url.trim(),
-        releaseLinkLabel(entry.type),
+        href,
+        service ? '' : releaseLinkLabel(entry.type),
         'ext-link',
       );
-      anchor.title = entry.url.trim();
+      if (service) {
+        const icon = document.createElement('img');
+        icon.src = service.icon;
+        icon.alt = '';
+        icon.width = 14;
+        icon.height = 14;
+        icon.className = 'ext-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        anchor.append(icon);
+        anchor.append(el('span', '', service.label));
+      }
+      anchor.title = href;
       extRow.append(anchor);
     }
     body.append(extRow);

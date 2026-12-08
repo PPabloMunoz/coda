@@ -14,9 +14,11 @@ before upgrading and back up your database (see
 - External links on the release page: the Release panel lists the saved
   release's MusicBrainz URL relationships (Discogs, AllMusic, official
   homepage, streaming, …) as outbound links next to the MusicBrainz link.
-  Release responses carry a `urls` array of `{type, url}` stored at
-  import/switch time; releases imported earlier gain links on the next
-  discography refresh or release switch.
+  Links to known services (Spotify, Deezer, Apple Music, Tidal, YouTube,
+  Bandcamp, …) render with the brand-coloured service icon and name,
+  matched by link hostname. Release responses carry a `urls` array of
+  `{type, url}` stored at import/switch time; releases imported earlier
+  gain links on the next discography refresh or release switch.
 - Delete an unlinked file from its details page: **Delete file**
   (`DELETE /api/v1/files/:id`) permanently removes the audio file from disk
   and drops its database row. Linked files are refused with `409` and must be
