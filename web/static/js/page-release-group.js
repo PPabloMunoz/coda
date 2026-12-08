@@ -91,6 +91,7 @@ const RELEASE_SERVICE_ICONS = [
     icon: '/icons/itunes.svg',
   },
   { hosts: ['tidal.com'], label: 'Tidal', icon: '/icons/tidal.svg' },
+  { hosts: ['qobuz.com'], label: 'Qobuz', icon: '/icons/qobuz.svg' },
   {
     hosts: ['music.youtube.com'],
     label: 'YouTube Music',
