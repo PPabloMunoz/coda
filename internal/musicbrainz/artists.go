@@ -9,10 +9,11 @@ import (
 )
 
 type Artist struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	SortName       string `json:"sort-name"`
-	Disambiguation string `json:"disambiguation"`
+	ID             string     `json:"id"`
+	Name           string     `json:"name"`
+	SortName       string     `json:"sort-name"`
+	Disambiguation string     `json:"disambiguation"`
+	Relations      []Relation `json:"relations"`
 }
 
 type ArtistSearchResult struct {
@@ -33,10 +34,14 @@ type ArtistCredit struct {
 	Artist     Artist `json:"artist"`
 }
 
-// GetArtistByID fetches a single artist by MBID.
+// GetArtistByID fetches a single artist by MBID, including its URL
+// relationships (official homepage, Discogs, streaming, …) for the
+// artist page's external links.
 func (c *Client) GetArtistByID(ctx context.Context, id string) (*Artist, error) {
+	q := url.Values{}
+	q.Set("inc", "url-rels")
 	var artist Artist
-	if err := c.getJSON(ctx, "/artist/"+id, nil, &artist); err != nil {
+	if err := c.getJSON(ctx, "/artist/"+id, q, &artist); err != nil {
 		return nil, fmt.Errorf("musicbrainz: artist: %w", err)
 	}
 

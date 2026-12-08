@@ -499,7 +499,7 @@ func TestReleaseURLsRoundTrip(t *testing.T) {
 	st := newTestStore(t)
 	_ = st.CreateArtist(ctx(), Artist{ID: testArtistID, Name: "Test Artist"})
 	rel := testRelease(testTrackID, testRelID, testGroupID)
-	rel.URLs = []ReleaseURL{
+	rel.URLs = []ExternalURL{
 		{Type: "discogs", URL: "https://www.discogs.com/release/1"},
 		{Type: "allmusic", URL: "https://www.allmusic.com/album/x"},
 	}
@@ -515,7 +515,7 @@ func TestReleaseURLsRoundTrip(t *testing.T) {
 	}
 
 	// Re-import replaces wholesale, deduping repeats.
-	rel.URLs = []ReleaseURL{
+	rel.URLs = []ExternalURL{
 		{Type: "wikipedia", URL: "https://en.wikipedia.org/wiki/X"},
 		{Type: "wikipedia", URL: "https://en.wikipedia.org/wiki/X"},
 	}
@@ -548,13 +548,13 @@ func TestReplaceReleaseSwapsURLs(t *testing.T) {
 	st := newTestStore(t)
 	_ = st.CreateArtist(ctx(), Artist{ID: testArtistID, Name: "Test Artist"})
 	old := testRelease(testTrackID, testRelID, testGroupID)
-	old.URLs = []ReleaseURL{{Type: "discogs", URL: "https://www.discogs.com/release/old"}}
+	old.URLs = []ExternalURL{{Type: "discogs", URL: "https://www.discogs.com/release/old"}}
 	if err := st.SaveDiscography(ctx(), []FullReleaseParams{old}); err != nil {
 		t.Fatalf("SaveDiscography = %v", err)
 	}
 	replacement := testRelease(testTrackID2, testRelID2, testGroupID)
 	replacement.Title = "Replacement"
-	replacement.URLs = []ReleaseURL{{Type: "bandcamp", URL: "https://example.bandcamp.com/album/new"}}
+	replacement.URLs = []ExternalURL{{Type: "bandcamp", URL: "https://example.bandcamp.com/album/new"}}
 	if err := st.ReplaceRelease(ctx(), testGroupID, replacement); err != nil {
 		t.Fatalf("ReplaceRelease = %v", err)
 	}

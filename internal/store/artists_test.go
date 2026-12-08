@@ -270,3 +270,98 @@ func TestDeleteArtistKeepsSharedGroups(t *testing.T) {
 		}
 	}
 }
+
+func TestArtistURLsRoundTrip(t *testing.T) {
+	st := newTestStore(t)
+	art := Artist{
+		ID: testArtistID, Name: "Test Artist", Active: 1, InLibrary: 1,
+		URLs: []ExternalURL{
+			{Type: "official homepage", URL: "https://example.com/"},
+			{Type: "discogs", URL: "https://www.discogs.com/artist/1"},
+		},
+	}
+	if err := st.CreateArtist(ctx(), art); err != nil {
+		t.Fatalf("CreateArtist = %v", err)
+	}
+	got, err := st.GetArtistByID(ctx(), testArtistID)
+	if err != nil {
+		t.Fatalf("GetArtistByID = %v", err)
+	}
+	if len(got.URLs) != 2 || got.URLs[0].URL != "https://example.com/" || got.URLs[1].Type != "discogs" {
+		t.Fatalf("urls = %+v, want ordered homepage+discogs", got.URLs)
+	}
+
+	// Refresh replaces wholesale, deduping repeats.
+	art.Name = "Test Artist (renamed)"
+	art.URLs = []ExternalURL{
+		{Type: "wikipedia", URL: "https://en.wikipedia.org/wiki/X"},
+		{Type: "wikipedia", URL: "https://en.wikipedia.org/wiki/X"},
+	}
+	if err := st.RefreshArtistMeta(ctx(), art); err != nil {
+		t.Fatalf("RefreshArtistMeta = %v", err)
+	}
+	got, err = st.GetArtistByID(ctx(), testArtistID)
+	if err != nil {
+		t.Fatalf("GetArtistByID = %v", err)
+	}
+	if got.Name != "Test Artist (renamed)" {
+		t.Errorf("name = %q, want refreshed", got.Name)
+	}
+	if len(got.URLs) != 1 || got.URLs[0].Type != "wikipedia" {
+		t.Fatalf("urls after refresh = %+v, want single wikipedia", got.URLs)
+	}
+
+	// Empty refresh clears stored links.
+	art.URLs = nil
+	if err := st.RefreshArtistMeta(ctx(), art); err != nil {
+		t.Fatalf("RefreshArtistMeta clear = %v", err)
+	}
+	got, err = st.GetArtistByID(ctx(), testArtistID)
+	if err != nil {
+		t.Fatalf("GetArtistByID = %v", err)
+	}
+	if got.URLs == nil || len(got.URLs) != 0 {
+		t.Errorf("urls after clear = %v, want empty non-nil slice", got.URLs)
+	}
+
+	// Missing artist.
+	if err := st.RefreshArtistMeta(ctx(), Artist{ID: "00000000-0000-4000-8000-000000000000"}); !apperrors.Is(err, apperrors.ErrNotFound) {
+		t.Errorf("missing artist err = %v, want NOT_FOUND", err)
+	}
+
+	// Soft-deleted artist stays gone.
+	if _, err := st.DeleteArtist(ctx(), testArtistID, false); err != nil {
+		t.Fatalf("DeleteArtist = %v", err)
+	}
+	if err := st.RefreshArtistMeta(ctx(), art); !apperrors.Is(err, apperrors.ErrNotFound) {
+		t.Errorf("deleted artist err = %v, want NOT_FOUND", err)
+	}
+}
+
+func TestDeleteInactiveArtistsDropsURLs(t *testing.T) {
+	st := newTestStore(t)
+	art := Artist{
+		ID: testArtistID, Name: "Test Artist", Active: 1, InLibrary: 1,
+		URLs: []ExternalURL{{Type: "discogs", URL: "https://www.discogs.com/artist/1"}},
+	}
+	if err := st.CreateArtist(ctx(), art); err != nil {
+		t.Fatalf("CreateArtist = %v", err)
+	}
+	if _, err := st.DeleteArtist(ctx(), testArtistID, false); err != nil {
+		t.Fatalf("DeleteArtist = %v", err)
+	}
+	if _, err := st.DeleteInactiveArtists(ctx()); err != nil {
+		t.Fatalf("DeleteInactiveArtists = %v", err)
+	}
+	// Re-adding must not resurrect orphaned links.
+	if err := st.CreateArtist(ctx(), Artist{ID: testArtistID, Name: "Test Artist"}); err != nil {
+		t.Fatalf("re-create = %v", err)
+	}
+	got, err := st.GetArtistByID(ctx(), testArtistID)
+	if err != nil {
+		t.Fatalf("GetArtistByID = %v", err)
+	}
+	if len(got.URLs) != 0 {
+		t.Errorf("urls after hard delete + re-add = %+v, want none", got.URLs)
+	}
+}

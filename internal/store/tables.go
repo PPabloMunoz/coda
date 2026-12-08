@@ -15,6 +15,10 @@ type Artist struct {
 	Active         int               `json:"active"`
 	InLibrary      int               `json:"in_library"`
 	Stats          *ArtistTrackStats `json:"stats,omitempty"`
+	// URLs holds the artist's external links (MusicBrainz URL
+	// relationships), loaded only by GetArtistByID and omitted from
+	// list responses so they stay lean.
+	URLs []ExternalURL `json:"urls,omitempty"`
 }
 
 type ArtistTrackStats struct {
@@ -82,13 +86,13 @@ type FullReleaseParams struct {
 	Credit []CreditEntry      `json:"credit"`
 	Group  ReleaseGroupParams `json:"group"`
 	Tracks []TrackParams      `json:"tracks"`
-	URLs   []ReleaseURL       `json:"urls"`
+	URLs   []ExternalURL      `json:"urls"`
 }
 
-// ReleaseURL is an external link for a release (MusicBrainz URL
-// relationship): type is the MusicBrainz relation type (e.g. "discogs",
-// "official homepage"), url the absolute http(s) target.
-type ReleaseURL struct {
+// ExternalURL is an external link for a release or an artist (MusicBrainz
+// URL relationship): type is the MusicBrainz relation type (e.g.
+// "discogs", "official homepage"), url the absolute http(s) target.
+type ExternalURL struct {
 	Type string `json:"type"`
 	URL  string `json:"url"`
 }

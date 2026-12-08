@@ -31,8 +31,19 @@ export function link(href, text, className) {
   return anchor;
 }
 
-export function externalLink(href, text, className) {
-  const anchor = link(href, text, className);
+export function externalLink(href, text, className, iconURL) {
+  const anchor = link(href, '', className);
+  if (iconURL) {
+    const icon = document.createElement('img');
+    icon.src = iconURL;
+    icon.alt = '';
+    icon.width = 14;
+    icon.height = 14;
+    icon.className = 'ext-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    anchor.append(icon);
+  }
+  if (text) anchor.append(el('span', '', text));
   anchor.target = '_blank';
   anchor.rel = 'noreferrer noopener';
   return anchor;

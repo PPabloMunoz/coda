@@ -58,6 +58,7 @@ func ArtistFromMB(m *musicbrainz.Artist) store.Artist {
 		Disambiguation: utils.NullIfEmpty(m.Disambiguation),
 		Active:         1,
 		InLibrary:      1,
+		URLs:           externalURLsFromMB(m.Relations),
 	}
 }
 
@@ -109,16 +110,16 @@ func FullReleaseFromMB(r musicbrainz.Release) store.FullReleaseParams {
 			})
 		}
 	}
-	p.URLs = releaseURLsFromMB(r.Relations)
+	p.URLs = externalURLsFromMB(r.Relations)
 	return p
 }
 
-// releaseURLsFromMB converts MusicBrainz URL relationships to stored
+// externalURLsFromMB converts MusicBrainz URL relationships to stored
 // external links, preserving MusicBrainz order. Only absolute http(s)
 // targets are kept; blanks and duplicate URLs are dropped. The store
 // dedupes again defensively, so callers never depend on this alone.
-func releaseURLsFromMB(rels []musicbrainz.Relation) []store.ReleaseURL {
-	var out []store.ReleaseURL
+func externalURLsFromMB(rels []musicbrainz.Relation) []store.ExternalURL {
+	var out []store.ExternalURL
 	seen := make(map[string]struct{}, len(rels))
 	for _, rel := range rels {
 		raw := strings.TrimSpace(rel.URL.Resource)
@@ -133,7 +134,7 @@ func releaseURLsFromMB(rels []musicbrainz.Relation) []store.ReleaseURL {
 			continue
 		}
 		seen[raw] = struct{}{}
-		out = append(out, store.ReleaseURL{
+		out = append(out, store.ExternalURL{
 			Type: strings.TrimSpace(rel.Type),
 			URL:  raw,
 		})

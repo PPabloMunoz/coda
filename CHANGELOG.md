@@ -11,6 +11,15 @@ before upgrading and back up your database (see
 
 ### Added
 
+- External links on the artist page: the hero links row lists the
+  artist's curated MusicBrainz URL relationships (official homepage,
+  Wikipedia, Discogs, AllMusic, Bandcamp, YouTube, Last.fm, IMDb, one link
+  per streaming/social service, …) next to the MusicBrainz link. Links to
+  known services render with the brand-coloured service icon and name,
+  matched by link hostname. Artist responses carry a `urls` array of
+  `{type, url}` (omitted from lists) stored at add time and refreshed —
+  along with the artist's name fields — on every discography import;
+  artists added earlier gain links on the next refresh.
 - External links in the release-group hero: the hero links row lists the
   saved release's MusicBrainz URL relationships (Discogs, AllMusic, official
   homepage, streaming, …) as outbound links next to two MusicBrainz links —

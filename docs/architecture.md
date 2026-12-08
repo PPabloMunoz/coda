@@ -145,7 +145,9 @@ reported in the memory-only status the button polls.
 `artists / artist_credits / artist_credit_items / release_groups /
 releases / tracks / local_files / roots`, plus cover tables, the cover
 miss tables (`release_cover_misses`, `artist_cover_misses`) that suppress
-re-fetching known gaps until their retry time, the `ignored` tombstone
+re-fetching known gaps until their retry time, the external-link tables
+(`release_urls`, `artist_urls`) backing the outbound links on release and
+artist pages, the `ignored` tombstone
 table, and the background-task intent tables (`artist_imports`,
 `pending_release_tasks`). The split is deliberate: credits are normalized
 (`artist_credits`), recording MBIDs live on `tracks`, and

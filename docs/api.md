@@ -378,11 +378,19 @@ MUSICBRAINZ_FAILED` on MusicBrainz failure.
 ```json
 {"id": "83d91898-...", "name": "...", "sort-name": "...",
  "disambiguation": null, "active": 1, "in_library": 1,
- "stats": {"track_count": 140, "linked_track_count": 120}}
+ "stats": {"track_count": 140, "linked_track_count": 120},
+ "urls": [{"type": "official homepage", "url": "https://..."}]}
 ```
 
 `stats` appears only with `include=track_stats`. Collaboration-only artists
 (`in_library: 0`) are hidden from single-artist GETs unless `?all=true`.
+`urls` holds the artist's curated external links from MusicBrainz URL relationships
+(`type` is the relation type, `url` the absolute target), stored at
+add/import time and refreshed with every discography import; it is
+omitted from list responses. The artist page renders the curated subset
+(official homepage, Wikipedia, Discogs, streaming/social services, …)
+next to the MusicBrainz link. Artists added before the links existed
+gain them on the next discography refresh.
 
 ### `POST /artists`
 
