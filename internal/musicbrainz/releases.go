@@ -27,6 +27,21 @@ type Release struct {
 	ArtistCredit   []ArtistCredit `json:"artist-credit"`
 	ReleaseGroup   ReleaseGroup   `json:"release-group"`
 	Media          []Medium       `json:"media"`
+	Relations      []Relation     `json:"relations"`
+}
+
+// Relation is a MusicBrainz URL relationship on a release (fetched via
+// inc=url-rels). Only the relation type and the target URL resource are
+// kept; everything else the API returns is ignored.
+type Relation struct {
+	Type string `json:"type"`
+	URL  URLRef `json:"url"`
+}
+
+// URLRef is the target of a URL relationship.
+type URLRef struct {
+	ID       string `json:"id"`
+	Resource string `json:"resource"`
 }
 
 type Medium struct {
@@ -86,7 +101,7 @@ func (c *Client) BrowseReleasesByArtist(ctx context.Context, id string, fn func(
 		q.Set("artist", id)
 		q.Set("type", "album|ep|single")
 		q.Set("status", "official")
-		q.Set("inc", "release-groups+recordings+artist-credits+media")
+		q.Set("inc", "release-groups+recordings+artist-credits+media+url-rels")
 		q.Set("limit", "100")
 		q.Set("offset", fmt.Sprintf("%d", offset))
 		var res struct {
@@ -264,7 +279,7 @@ func summarizeRelease(r Release) ReleaseSummary {
 // release does not belong to the expected release group.
 func (c *Client) GetReleaseByID(ctx context.Context, releaseGroupID, releaseID string) (*Release, error) {
 	q := url.Values{}
-	q.Set("inc", "release-groups+recordings+artist-credits+media")
+	q.Set("inc", "release-groups+recordings+artist-credits+media+url-rels")
 	var r Release
 	if err := c.getJSON(ctx, "/release/"+releaseID, q, &r); err != nil {
 		return nil, fmt.Errorf("musicbrainz: release: %w", err)
@@ -289,7 +304,7 @@ func (c *Client) GetReleaseByID(ctx context.Context, releaseGroupID, releaseID s
 // when the release does not belong to the expected release group.
 func (c *Client) GetReleaseByIDAnyStatus(ctx context.Context, releaseGroupID, releaseID string) (*Release, error) {
 	q := url.Values{}
-	q.Set("inc", "release-groups+recordings+artist-credits+media")
+	q.Set("inc", "release-groups+recordings+artist-credits+media+url-rels")
 	var r Release
 	if err := c.getJSON(ctx, "/release/"+releaseID, q, &r); err != nil {
 		return nil, fmt.Errorf("musicbrainz: release: %w", err)

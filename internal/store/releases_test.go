@@ -494,3 +494,75 @@ func TestSaveReleaseGroup(t *testing.T) {
 		t.Errorf("tombstoned save = %v, want FORBIDDEN", err)
 	}
 }
+
+func TestReleaseURLsRoundTrip(t *testing.T) {
+	st := newTestStore(t)
+	_ = st.CreateArtist(ctx(), Artist{ID: testArtistID, Name: "Test Artist"})
+	rel := testRelease(testTrackID, testRelID, testGroupID)
+	rel.URLs = []ReleaseURL{
+		{Type: "discogs", URL: "https://www.discogs.com/release/1"},
+		{Type: "allmusic", URL: "https://www.allmusic.com/album/x"},
+	}
+	if err := st.SaveDiscography(ctx(), []FullReleaseParams{rel}); err != nil {
+		t.Fatalf("SaveDiscography = %v", err)
+	}
+	got, err := st.GetRelease(ctx(), testRelID, false)
+	if err != nil {
+		t.Fatalf("GetRelease = %v", err)
+	}
+	if len(got.URLs) != 2 || got.URLs[0].URL != "https://www.discogs.com/release/1" || got.URLs[1].Type != "allmusic" {
+		t.Fatalf("urls = %+v, want ordered discogs+allmusic", got.URLs)
+	}
+
+	// Re-import replaces wholesale, deduping repeats.
+	rel.URLs = []ReleaseURL{
+		{Type: "wikipedia", URL: "https://en.wikipedia.org/wiki/X"},
+		{Type: "wikipedia", URL: "https://en.wikipedia.org/wiki/X"},
+	}
+	if err := st.SaveDiscography(ctx(), []FullReleaseParams{rel}); err != nil {
+		t.Fatalf("SaveDiscography replace = %v", err)
+	}
+	got, err = st.GetRelease(ctx(), testRelID, false)
+	if err != nil {
+		t.Fatalf("GetRelease = %v", err)
+	}
+	if len(got.URLs) != 1 || got.URLs[0].Type != "wikipedia" {
+		t.Fatalf("urls after replace = %+v, want single wikipedia", got.URLs)
+	}
+
+	// Empty import clears stored links.
+	rel.URLs = nil
+	if err := st.SaveDiscography(ctx(), []FullReleaseParams{rel}); err != nil {
+		t.Fatalf("SaveDiscography clear = %v", err)
+	}
+	got, err = st.GetRelease(ctx(), testRelID, false)
+	if err != nil {
+		t.Fatalf("GetRelease = %v", err)
+	}
+	if got.URLs == nil || len(got.URLs) != 0 {
+		t.Errorf("urls after clear = %v, want empty non-nil slice", got.URLs)
+	}
+}
+
+func TestReplaceReleaseSwapsURLs(t *testing.T) {
+	st := newTestStore(t)
+	_ = st.CreateArtist(ctx(), Artist{ID: testArtistID, Name: "Test Artist"})
+	old := testRelease(testTrackID, testRelID, testGroupID)
+	old.URLs = []ReleaseURL{{Type: "discogs", URL: "https://www.discogs.com/release/old"}}
+	if err := st.SaveDiscography(ctx(), []FullReleaseParams{old}); err != nil {
+		t.Fatalf("SaveDiscography = %v", err)
+	}
+	replacement := testRelease(testTrackID2, testRelID2, testGroupID)
+	replacement.Title = "Replacement"
+	replacement.URLs = []ReleaseURL{{Type: "bandcamp", URL: "https://example.bandcamp.com/album/new"}}
+	if err := st.ReplaceRelease(ctx(), testGroupID, replacement); err != nil {
+		t.Fatalf("ReplaceRelease = %v", err)
+	}
+	got, err := st.GetRelease(ctx(), testRelID2, false)
+	if err != nil {
+		t.Fatalf("GetRelease new = %v", err)
+	}
+	if len(got.URLs) != 1 || got.URLs[0].URL != "https://example.bandcamp.com/album/new" {
+		t.Errorf("new urls = %+v, want bandcamp link", got.URLs)
+	}
+}

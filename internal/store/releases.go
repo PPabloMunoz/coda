@@ -164,6 +164,11 @@ func (st *Store) GetRelease(ctx context.Context,
 			}
 		}
 	}
+	urls, err := st.getReleaseURLs(ctx, releaseID)
+	if err != nil {
+		return nil, err
+	}
+	r.URLs = urls
 	if includeFiles {
 		if err := st.attachTrackFiles(ctx, releaseID, tracks); err != nil {
 			return nil, err
@@ -172,6 +177,95 @@ func (st *Store) GetRelease(ctx context.Context,
 	r.Tracks = tracks
 
 	return &r, nil
+}
+
+// getReleaseURLs loads a release's external links in MusicBrainz order.
+// A release with no links returns an empty slice, never nil, so the API
+// encodes [] instead of null.
+func (st *Store) getReleaseURLs(ctx context.Context, releaseID string) ([]ReleaseURL, error) {
+	rows, err := st.db.QueryContext(ctx, `
+		SELECT type, url FROM release_urls
+		WHERE release_id = ?
+		ORDER BY position, url`,
+		releaseID,
+	)
+	if err != nil {
+		return nil, apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("query release urls: %w", err),
+		)
+	}
+	defer func() { _ = rows.Close() }()
+
+	urls := []ReleaseURL{}
+	for rows.Next() {
+		var u ReleaseURL
+		if err := rows.Scan(&u.Type, &u.URL); err != nil {
+			return nil, apperrors.Wrap(
+				apperrors.ErrInternal,
+				fmt.Errorf("scan release url: %w", err),
+			)
+		}
+		urls = append(urls, u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("reading release urls: %w", err),
+		)
+	}
+	return urls, nil
+}
+
+// saveReleaseURLsTx replaces a release's external links in MusicBrainz
+// order. Duplicate and blank URLs are dropped so the
+// PRIMARY KEY (release_id, url) never conflicts on re-imports.
+func saveReleaseURLsTx(ctx context.Context, tx *sql.Tx, releaseID string, urls []ReleaseURL) error {
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM release_urls WHERE release_id = ?`,
+		releaseID,
+	); err != nil {
+		return apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("clear release urls: %w", err),
+		)
+	}
+	if len(urls) == 0 {
+		return nil
+	}
+	stmt, err := tx.PrepareContext(ctx, `
+		INSERT INTO release_urls (release_id, position, type, url)
+		VALUES (?, ?, ?, ?)`)
+	if err != nil {
+		return apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("prepare release urls: %w", err),
+		)
+	}
+	defer func() { _ = stmt.Close() }()
+
+	seen := make(map[string]struct{}, len(urls))
+	position := 0
+	for _, u := range urls {
+		url := strings.TrimSpace(u.URL)
+		if url == "" {
+			continue
+		}
+		if _, ok := seen[url]; ok {
+			continue
+		}
+		seen[url] = struct{}{}
+		if _, err := stmt.ExecContext(ctx,
+			releaseID, position, strings.TrimSpace(u.Type), url,
+		); err != nil {
+			return apperrors.Wrap(
+				apperrors.ErrInternal,
+				fmt.Errorf("upsert release url: %w", err),
+			)
+		}
+		position++
+	}
+	return nil
 }
 
 // attachTrackFiles adds the local files linked to each track in one query.
@@ -311,6 +405,12 @@ func (st *Store) SaveFullRelease(ctx context.Context, tx *sql.Tx, p FullReleaseP
 			apperrors.ErrInternal,
 			fmt.Errorf("upsert release: %w", err),
 		)
+	}
+
+	// External links are replaced wholesale on every import: MusicBrainz
+	// is the source of truth and the table has no other writer.
+	if err := saveReleaseURLsTx(ctx, tx, p.ID, p.URLs); err != nil {
+		return err
 	}
 
 	type validTrack struct {
@@ -598,6 +698,21 @@ func (st *Store) replaceRelease(ctx context.Context, groupID string, p FullRelea
 				groupID,
 				len(oldLinks),
 			),
+		)
+	}
+
+	// Explicitly drop the outgoing release's links first. Production runs
+	// with foreign_keys=ON so the cascade below already removes them; the
+	// explicit delete keeps behavior identical when FK enforcement is off
+	// (tests) and never touches the incoming release's rows.
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM release_urls WHERE release_id IN (
+			SELECT id FROM releases WHERE release_group_id = ?)`,
+		groupID,
+	); err != nil {
+		return apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("delete release urls: %w", err),
 		)
 	}
 

@@ -303,6 +303,15 @@ func (st *Store) DeleteReleaseGroup(ctx context.Context, id string, permanent bo
 	}
 
 	if _, err := tx.ExecContext(ctx,
+		"DELETE FROM release_urls WHERE release_id IN (SELECT id FROM releases WHERE release_group_id = ?)", id,
+	); err != nil {
+		return apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("delete release urls: %w", err),
+		)
+	}
+
+	if _, err := tx.ExecContext(ctx,
 		"DELETE FROM release_groups WHERE id = ?", id,
 	); err != nil {
 		return apperrors.Wrap(

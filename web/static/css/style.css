@@ -2969,6 +2969,10 @@ dialog[open] {
 
 .ext-links {
 	margin-top: 0.9rem;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.35rem 0.75rem;
 	font-size: 0.8rem;
 }
 

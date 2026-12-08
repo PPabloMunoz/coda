@@ -27,6 +27,7 @@ import {
   creditFragment,
   el,
   emptyState,
+  externalLink,
   link,
   mbLogoLink,
   normalize,
@@ -43,6 +44,32 @@ import {
 
 function formatKey(file) {
   return (file.format_hint || extension(file.path)).toUpperCase();
+}
+
+// Friendly names for MusicBrainz URL relationship types. Anything not
+// listed falls back to the prettified type string, so new relation types
+// still render something readable.
+const RELEASE_LINK_LABELS = {
+  'official homepage': 'Official homepage',
+  discogs: 'Discogs',
+  wikipedia: 'Wikipedia',
+  allmusic: 'AllMusic',
+  bandcamp: 'Bandcamp',
+  'amazon asin': 'Amazon',
+  'discography entry': 'Discography entry',
+  'other databases': 'Other database',
+  'social network': 'Social network',
+  streaming: 'Streaming',
+  'purchase for download': 'Buy digital',
+  'purchase for mail-order': 'Buy physical',
+  'download for free': 'Free download',
+};
+
+function releaseLinkLabel(type) {
+  const key = (type ?? '').trim().toLowerCase();
+  if (RELEASE_LINK_LABELS[key]) return RELEASE_LINK_LABELS[key];
+  if (!key) return 'Link';
+  return key.charAt(0).toUpperCase() + key.slice(1);
 }
 
 function renderFileCell(track, onLink) {
@@ -987,6 +1014,25 @@ function initReleaseGroupPage() {
         'MusicBrainz',
       ),
     );
+    // External links stored from MusicBrainz URL relationships
+    // (Discogs, AllMusic, official homepage, …). Non-http(s) targets are
+    // never rendered.
+    const urls = (release.urls ?? []).filter(
+      (entry) =>
+        entry && /^https?:\/\//i.test((entry.url ?? '').trim()),
+    );
+    for (const entry of urls) {
+      const separator = el('span', '', '·');
+      separator.setAttribute('aria-hidden', 'true');
+      extRow.append(separator);
+      const anchor = externalLink(
+        entry.url.trim(),
+        releaseLinkLabel(entry.type),
+        'ext-link',
+      );
+      anchor.title = entry.url.trim();
+      extRow.append(anchor);
+    }
     body.append(extRow);
 
     panel.append(body);
