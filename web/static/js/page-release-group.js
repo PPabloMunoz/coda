@@ -1099,14 +1099,6 @@ function initReleaseGroupPage() {
     if (heroSwitchButton) heroSwitchButton.hidden = !hasRelease;
     if (heroRefreshTagsButton) {
       heroRefreshTagsButton.hidden = !hasRelease;
-      if (hasRelease) {
-        const tracks = release.tracks ?? [];
-        const linkedFiles = tracks.reduce(
-          (sum, track) => sum + (track.files?.length ?? 0),
-          0,
-        );
-        heroRefreshTagsButton.disabled = linkedFiles === 0;
-      }
     }
 
     renderHeroLinks(group, release);

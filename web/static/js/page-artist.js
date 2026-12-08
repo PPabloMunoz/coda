@@ -709,14 +709,12 @@ function initArtistPage() {
     if (!current.stats) {
       trackTotal.textContent = '—';
       setLinkedBar(0, 0);
-      if (heroRefreshTagsButton) heroRefreshTagsButton.disabled = true;
       return;
     }
     const total = current.stats.track_count;
     const linkedCount = current.stats.linked_track_count;
     trackTotal.textContent = `${linkedCount} / ${total}`;
     setLinkedBar(linkedCount, total);
-    if (heroRefreshTagsButton) heroRefreshTagsButton.disabled = linkedCount === 0;
   }
 
   async function hydrateCards(entries, updateTotals = true) {
@@ -1094,8 +1092,7 @@ function initArtistPage() {
           if (
             (refreshStatus?.state === 'queued' ||
               refreshStatus?.state === 'running') &&
-            heroRefreshTagsButton &&
-            !heroRefreshTagsButton.disabled
+            heroRefreshTagsButton
           ) {
             watchRefreshTags(heroRefreshTagsButton);
           }

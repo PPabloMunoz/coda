@@ -153,6 +153,10 @@ before upgrading and back up your database (see
   `queued`/`running` forever, and refreshes with nothing to do no longer
   leave a queued placeholder behind. The button also releases on `idle`
   (e.g. after a restart mid-run) instead of polling to the cap.
+- **Refresh tags** stays clickable when a release or artist has no linked
+  files: instead of rendering faded/disabled (easily mistaken for a stuck
+  busy state), pressing it answers "No linked files to refresh." with
+  nothing queued.
 
 ## [0.3.1] - 2026-11-28
 
