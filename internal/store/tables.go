@@ -82,6 +82,15 @@ type FullReleaseParams struct {
 	Credit []CreditEntry      `json:"credit"`
 	Group  ReleaseGroupParams `json:"group"`
 	Tracks []TrackParams      `json:"tracks"`
+	URLs   []ReleaseURL       `json:"urls"`
+}
+
+// ReleaseURL is an external link for a release (MusicBrainz URL
+// relationship): type is the MusicBrainz relation type (e.g. "discogs",
+// "official homepage"), url the absolute http(s) target.
+type ReleaseURL struct {
+	Type string `json:"type"`
+	URL  string `json:"url"`
 }
 
 type LocalFile struct {

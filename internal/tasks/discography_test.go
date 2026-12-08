@@ -176,3 +176,44 @@ func TestImportDiscographyPartialProgress(t *testing.T) {
 		t.Errorf("page 2 release present, want missing after failed page")
 	}
 }
+
+func TestReleaseURLsFromMB(t *testing.T) {
+	rels := []musicbrainz.Relation{
+		{Type: "discogs", URL: musicbrainz.URLRef{Resource: "https://www.discogs.com/release/1"}},
+		{Type: "allmusic", URL: musicbrainz.URLRef{Resource: " https://www.allmusic.com/album/x "}},
+		{Type: "discogs", URL: musicbrainz.URLRef{Resource: "https://www.discogs.com/release/1"}},
+		{Type: "streaming", URL: musicbrainz.URLRef{Resource: "javascript:alert(1)"}},
+		{Type: "other", URL: musicbrainz.URLRef{Resource: "/relative/path"}},
+		{Type: "empty", URL: musicbrainz.URLRef{Resource: "   "}},
+	}
+	got := releaseURLsFromMB(rels)
+	if len(got) != 2 {
+		t.Fatalf("len = %d, want 2 (trimmed, deduped, http-only)", len(got))
+	}
+	if got[0].Type != "discogs" || got[0].URL != "https://www.discogs.com/release/1" {
+		t.Errorf("first = %+v, want discogs link in MB order", got[0])
+	}
+	if got[1].Type != "allmusic" || got[1].URL != "https://www.allmusic.com/album/x" {
+		t.Errorf("second = %+v, want trimmed allmusic link", got[1])
+	}
+	if out := releaseURLsFromMB(nil); out != nil {
+		t.Errorf("nil = %v, want nil", out)
+	}
+
+	// Mapping flows into the store params.
+	r := musicbrainz.Release{
+		ID: "33333333-4444-4555-b666-777777777777", Title: "Rel",
+		ReleaseGroup: musicbrainz.ReleaseGroup{
+			ID: "11111111-2222-4333-8444-555555555555", Title: "G", PrimaryType: "Album",
+		},
+		Media: []musicbrainz.Medium{{Position: 1, Tracks: []musicbrainz.ReleaseTrack{
+			{ID: "55555555-6666-4777-b888-999999999999", Position: 1, Number: "1", Title: "T"},
+		}}},
+		Relations: []musicbrainz.Relation{
+			{Type: "discogs", URL: musicbrainz.URLRef{Resource: "https://www.discogs.com/release/1"}},
+		},
+	}
+	if p := FullReleaseFromMB(r); len(p.URLs) != 1 || p.URLs[0].URL != "https://www.discogs.com/release/1" {
+		t.Errorf("FullReleaseFromMB urls = %+v", p.URLs)
+	}
+}

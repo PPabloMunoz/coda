@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	apperrors "github.com/ppablomunoz/coda/internal/errors"
@@ -377,5 +378,53 @@ func TestGetReleaseByIDAnyStatus(t *testing.T) {
 	})
 	if _, err := c2.GetReleaseByIDAnyStatus(context.Background(), "g1", "rel-1"); !apperrors.Is(err, apperrors.ErrInvalidInput) {
 		t.Errorf("wrong group = %v, want INVALID_INPUT", err)
+	}
+}
+
+func TestReleaseRequestsIncludeURLRels(t *testing.T) {
+	var incs []string
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		incs = append(incs, r.URL.Path+"|"+r.URL.Query().Get("inc"))
+		if strings.HasPrefix(r.URL.Path, "/release/") {
+			_ = json.NewEncoder(w).Encode(Release{
+				ID: "rel-1", Title: "R", Status: "Official",
+				ReleaseGroup: ReleaseGroup{ID: "g1"},
+				Relations: []Relation{
+					{Type: "discogs", URL: URLRef{Resource: "https://www.discogs.com/release/1"}},
+				},
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"release-count": 1,
+			"releases": []Release{{
+				ID: "rel-1", Title: "R", Status: "Official",
+				ReleaseGroup: ReleaseGroup{ID: "g1", PrimaryType: "Album"},
+				Relations: []Relation{
+					{Type: "discogs", URL: URLRef{Resource: "https://www.discogs.com/release/1"}},
+				},
+			}},
+		})
+	})
+	got, err := c.GetReleaseByID(context.Background(), "g1", "rel-1")
+	if err != nil {
+		t.Fatalf("GetReleaseByID = %v", err)
+	}
+	if len(got.Relations) != 1 || got.Relations[0].URL.Resource != "https://www.discogs.com/release/1" {
+		t.Errorf("relations = %+v, want decoded discogs link", got.Relations)
+	}
+	if _, err := c.GetReleaseByIDAnyStatus(context.Background(), "g1", "rel-1"); err != nil {
+		t.Fatalf("GetReleaseByIDAnyStatus = %v", err)
+	}
+	if err := c.BrowseReleasesByArtist(context.Background(), "artist-1", func([]Release) error { return nil }); err != nil {
+		t.Fatalf("Browse = %v", err)
+	}
+	if len(incs) != 3 {
+		t.Fatalf("incs = %v, want 3 requests", incs)
+	}
+	for _, inc := range incs {
+		if !strings.Contains(inc, "url-rels") {
+			t.Errorf("request %q missing url-rels", inc)
+		}
 	}
 }

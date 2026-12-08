@@ -681,8 +681,14 @@ like:
  "group": {"id": "...", "title": "...", "type": "album", "credit": [...]},
  "tracks": [{"id": "...", "release_id": "...", "disc": 1, "position": 3,
              "number": "03", "title": "...", "credit": [...],
-             "dur_ms": 234000, "recording_id": "..."}]}
+             "dur_ms": 234000, "recording_id": "..."}],
+ "urls": [{"type": "discogs", "url": "https://www.discogs.com/release/..."}]}
 ```
+
+`urls` holds the release's external links from MusicBrainz URL
+relationships (`type` is the relation type, `url` the absolute target),
+stored at import/switch time. Releases imported before the links existed
+gain them on the next discography refresh or release switch.
 
 ## Covers
 
