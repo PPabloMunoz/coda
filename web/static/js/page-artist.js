@@ -11,6 +11,7 @@ import { hydrateReleaseLine, isGroupActive, releaseGroupCard, releaseGroupToggle
 import {
   coverSourceBadge,
   coverSourceText,
+  curateArtistLinks,
   formatDateTime,
   plural,
 } from './format.js';
@@ -20,6 +21,7 @@ import {
   coverTools,
   el,
   emptyState,
+  externalLink,
   mapLimit,
   normalize,
   openDeleteDialog,
@@ -132,6 +134,36 @@ function initArtistPage() {
     content.hidden = true;
   }
 
+  // Builds the hero outbound-links row: the artist MusicBrainz link first,
+  // then the curated external URL relationships (official homepage,
+  // Wikipedia, Discogs, streaming/social services, …) for library
+  // artists. Collaborators keep the MusicBrainz link only. Previously
+  // appended links are dropped first so re-renders never duplicate.
+  function renderArtistLinks(entry, curated) {
+    artistMb.href = mbUrl.artist(entry.id);
+    artistMb.setAttribute(
+      'aria-label',
+      `Open ${entry.name} on MusicBrainz`,
+    );
+    let node = artistMb.nextSibling;
+    while (node) {
+      const next = node.nextSibling;
+      node.remove();
+      node = next;
+    }
+    if (curated) {
+      for (const { href, label, icon } of curateArtistLinks(entry.urls)) {
+        const dot = el('span', '', '·');
+        dot.setAttribute('aria-hidden', 'true');
+        artistMbRow.append(dot);
+        const anchor = externalLink(href, label, 'ext-link', icon);
+        anchor.title = href;
+        artistMbRow.append(anchor);
+      }
+    }
+    artistMbRow.hidden = false;
+  }
+
   function showNotInLibrary(collab) {
     document.title = `${collab.name} · Coda`;
     crumb.textContent = collab.name;
@@ -144,12 +176,7 @@ function initArtistPage() {
       sharedArtName('artist', collab.id),
     );
     artistName.textContent = collab.name;
-    artistMb.href = mbUrl.artist(collab.id);
-    artistMb.setAttribute(
-      'aria-label',
-      `Open ${collab.name} on MusicBrainz`,
-    );
-    artistMbRow.hidden = false;
+    renderArtistLinks(collab, false);
 
     const meta = ['Not in your library yet'];
     if (collab.disambiguation) meta.push(collab.disambiguation);
@@ -935,6 +962,7 @@ function initArtistPage() {
       if (artistResult) {
         artist = artistResult;
         setTrackStats(artist);
+        renderArtistLinks(artist, true);
       }
       releaseCache.clear();
       renderGroups();
@@ -1032,12 +1060,7 @@ function initArtistPage() {
       }
       artistMeta.textContent = meta.join(' · ') || 'MusicBrainz artist';
 
-      artistMb.href = mbUrl.artist(artist.id);
-      artistMb.setAttribute(
-        'aria-label',
-        `Open ${artist.name} on MusicBrainz`,
-      );
-      artistMbRow.hidden = false;
+      renderArtistLinks(artist, true);
       const refreshButton = el(
         'button',
         'btn btn--secondary btn--icon btn--icon-refresh',

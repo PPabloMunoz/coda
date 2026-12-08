@@ -15,6 +15,7 @@ import {
   coverSourceText,
   dirName,
   extension,
+  externalLinkMeta,
   formatBytes,
   plural,
   typeLabel,
@@ -43,97 +44,6 @@ import {
 
 function formatKey(file) {
   return (file.format_hint || extension(file.path)).toUpperCase();
-}
-
-// Friendly names for MusicBrainz URL relationship types. Anything not
-// listed falls back to the prettified type string, so new relation types
-// still render something readable.
-const RELEASE_LINK_LABELS = {
-  'official homepage': 'Official homepage',
-  discogs: 'Discogs',
-  wikipedia: 'Wikipedia',
-  allmusic: 'AllMusic',
-  bandcamp: 'Bandcamp',
-  'amazon asin': 'Amazon',
-  'discography entry': 'Discography entry',
-  'other databases': 'Other database',
-  'social network': 'Social network',
-  streaming: 'Streaming',
-  'purchase for download': 'Buy digital',
-  'purchase for mail-order': 'Buy physical',
-  'download for free': 'Free download',
-};
-
-function releaseLinkLabel(type) {
-  const key = (type ?? '').trim().toLowerCase();
-  if (RELEASE_LINK_LABELS[key]) return RELEASE_LINK_LABELS[key];
-  if (!key) return 'Link';
-  return key.charAt(0).toUpperCase() + key.slice(1);
-}
-
-// Service icons matched by link hostname rather than the MusicBrainz
-// relation type, so e.g. a `free streaming` relation pointing at Spotify
-// renders as Spotify. Hosts match exactly or as sub-domains
-// (`open.spotify.com`, `artist.bandcamp.com`); unknown hosts keep the
-// text-only relation label above.
-const RELEASE_SERVICE_ICONS = [
-  { hosts: ['spotify.com'], label: 'Spotify', icon: '/icons/spotify.svg' },
-  { hosts: ['deezer.com'], label: 'Deezer', icon: '/icons/deezer.svg' },
-  {
-    hosts: ['music.apple.com'],
-    label: 'Apple Music',
-    icon: '/icons/applemusic.svg',
-  },
-  {
-    hosts: ['itunes.apple.com'],
-    label: 'iTunes',
-    icon: '/icons/itunes.svg',
-  },
-  { hosts: ['tidal.com'], label: 'Tidal', icon: '/icons/tidal.svg' },
-  { hosts: ['qobuz.com'], label: 'Qobuz', icon: '/icons/qobuz.svg' },
-  {
-    hosts: ['music.youtube.com'],
-    label: 'YouTube Music',
-    icon: '/icons/youtubemusic.svg',
-  },
-  {
-    hosts: ['youtube.com', 'youtu.be'],
-    label: 'YouTube',
-    icon: '/icons/youtube.svg',
-  },
-  {
-    hosts: ['soundcloud.com'],
-    label: 'SoundCloud',
-    icon: '/icons/soundcloud.svg',
-  },
-  { hosts: ['bandcamp.com'], label: 'Bandcamp', icon: '/icons/bandcamp.svg' },
-  { hosts: ['discogs.com'], label: 'Discogs', icon: '/icons/discogs.svg' },
-  {
-    hosts: ['wikipedia.org'],
-    label: 'Wikipedia',
-    icon: '/icons/wikipedia.svg',
-  },
-  { hosts: ['wikidata.org'], label: 'Wikidata', icon: '/icons/wikidata.svg' },
-];
-
-function releaseServiceFor(rawUrl) {
-  let host = '';
-  try {
-    host = new URL(rawUrl).hostname.toLowerCase();
-  } catch {
-    return null;
-  }
-  if (!host) return null;
-  for (const service of RELEASE_SERVICE_ICONS) {
-    if (
-      service.hosts.some(
-        (suffix) => host === suffix || host.endsWith(`.${suffix}`),
-      )
-    ) {
-      return service;
-    }
-  }
-  return null;
 }
 
 function renderFileCell(track, onLink) {
@@ -1065,26 +975,11 @@ function initReleaseGroupPage() {
         const href = entry.url.trim();
         // A known service host overrides the relation-type label, so a
         // `free streaming` relation at open.spotify.com reads as Spotify.
-        const service = releaseServiceFor(href);
+        const meta = externalLinkMeta(href, entry.type);
         const dot = el('span', '', '·');
         dot.setAttribute('aria-hidden', 'true');
         extLinks.append(dot);
-        const anchor = externalLink(
-          href,
-          service ? '' : releaseLinkLabel(entry.type),
-          'ext-link',
-        );
-        if (service) {
-          const icon = document.createElement('img');
-          icon.src = service.icon;
-          icon.alt = '';
-          icon.width = 14;
-          icon.height = 14;
-          icon.className = 'ext-icon';
-          icon.setAttribute('aria-hidden', 'true');
-          anchor.append(icon);
-          anchor.append(el('span', '', service.label));
-        }
+        const anchor = externalLink(href, meta.label, 'ext-link', meta.icon);
         anchor.title = href;
         extLinks.append(anchor);
       }

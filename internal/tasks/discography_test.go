@@ -177,7 +177,7 @@ func TestImportDiscographyPartialProgress(t *testing.T) {
 	}
 }
 
-func TestReleaseURLsFromMB(t *testing.T) {
+func TestExternalURLsFromMB(t *testing.T) {
 	rels := []musicbrainz.Relation{
 		{Type: "discogs", URL: musicbrainz.URLRef{Resource: "https://www.discogs.com/release/1"}},
 		{Type: "allmusic", URL: musicbrainz.URLRef{Resource: " https://www.allmusic.com/album/x "}},
@@ -186,7 +186,7 @@ func TestReleaseURLsFromMB(t *testing.T) {
 		{Type: "other", URL: musicbrainz.URLRef{Resource: "/relative/path"}},
 		{Type: "empty", URL: musicbrainz.URLRef{Resource: "   "}},
 	}
-	got := releaseURLsFromMB(rels)
+	got := externalURLsFromMB(rels)
 	if len(got) != 2 {
 		t.Fatalf("len = %d, want 2 (trimmed, deduped, http-only)", len(got))
 	}
@@ -196,7 +196,7 @@ func TestReleaseURLsFromMB(t *testing.T) {
 	if got[1].Type != "allmusic" || got[1].URL != "https://www.allmusic.com/album/x" {
 		t.Errorf("second = %+v, want trimmed allmusic link", got[1])
 	}
-	if out := releaseURLsFromMB(nil); out != nil {
+	if out := externalURLsFromMB(nil); out != nil {
 		t.Errorf("nil = %v, want nil", out)
 	}
 
@@ -215,5 +215,22 @@ func TestReleaseURLsFromMB(t *testing.T) {
 	}
 	if p := FullReleaseFromMB(r); len(p.URLs) != 1 || p.URLs[0].URL != "https://www.discogs.com/release/1" {
 		t.Errorf("FullReleaseFromMB urls = %+v", p.URLs)
+	}
+}
+
+func TestArtistFromMBMapsURLs(t *testing.T) {
+	got := ArtistFromMB(&musicbrainz.Artist{
+		ID: "d5b32d03-2aaf-4baf-ba5d-3721d095b833", Name: "Test",
+		Relations: []musicbrainz.Relation{
+			{Type: "official homepage", URL: musicbrainz.URLRef{Resource: "https://example.com/"}},
+			{Type: "discogs", URL: musicbrainz.URLRef{Resource: "https://www.discogs.com/artist/1"}},
+			{Type: "streaming", URL: musicbrainz.URLRef{Resource: "javascript:alert(1)"}},
+		},
+	})
+	if len(got.URLs) != 2 {
+		t.Fatalf("urls = %+v, want 2 http(s) links", got.URLs)
+	}
+	if got.URLs[0].Type != "official homepage" || got.URLs[0].URL != "https://example.com/" {
+		t.Errorf("first = %+v, want homepage in MB order", got.URLs[0])
 	}
 }

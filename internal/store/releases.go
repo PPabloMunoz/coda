@@ -164,7 +164,7 @@ func (st *Store) GetRelease(ctx context.Context,
 			}
 		}
 	}
-	urls, err := st.getReleaseURLs(ctx, releaseID)
+	urls, err := st.getExternalURLs(ctx, "release", releaseID)
 	if err != nil {
 		return nil, err
 	}
@@ -179,31 +179,52 @@ func (st *Store) GetRelease(ctx context.Context,
 	return &r, nil
 }
 
-// getReleaseURLs loads a release's external links in MusicBrainz order.
-// A release with no links returns an empty slice, never nil, so the API
-// encodes [] instead of null.
-func (st *Store) getReleaseURLs(ctx context.Context, releaseID string) ([]ReleaseURL, error) {
+// externalURLKind selects the link table for a release or an artist.
+// The table and id column are fixed per kind, so no caller input ever
+// reaches the SQL string.
+func externalURLTarget(kind string) (table, idCol string, ok bool) {
+	switch kind {
+	case "release":
+		return "release_urls", "release_id", true
+	case "artist":
+		return "artist_urls", "artist_id", true
+	}
+	return "", "", false
+}
+
+// getExternalURLs loads an entity's external links in MusicBrainz order.
+// An entity with no links returns an empty slice, never nil, so release
+// responses encode [] instead of null (artist responses omit the field via
+// omitempty either way).
+func (st *Store) getExternalURLs(ctx context.Context, kind, id string) ([]ExternalURL, error) {
+	table, idCol, ok := externalURLTarget(kind)
+	if !ok {
+		return nil, apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("unknown external url kind %q", kind),
+		)
+	}
 	rows, err := st.db.QueryContext(ctx, `
-		SELECT type, url FROM release_urls
-		WHERE release_id = ?
+		SELECT type, url FROM `+table+`
+		WHERE `+idCol+` = ?
 		ORDER BY position, url`,
-		releaseID,
+		id,
 	)
 	if err != nil {
 		return nil, apperrors.Wrap(
 			apperrors.ErrInternal,
-			fmt.Errorf("query release urls: %w", err),
+			fmt.Errorf("query %s urls: %w", kind, err),
 		)
 	}
 	defer func() { _ = rows.Close() }()
 
-	urls := []ReleaseURL{}
+	urls := []ExternalURL{}
 	for rows.Next() {
-		var u ReleaseURL
+		var u ExternalURL
 		if err := rows.Scan(&u.Type, &u.URL); err != nil {
 			return nil, apperrors.Wrap(
 				apperrors.ErrInternal,
-				fmt.Errorf("scan release url: %w", err),
+				fmt.Errorf("scan %s url: %w", kind, err),
 			)
 		}
 		urls = append(urls, u)
@@ -211,35 +232,42 @@ func (st *Store) getReleaseURLs(ctx context.Context, releaseID string) ([]Releas
 	if err := rows.Err(); err != nil {
 		return nil, apperrors.Wrap(
 			apperrors.ErrInternal,
-			fmt.Errorf("reading release urls: %w", err),
+			fmt.Errorf("reading %s urls: %w", kind, err),
 		)
 	}
 	return urls, nil
 }
 
-// saveReleaseURLsTx replaces a release's external links in MusicBrainz
+// saveExternalURLsTx replaces an entity's external links in MusicBrainz
 // order. Duplicate and blank URLs are dropped so the
-// PRIMARY KEY (release_id, url) never conflicts on re-imports.
-func saveReleaseURLsTx(ctx context.Context, tx *sql.Tx, releaseID string, urls []ReleaseURL) error {
+// PRIMARY KEY (entity id, url) never conflicts on re-imports.
+func saveExternalURLsTx(ctx context.Context, tx *sql.Tx, kind, id string, urls []ExternalURL) error {
+	table, idCol, ok := externalURLTarget(kind)
+	if !ok {
+		return apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("unknown external url kind %q", kind),
+		)
+	}
 	if _, err := tx.ExecContext(ctx,
-		`DELETE FROM release_urls WHERE release_id = ?`,
-		releaseID,
+		`DELETE FROM `+table+` WHERE `+idCol+` = ?`,
+		id,
 	); err != nil {
 		return apperrors.Wrap(
 			apperrors.ErrInternal,
-			fmt.Errorf("clear release urls: %w", err),
+			fmt.Errorf("clear %s urls: %w", kind, err),
 		)
 	}
 	if len(urls) == 0 {
 		return nil
 	}
 	stmt, err := tx.PrepareContext(ctx, `
-		INSERT INTO release_urls (release_id, position, type, url)
+		INSERT INTO `+table+` (`+idCol+`, position, type, url)
 		VALUES (?, ?, ?, ?)`)
 	if err != nil {
 		return apperrors.Wrap(
 			apperrors.ErrInternal,
-			fmt.Errorf("prepare release urls: %w", err),
+			fmt.Errorf("prepare %s urls: %w", kind, err),
 		)
 	}
 	defer func() { _ = stmt.Close() }()
@@ -256,11 +284,11 @@ func saveReleaseURLsTx(ctx context.Context, tx *sql.Tx, releaseID string, urls [
 		}
 		seen[url] = struct{}{}
 		if _, err := stmt.ExecContext(ctx,
-			releaseID, position, strings.TrimSpace(u.Type), url,
+			id, position, strings.TrimSpace(u.Type), url,
 		); err != nil {
 			return apperrors.Wrap(
 				apperrors.ErrInternal,
-				fmt.Errorf("upsert release url: %w", err),
+				fmt.Errorf("upsert %s url: %w", kind, err),
 			)
 		}
 		position++
@@ -409,7 +437,7 @@ func (st *Store) SaveFullRelease(ctx context.Context, tx *sql.Tx, p FullReleaseP
 
 	// External links are replaced wholesale on every import: MusicBrainz
 	// is the source of truth and the table has no other writer.
-	if err := saveReleaseURLsTx(ctx, tx, p.ID, p.URLs); err != nil {
+	if err := saveExternalURLsTx(ctx, tx, "release", p.ID, p.URLs); err != nil {
 		return err
 	}
 

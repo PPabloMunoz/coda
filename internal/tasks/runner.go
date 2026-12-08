@@ -358,6 +358,30 @@ func (r *Runner) scanRoots(ctx context.Context, forcePrune bool) {
 		found, upserted, pruned, len(failed), len(kept), auto.Linked, auto.Moved, auto.SkippedConflict, tagReads, unchanged, walkMs, syncPhaseMs, tagReadMs, autolinkMs, time.Since(start))
 }
 
+// refreshArtistMeta re-fetches an artist's name fields and external links
+// from MusicBrainz and stores them. It runs before every discography
+// import so artist pages stay current. Failures only log: the discography
+// that follows is authoritative for the import outcome, and a removed
+// artist surfaces there as ErrNotFound.
+func (r *Runner) refreshArtistMeta(ctx context.Context, id string) {
+	mbArtist, err := r.mb.GetArtistByID(ctx, id)
+	if err != nil {
+		if apperrors.Is(err, apperrors.ErrNotFound) {
+			r.log.Infof("artist %q gone from MusicBrainz, keeping stored metadata", id)
+			return
+		}
+		r.log.Warnf("refreshing artist metadata %q: %v", id, err)
+		return
+	}
+	if err := r.st.RefreshArtistMeta(ctx, ArtistFromMB(mbArtist)); err != nil {
+		if apperrors.Is(err, apperrors.ErrNotFound) {
+			r.log.Infof("skipping artist metadata refresh for removed artist %q", id)
+			return
+		}
+		r.log.Warnf("refreshing artist metadata %q: %v", id, err)
+	}
+}
+
 // importArtist imports an artist's discography, then queues low-priority
 // cover prefetch tasks; removed/non-library artists are skipped as done.
 func (r *Runner) importArtist(ctx context.Context, t Task) {
@@ -390,6 +414,10 @@ func (r *Runner) importArtist(ctx context.Context, t Task) {
 		r.queue.markArtistImportDone(t.ID)
 		return
 	}
+	// Artist metadata and external links refresh with every import, so the
+	// artist page heals stale names and picks up new links without a
+	// re-add. Non-fatal: a failed lookup must not fail the discography.
+	r.refreshArtistMeta(ctx, t.ID)
 	if err := r.importDiscography(ctx, t.ID); err != nil {
 		// The artist was removed mid-fetch (or is permanently deleted):
 		// the save wrote nothing, so forget the import instead of

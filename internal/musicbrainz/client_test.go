@@ -428,3 +428,29 @@ func TestReleaseRequestsIncludeURLRels(t *testing.T) {
 		}
 	}
 }
+
+func TestGetArtistByIDRequestsURLRels(t *testing.T) {
+	var inc string
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/artist/abc" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		inc = r.URL.Query().Get("inc")
+		_ = json.NewEncoder(w).Encode(Artist{
+			ID: "abc", Name: "Test",
+			Relations: []Relation{
+				{Type: "official homepage", URL: URLRef{Resource: "https://example.com/"}},
+			},
+		})
+	})
+	got, err := c.GetArtistByID(context.Background(), "abc")
+	if err != nil {
+		t.Fatalf("GetArtistByID = %v", err)
+	}
+	if inc != "url-rels" {
+		t.Errorf("inc = %q, want url-rels", inc)
+	}
+	if len(got.Relations) != 1 || got.Relations[0].URL.Resource != "https://example.com/" {
+		t.Errorf("relations = %+v, want decoded homepage link", got.Relations)
+	}
+}

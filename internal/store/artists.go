@@ -128,6 +128,12 @@ func (st *Store) GetArtistByID(ctx context.Context, id string) (*Artist, error) 
 		)
 	}
 
+	urls, err := st.getExternalURLs(ctx, "artist", id)
+	if err != nil {
+		return nil, err
+	}
+	art.URLs = urls
+
 	return &art, nil
 }
 
@@ -206,10 +212,66 @@ func (st *Store) CreateArtist(ctx context.Context, art Artist) error {
 		)
 	}
 
+	// External links come from MusicBrainz at add time; later refreshes
+	// replace them via RefreshArtistMeta.
+	if err := saveExternalURLsTx(ctx, tx, "artist", art.ID, art.URLs); err != nil {
+		return err
+	}
+
 	if err := tx.Commit(); err != nil {
 		return apperrors.Wrap(
 			apperrors.ErrInternal,
 			fmt.Errorf("commit create artist: %w", err),
+		)
+	}
+
+	return nil
+}
+
+// RefreshArtistMeta updates a library artist's name fields and replaces
+// its external links from a fresh MusicBrainz fetch. It returns
+// ErrNotFound when the artist is not an active library member, so a
+// mid-refresh delete stays gone instead of resurrecting the row.
+func (st *Store) RefreshArtistMeta(ctx context.Context, art Artist) error {
+	tx, err := st.db.BeginTx(ctx, nil)
+	if err != nil {
+		return apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("start tx: %w", err),
+		)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.ExecContext(ctx, `
+		UPDATE artists SET name = ?, sort_name = ?, disambiguation = ?
+		WHERE id = ? AND active = 1 AND in_library = 1`,
+		art.Name, art.SortName, art.Disambiguation, art.ID,
+	)
+	if err != nil {
+		return apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("update artist meta: %w", err),
+		)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("rows affected artist meta: %w", err),
+		)
+	}
+	if n == 0 {
+		return apperrors.ErrNotFound
+	}
+
+	if err := saveExternalURLsTx(ctx, tx, "artist", art.ID, art.URLs); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("commit refresh artist meta: %w", err),
 		)
 	}
 
@@ -435,6 +497,17 @@ func (st *Store) DeleteInactiveArtists(ctx context.Context) (int64, error) {
 		return 0, apperrors.Wrap(
 			apperrors.ErrInternal,
 			fmt.Errorf("delete inactive artists: %w", err),
+		)
+	}
+	// Explicitly drop orphaned links. Production runs with
+	// foreign_keys=ON so the cascade already removes them; the explicit
+	// delete keeps behavior identical when FK enforcement is off (tests).
+	if _, err := st.db.ExecContext(ctx,
+		`DELETE FROM artist_urls WHERE artist_id NOT IN (SELECT id FROM artists)`,
+	); err != nil {
+		return 0, apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("delete orphan artist urls: %w", err),
 		)
 	}
 	return n, nil
