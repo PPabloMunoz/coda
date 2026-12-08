@@ -11,12 +11,14 @@ before upgrading and back up your database (see
 
 ### Added
 
-- External links on the release page: the Release panel lists the saved
-  release's MusicBrainz URL relationships (Discogs, AllMusic, official
-  homepage, streaming, …) as outbound links next to the MusicBrainz link.
+- External links in the release-group hero: the hero links row lists the
+  saved release's MusicBrainz URL relationships (Discogs, AllMusic, official
+  homepage, streaming, …) as outbound links next to two MusicBrainz links —
+  "Release group" for the group and "Release" for the saved edition.
   Links to known services (Spotify, Deezer, Apple Music, Tidal, Qobuz,
   YouTube, Bandcamp, …) render with the brand-coloured service icon and name,
-  matched by link hostname. Release responses carry a `urls` array of
+  matched by link hostname. The Release card is gone: the release date moved
+  into the hero facts row. Release responses carry a `urls` array of
   `{type, url}` stored at import/switch time; releases imported earlier
   gain links on the next discography refresh or release switch.
 - Delete an unlinked file from its details page: **Delete file**

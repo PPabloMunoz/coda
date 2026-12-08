@@ -18,7 +18,6 @@ import {
   formatBytes,
   plural,
   typeLabel,
-  yearOf,
 } from './format.js';
 import {
   byId,
@@ -246,12 +245,11 @@ function initReleaseGroupPage() {
   const heroArt = byId('hero-art');
   const title = byId('title');
   const credit = byId('credit');
-  const groupMb = byId('group-mb');
-  const groupMbRow = byId('group-mb-row');
+  const extLinks = byId('ext-links');
   const actions = byId('actions');
   const typeNode = byId('type');
-  const savedStatus = byId('saved-status');
-  const releasePanel = byId('release-panel');
+  const releaseDate = byId('release-date');
+  const noRelease = byId('no-release');
   const tracksSection = byId('tracks-section');
   const tracksMeta = byId('tracks-meta');
   const tracksWrap = byId('tracks-wrap');
@@ -1025,6 +1023,68 @@ function initReleaseGroupPage() {
     content.hidden = true;
   }
 
+  // Builds the hero outbound-links row: the release-group MusicBrainz
+  // link first, then — when a release is saved — the release MusicBrainz
+  // link plus the release's external URL relationships (Discogs,
+  // AllMusic, streaming, …). Both MusicBrainz links keep the logo; the
+  // text labels tell them apart. Non-http(s) targets are never rendered.
+  function renderHeroLinks(group, release) {
+    clear(extLinks);
+    extLinks.append(
+      mbLogoLink(
+        mbUrl.releaseGroup(group.id),
+        'ext-link',
+        `Open ${group.title} on MusicBrainz`,
+        'Release group',
+      ),
+    );
+    if (release) {
+      const separator = el('span', '', '·');
+      separator.setAttribute('aria-hidden', 'true');
+      extLinks.append(separator);
+      extLinks.append(
+        mbLogoLink(
+          mbUrl.release(release.id),
+          'ext-link',
+          `Open ${release.title} on MusicBrainz`,
+          'Release',
+        ),
+      );
+      const urls = (release.urls ?? []).filter(
+        (entry) =>
+          entry && /^https?:\/\//i.test((entry.url ?? '').trim()),
+      );
+      for (const entry of urls) {
+        const href = entry.url.trim();
+        // A known service host overrides the relation-type label, so a
+        // `free streaming` relation at open.spotify.com reads as Spotify.
+        const service = releaseServiceFor(href);
+        const dot = el('span', '', '·');
+        dot.setAttribute('aria-hidden', 'true');
+        extLinks.append(dot);
+        const anchor = externalLink(
+          href,
+          service ? '' : releaseLinkLabel(entry.type),
+          'ext-link',
+        );
+        if (service) {
+          const icon = document.createElement('img');
+          icon.src = service.icon;
+          icon.alt = '';
+          icon.width = 14;
+          icon.height = 14;
+          icon.className = 'ext-icon';
+          icon.setAttribute('aria-hidden', 'true');
+          anchor.append(icon);
+          anchor.append(el('span', '', service.label));
+        }
+        anchor.title = href;
+        extLinks.append(anchor);
+      }
+    }
+    extLinks.hidden = false;
+  }
+
   function renderRelease(release, group) {
     currentRelease = release;
     const hasRelease = Boolean(release);
@@ -1042,90 +1102,32 @@ function initReleaseGroupPage() {
       }
     }
 
+    renderHeroLinks(group, release);
+
     if (!release) {
-      savedStatus.textContent = 'None';
+      releaseDate.textContent = '—';
       trackTotal.textContent = '—';
       tracksSection.hidden = true;
-      releasePanel.replaceChildren(
+      noRelease.replaceChildren(
         emptyState(
           'No release saved for this group',
           'The discography import may still be running. Refresh in a moment.',
         ),
       );
+      noRelease.hidden = false;
       return;
     }
 
-    const year = yearOf(release.date);
-    savedStatus.textContent = year || 'Saved';
-
-    const panel = el('div', 'release-panel');
-    const body = el('div', 'release-panel__body');
-    body.append(
-      el(
-        'p',
-        'eyebrow',
-        release.status ? typeLabel(release.status) : 'Release',
-      ),
-    );
-    if (release.date) {
-      body.append(el('p', 'muted', `Released ${release.date}`));
-    }
-    const extRow = el('p', 'ext-links');
-    extRow.append(
-      mbLogoLink(
-        mbUrl.release(release.id),
-        'ext-link',
-        `Open ${release.title} on MusicBrainz`,
-        'MusicBrainz',
-      ),
-    );
-    // External links stored from MusicBrainz URL relationships
-    // (Discogs, AllMusic, official homepage, …). Non-http(s) targets are
-    // never rendered.
-    const urls = (release.urls ?? []).filter(
-      (entry) =>
-        entry && /^https?:\/\//i.test((entry.url ?? '').trim()),
-    );
-    for (const entry of urls) {
-      const href = entry.url.trim();
-      // A known service host overrides the relation-type label, so a
-      // `free streaming` relation at open.spotify.com reads as Spotify.
-      const service = releaseServiceFor(href);
-      const separator = el('span', '', '·');
-      separator.setAttribute('aria-hidden', 'true');
-      extRow.append(separator);
-      const anchor = externalLink(
-        href,
-        service ? '' : releaseLinkLabel(entry.type),
-        'ext-link',
-      );
-      if (service) {
-        const icon = document.createElement('img');
-        icon.src = service.icon;
-        icon.alt = '';
-        icon.width = 14;
-        icon.height = 14;
-        icon.className = 'ext-icon';
-        icon.setAttribute('aria-hidden', 'true');
-        anchor.append(icon);
-        anchor.append(el('span', '', service.label));
-      }
-      anchor.title = href;
-      extRow.append(anchor);
-    }
-    body.append(extRow);
-
-    panel.append(body);
-    releasePanel.replaceChildren(panel);
+    noRelease.hidden = true;
+    clear(noRelease);
+    releaseDate.textContent = release.date || '—';
 
     const tracks = release.tracks ?? [];
     const linked = tracks.filter(
       (track) => (track.files?.length ?? 0) > 0,
     ).length;
     trackTotal.textContent =
-      tracks.length > 0
-        ? `${linked} / ${plural(tracks.length, 'track')}`
-        : '—';
+      tracks.length > 0 ? `${linked} / ${tracks.length}` : '—';
     tracksMeta.textContent =
       tracks.length > 0 ? plural(tracks.length, 'track') : '';
     tracksSection.hidden = false;
@@ -1187,7 +1189,7 @@ function initReleaseGroupPage() {
 
       const release = await api.getReleaseByGroup(group.id, true);
       // Set before the hero renders so the source badge can load; the
-      // release panel re-affirms it below.
+      // hero links row renders it below.
       currentRelease = release;
 
       document.title = `${group.title} · Coda`;
@@ -1219,12 +1221,6 @@ function initReleaseGroupPage() {
       renderHeroCover();
       title.textContent = group.title;
       credit.replaceChildren(creditFragment(group.credit));
-      groupMb.href = mbUrl.releaseGroup(group.id);
-      groupMb.setAttribute(
-        'aria-label',
-        `Open ${group.title} on MusicBrainz`,
-      );
-      groupMbRow.hidden = false;
       typeNode.textContent = typeLabel(group.type);
       const switchButton = el(
         'button',

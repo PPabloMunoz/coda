@@ -1638,21 +1638,6 @@ select {
 	font-size: 0.8rem;
 }
 
-.release-panel {
-	padding: 1.1rem 1.2rem;
-	border: 1px solid var(--line-soft);
-	border-radius: 12px;
-	background: var(--panel);
-}
-
-.release-panel__body {
-	min-width: 0;
-}
-
-.release-panel__body > .ext-links {
-	margin-top: 0.7rem;
-}
-
 .disc-section + .disc-section {
 	margin-top: 1.5rem;
 }
@@ -3344,7 +3329,6 @@ dialog[open] {
 	.rg-grid > *,
 	.file-list > *,
 	.stat-row > *,
-	.release-panel,
 	.table-wrap,
 	.toolbar,
 	.detail-hero,
