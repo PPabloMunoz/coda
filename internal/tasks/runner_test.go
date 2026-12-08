@@ -158,3 +158,58 @@ func TestScanRootsGuardsPrune(t *testing.T) {
 		t.Errorf("remaining path = %q, want missing-root row", got)
 	}
 }
+
+// TestFinishRelinkSuccess closes the run as done: the live task finished
+// before its timeout, so counts fold and the button can go idle.
+func TestFinishRelinkSuccess(t *testing.T) {
+	r, _, q := newTestRunner(t)
+	q.BeginRefreshTags(RefreshScopeReleaseGroup, "group-1", map[string]int{"rel-a": 1})
+	q.StartRelinkRelease("rel-a")
+
+	r.finishRelink(context.Background(), context.Background(), "rel-a", RelinkStats{Processed: 1, Relinked: 1})
+
+	if got := q.RefreshTagsStatus(RefreshScopeReleaseGroup, "group-1").State; got != ScanDone {
+		t.Errorf("state = %q, want done", got)
+	}
+}
+
+// TestFinishRelinkTimeoutFailsRun closes the run as failed when the relink
+// times out while the server keeps running: the task left the queue, so
+// staying queued/running would spin the refresh button over an empty queue.
+func TestFinishRelinkTimeoutFailsRun(t *testing.T) {
+	r, _, q := newTestRunner(t)
+	q.BeginRefreshTags(RefreshScopeReleaseGroup, "group-1", map[string]int{"rel-a": 1})
+	q.StartRelinkRelease("rel-a")
+
+	sctx, cancel := context.WithCancel(context.Background())
+	cancel() // simulates the relink timeout firing mid-task
+	r.finishRelink(context.Background(), sctx, "rel-a", RelinkStats{Processed: 1})
+
+	status := q.RefreshTagsStatus(RefreshScopeReleaseGroup, "group-1")
+	if status.State != ScanFailed {
+		t.Fatalf("state = %q, want failed after timeout", status.State)
+	}
+	if status.Error == "" {
+		t.Error("error is empty, want the timeout message")
+	}
+}
+
+// TestFinishRelinkShutdownStaysRunning leaves the run active when the
+// interrupt comes from shutdown: the process is exiting and the durable
+// task row is recovered on restart.
+func TestFinishRelinkShutdownStaysRunning(t *testing.T) {
+	r, _, q := newTestRunner(t)
+	q.BeginRefreshTags(RefreshScopeReleaseGroup, "group-1", map[string]int{"rel-a": 1})
+	q.StartRelinkRelease("rel-a")
+
+	base, cancel := context.WithCancel(context.Background())
+	cancel()
+	r.baseCtx = base
+	sctx, stop := context.WithCancel(context.Background())
+	stop()
+	r.finishRelink(context.Background(), sctx, "rel-a", RelinkStats{Processed: 1})
+
+	if got := q.RefreshTagsStatus(RefreshScopeReleaseGroup, "group-1").State; got != ScanRunning {
+		t.Errorf("state = %q, want running (shutdown interrupts recover on restart)", got)
+	}
+}

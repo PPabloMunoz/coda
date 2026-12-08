@@ -944,6 +944,13 @@ function initReleaseGroupPage() {
           );
           void load();
           return;
+        } else {
+          // Idle (e.g. the server restarted mid-run and the memory-only
+          // status is gone): release the button instead of spinning until
+          // the poll cap.
+          stopRefreshTagsWatch();
+          setBusy(button, false);
+          return;
         }
       } catch {
         failures += 1;
@@ -1092,14 +1099,6 @@ function initReleaseGroupPage() {
     if (heroSwitchButton) heroSwitchButton.hidden = !hasRelease;
     if (heroRefreshTagsButton) {
       heroRefreshTagsButton.hidden = !hasRelease;
-      if (hasRelease) {
-        const tracks = release.tracks ?? [];
-        const linkedFiles = tracks.reduce(
-          (sum, track) => sum + (track.files?.length ?? 0),
-          0,
-        );
-        heroRefreshTagsButton.disabled = linkedFiles === 0;
-      }
     }
 
     renderHeroLinks(group, release);

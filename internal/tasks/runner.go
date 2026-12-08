@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/ppablomunoz/coda/internal/artwork"
@@ -32,6 +33,10 @@ type Runner struct {
 
 // defaultScanTimeout is the scan bound when no timeout is configured.
 const defaultScanTimeout = 10 * time.Minute
+
+// relinkTimeout bounds one release tag-rewrite task. A release that exceeds
+// it fails its refresh runs instead of leaving them queued/running forever.
+const relinkTimeout = 10 * time.Minute
 
 // defaultAutolinkWorkers is the file-rewrite parallelism when none is
 // configured. Two workers overlap slow-filesystem copies while keeping
@@ -144,17 +149,13 @@ func (r *Runner) exec(ctx context.Context, t Task) {
 		defer cancel()
 		r.clearReleaseCover(sctx, t.ID)
 	case TaskRelinkRelease:
-		sctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		sctx, cancel := context.WithTimeout(ctx, relinkTimeout)
 		defer cancel()
 		r.queue.StartRelinkRelease(t.ID)
 		stats := r.relinkRelease(sctx, t.ID, func(processed int) {
 			r.queue.RelinkProgress(t.ID, processed)
 		})
-		if sctx.Err() == nil && !r.shuttingDown() {
-			r.queue.FinishRelinkRelease(t.ID, stats)
-		} else {
-			r.log.Warnf("relink release %q interrupted by shutdown, refresh status stays running", t.ID)
-		}
+		r.finishRelink(ctx, sctx, t.ID, stats)
 	case TaskPrefetchCover:
 		sctx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
@@ -166,6 +167,29 @@ func (r *Runner) exec(ctx context.Context, t Task) {
 	default:
 		r.log.Warnf("task unknown key %q, skipping", t.Key)
 	}
+}
+
+// finishRelink closes the observable refresh runs for a relink task:
+// success finishes them, a live timeout fails them with a timeout error,
+// and a shutdown interrupt leaves them running (the process is exiting and
+// the memory-only status goes with it; the durable task row is recovered on
+// restart).
+func (r *Runner) finishRelink(ctx, sctx context.Context, releaseID string, stats RelinkStats) {
+	if sctx.Err() == nil && !r.shuttingDown() {
+		r.queue.FinishRelinkRelease(releaseID, stats)
+		return
+	}
+	if r.shuttingDown() || ctx.Err() != nil {
+		r.log.Warnf("relink release %q interrupted by shutdown, refresh status stays running", releaseID)
+		return
+	}
+	err := sctx.Err()
+	if err == nil {
+		err = context.DeadlineExceeded
+	}
+	timeoutErr := fmt.Errorf("relink release %q timed out after %s: %w", releaseID, relinkTimeout, err)
+	r.queue.FailRelinkRelease(releaseID, stats, timeoutErr)
+	r.log.Errorf("relink release %q failed: %v", releaseID, timeoutErr)
 }
 
 // scanRoots walks configured roots, syncs DB rows by path in streamed

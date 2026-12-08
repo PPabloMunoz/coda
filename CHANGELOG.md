@@ -147,6 +147,16 @@ before upgrading and back up your database (see
   is preselected before the track step renders, so the row shows selected
   and **Link file** is ready without re-picking.
 - Punctuation-only track titles link instead of failing with `INTERNAL_ERROR`: a name that sanitizes away entirely (e.g. `?`) falls back to `_` in the filename while tags keep the real title.
+- Tag-refresh runs no longer spin the **Refresh tags** button over an empty
+  queue: a relink that exceeds its 10-minute bound now ends its runs as
+  failed (with the timeout in the status) instead of leaving them
+  `queued`/`running` forever, and refreshes with nothing to do no longer
+  leave a queued placeholder behind. The button also releases on `idle`
+  (e.g. after a restart mid-run) instead of polling to the cap.
+- **Refresh tags** stays clickable when a release or artist has no linked
+  files: instead of rendering faded/disabled (easily mistaken for a stuck
+  busy state), pressing it answers "No linked files to refresh." with
+  nothing queued.
 
 ## [0.3.1] - 2026-11-28
 

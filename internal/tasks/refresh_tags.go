@@ -22,7 +22,9 @@ func refreshRunKey(scope, targetID string) string {
 // releases maps each release to refresh to its linked file count. A queued
 // or running run is returned untouched with started=false so a repeated
 // press neither resets progress nor duplicates work; otherwise a fresh
-// queued run is recorded with started=true.
+// queued run is recorded with started=true. An empty release map records a
+// terminal done run: there is no task that could finish a queued run, and
+// a queued placeholder would dedupe every later press forever.
 func (q *Queue) BeginRefreshTags(scope, targetID string, releases map[string]int) (RefreshTagsStatus, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -43,6 +45,21 @@ func (q *Queue) BeginRefreshTags(scope, targetID string, releases map[string]int
 		total += files
 	}
 	now := time.Now().UTC()
+	if len(releases) == 0 {
+		run := &refreshRun{
+			status: RefreshTagsStatus{
+				Scope:      scope,
+				TargetID:   targetID,
+				State:      ScanDone,
+				QueuedAt:   &now,
+				StartedAt:  &now,
+				FinishedAt: &now,
+			},
+			pending: pending,
+		}
+		q.refreshRuns[key] = run
+		return run.status, true
+	}
 	run := &refreshRun{
 		status: RefreshTagsStatus{
 			Scope:    scope,
@@ -116,10 +133,36 @@ func (q *Queue) RelinkProgress(releaseID string, processed int) {
 	}
 }
 
+// foldRelinkStatsLocked accumulates one release's outcome into a run.
+// Callers hold q.mu and update pending/filesDone around it.
+func foldRelinkStatsLocked(run *refreshRun, stats RelinkStats) {
+	run.status.Relinked += stats.Relinked
+	run.status.Moved += stats.Moved
+	run.status.SkippedConflict += stats.Skipped
+	run.status.FailedCount += stats.Failed
+}
+
+// finishRefreshRunLocked stamps a run terminal: failed when it carries a
+// task-level error, done otherwise. Callers hold q.mu with pending empty.
+func finishRefreshRunLocked(run *refreshRun, now time.Time) {
+	run.status.FinishedAt = &now
+	if run.status.StartedAt != nil {
+		run.status.DurationMs = now.Sub(*run.status.StartedAt).Milliseconds()
+	} else if run.status.QueuedAt != nil {
+		run.status.DurationMs = now.Sub(*run.status.QueuedAt).Milliseconds()
+	}
+	if run.status.Error != "" {
+		run.status.State = ScanFailed
+	} else {
+		run.status.State = ScanDone
+	}
+}
+
 // FinishRelinkRelease folds one release's outcome into every active run
 // waiting on it. When a run's last release finishes it moves to done with a
-// finish timestamp. Counts use the recorded file totals so a finished run
-// always reconciles Files with Total.
+// finish timestamp (or failed when an earlier release recorded a task-level
+// error via FailRelinkRelease). Counts use the recorded file totals so a
+// finished run always reconciles Files with Total.
 func (q *Queue) FinishRelinkRelease(releaseID string, stats RelinkStats) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -137,18 +180,47 @@ func (q *Queue) FinishRelinkRelease(releaseID string, stats RelinkStats) {
 		run.filesDone += count
 		run.status.Files = run.filesDone
 		run.status.ReleasesDone++
-		run.status.Relinked += stats.Relinked
-		run.status.Moved += stats.Moved
-		run.status.SkippedConflict += stats.Skipped
-		run.status.FailedCount += stats.Failed
+		foldRelinkStatsLocked(run, stats)
 		if len(run.pending) == 0 {
-			run.status.State = ScanDone
-			run.status.FinishedAt = &now
-			if run.status.StartedAt != nil {
-				run.status.DurationMs = now.Sub(*run.status.StartedAt).Milliseconds()
-			} else if run.status.QueuedAt != nil {
-				run.status.DurationMs = now.Sub(*run.status.QueuedAt).Milliseconds()
-			}
+			finishRefreshRunLocked(run, now)
+		}
+	}
+}
+
+// FailRelinkRelease folds one release's partial outcome into every active
+// run waiting on it and marks runs with nothing left pending as failed with
+// the task-level error. Runs still waiting on other releases stay active
+// with the error recorded, so the run ends failed once the rest finish.
+// A task-level failure (e.g. the relink timeout) must always close the run:
+// otherwise the status stays queued/running forever after its task left the
+// queue and the refresh button spins over an empty queue.
+func (q *Queue) FailRelinkRelease(releaseID string, stats RelinkStats, err error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	now := time.Now().UTC()
+	for _, run := range q.refreshRuns {
+		if run.status.State != ScanQueued && run.status.State != ScanRunning {
+			continue
+		}
+		count, ok := run.pending[releaseID]
+		if !ok {
+			continue
+		}
+		delete(run.pending, releaseID)
+		run.filesDone += count
+		run.status.Files = run.filesDone
+		run.status.ReleasesDone++
+		foldRelinkStatsLocked(run, stats)
+		if msg != "" {
+			run.status.Error = msg
+		}
+		if len(run.pending) == 0 {
+			finishRefreshRunLocked(run, now)
 		}
 	}
 }
