@@ -9,6 +9,8 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-09
+
 ### Added
 
 - External links on the artist page: the hero links row lists the
@@ -70,14 +72,6 @@ before upgrading and back up your database (see
   the single SQLite connection still serializes the short DB queries while
   the slow filesystem copies and TagLib rewrites overlap. Shown in
   `coda --check-config`.
-- Cover and artist-photo images are normalized on save: every provider
-  image, URL import, and file upload is downscaled to 1200px on the longest
-  side (never upscaled), flattened onto white, and stored as JPEG quality
-  85. The cache holds one small JPEG per release/artist instead of the
-  multi-MB provider original, and the same compact bytes are embedded as
-  the front cover of linked files. A `GET` that lazily fetches provider art
-  for an already-linked release now queues the background re-embed, so the
-  new cover reaches the audio files without a manual refresh.
 - Refresh tags for a whole release group: the release-group page offers
   **Refresh tags…** (`POST /api/v1/release-groups/:id/refresh-tags`,
   `202` with `{"release_id", "files"}`), which queues one background task
@@ -95,6 +89,18 @@ before upgrading and back up your database (see
   deep-linkable). Groups store a `created_at` timestamp on first insert;
   re-imports and release switches never change it, and existing rows are
   backfilled with the migration time (used for ordering only).
+- Artist photos fall back to iTunes: the photo fetcher tries Deezer, then
+  the iTunes Search API, then Wikimedia Commons, so artists missing from
+  Deezer still get a photo without a manual upload. The hero source badge
+  reports the new `itunes` source via `GET /artists/:id/cover/meta`.
+- Skip or restore release groups without deleting them: the artist page
+  offers a per-group toggle (`PATCH /api/v1/release-groups/:id/active`)
+  that excludes the group from linked/total track counts while keeping
+  its rows and links. Skipped groups render gray under a Skipped bucket
+  and restore with one press.
+- Search inputs have a clear button: the topbar search, release-group
+  filters, and picker searches show an × that empties the field and
+  restores the full list.
 
 ### Changed
 
@@ -109,16 +115,6 @@ before upgrading and back up your database (see
   warning per file instead of two where chown is denied (e.g. squashed
   NFS). Tag+cover application is atomic together; rollback semantics are
   unchanged.
-- Cover and artist-photo responses stream the cached file from disk
-  (`http.ServeContent`) instead of loading it into memory, with
-  `Accept-Ranges: bytes` and `206 Partial Content` support for `Range`
-  requests.
-- Cover and artist-photo failure logs now include the real cause chain
-  instead of only the client-safe message. Failed provider chains log
-  every provider attempted and its outcome, HTTP error lines name the
-  release/artist from the request path, stale-file recovery records what
-  was dropped, and explicit refreshes/uploads/deletes log completion.
-  Normal `404` cover misses now log only at debug level.
 - Tag refreshes and cover embed/clear tasks rewrite their files in
   parallel with the scan auto-link worker pool (`autolink_workers`,
   default 2, `1` is serial): each queued release fans out over its files
@@ -166,6 +162,51 @@ before upgrading and back up your database (see
   files: instead of rendering faded/disabled (easily mistaken for a stuck
   busy state), pressing it answers "No linked files to refresh." with
   nothing queued.
+- MP3 `TXXX` frames carrying MusicBrainz IDs are written UTF-8-encoded so
+  TagLib reads them back on re-scan (previously they came back unreadable,
+  breaking stored tag evidence for linked MP3s).
+
+## [0.3.3] - 2026-11-28
+
+### Added
+
+- Cover and artist-photo images are normalized on save: every provider
+  image, URL import, and file upload is downscaled to 1200px on the longest
+  side (never upscaled), flattened onto white, and stored as JPEG quality
+  85. The cache holds one small JPEG per release/artist instead of the
+  multi-MB provider original, and the same compact bytes are embedded as
+  the front cover of linked files. A `GET` that lazily fetches provider art
+  for an already-linked release now queues the background re-embed, so the
+  new cover reaches the audio files without a manual refresh.
+
+### Changed
+
+- Cover and artist-photo failure logs now include the real cause chain
+  instead of only the client-safe message. Failed provider chains log
+  every provider attempted and its outcome, HTTP error lines name the
+  release/artist from the request path, stale-file recovery records what
+  was dropped, and explicit refreshes/uploads/deletes log completion.
+  Normal `404` cover misses now log only at debug level.
+
+## [0.3.2] - 2026-11-28
+
+### Changed
+
+- Cover and artist-photo responses stream the cached file from disk
+  (`http.ServeContent`) instead of loading it into memory, with
+  `Accept-Ranges: bytes` and `206 Partial Content` support for `Range`
+  requests.
+- Faster covers and scans for large libraries: cover endpoints serve from
+  one cached-row lookup instead of loading the full release (tracks,
+  group, credits) per image request, and scan tag reads parse across 4
+  workers per 500-file chunk — still aggregated in walk order, so logs
+  match a serial run.
+
+### Fixed
+
+- Release counts and track file lists hide files under inactive (removed)
+  roots, matching the file lists: removing a root from config no longer
+  leaves its files visible on release pages.
 
 ## [0.3.1] - 2026-11-28
 
@@ -406,7 +447,10 @@ before upgrading and back up your database (see
   writes, cover art and artist photos, embedded web UI, background task
   queue and scheduler, release automation.
 
-[Unreleased]: https://github.com/PPabloMunoz/coda/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/PPabloMunoz/coda/compare/v0.3.4...HEAD
+[0.3.4]: https://github.com/PPabloMunoz/coda/compare/v0.3.3...v0.3.4
+[0.3.3]: https://github.com/PPabloMunoz/coda/compare/v0.3.2...v0.3.3
+[0.3.2]: https://github.com/PPabloMunoz/coda/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/PPabloMunoz/coda/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/PPabloMunoz/coda/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/PPabloMunoz/coda/compare/v0.1.2...v0.2.0
