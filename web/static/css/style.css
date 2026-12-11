@@ -2061,6 +2061,10 @@ dialog[open] {
 	cursor: default;
 }
 
+.pick.artist-result {
+	grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+
 .artist-result .btn {
 	white-space: nowrap;
 }

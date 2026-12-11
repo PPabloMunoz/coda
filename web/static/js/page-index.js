@@ -4,6 +4,7 @@
 import {
   api,
   extractMbid,
+  mbUrl,
   normMbid,
   MBID_RE,
 } from './api.js';
@@ -18,6 +19,7 @@ import {
   setFormStatus,
   skeletonGrid,
   artistAvatar,
+  mbLogoLink,
   toast,
 } from './ui.js';
 
@@ -141,13 +143,19 @@ function initArtistsPage() {
         .join(' · ');
       if (meta) main.append(el('span', 'pick__meta', meta));
 
+      const mbLink = mbLogoLink(
+        mbUrl.artist(item.id),
+        'pick__ext',
+        `Open ${item.name} on MusicBrainz`,
+      );
+
       const add = el('button', 'btn btn--sm btn--primary', 'Add');
       add.type = 'button';
       add.addEventListener('click', () => {
         void addArtistById(item.id, item.name, add);
       });
 
-      row.append(art, main, add);
+      row.append(art, main, mbLink, add);
       fragment.append(row);
     }
     artistResults.append(fragment);
