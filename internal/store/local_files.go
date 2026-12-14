@@ -889,7 +889,7 @@ func (st *Store) upsertChunkTx(ctx context.Context, scanStart string, unchanged,
 	defer func() { _ = tx.Rollback() }()
 
 	if len(unchanged) > 0 {
-		if err := execUpsert(ctx, tx, scanStart, unchanged, false, false); err != nil {
+		if err := execBumpScannedAt(ctx, tx, scanStart, unchanged); err != nil {
 			return err
 		}
 	}
@@ -907,6 +907,31 @@ func (st *Store) upsertChunkTx(ctx context.Context, scanStart string, unchanged,
 		return apperrors.Wrap(
 			apperrors.ErrInternal,
 			fmt.Errorf("commit sync local files: %w", err),
+		)
+	}
+	return nil
+}
+
+// execBumpScannedAt touches scanned_at for settled rows in one UPDATE.
+// Unchanged rows already match the stored row on every other column (same
+// path, size, and mtime — that is what "unchanged" means), so unlike the
+// full upsert below this binds only the timestamp plus one path per row
+// instead of the whole 11-column VALUES list. Rows deleted concurrently
+// between the known-files query and this update are simply not touched;
+// prune then has nothing to delete.
+func execBumpScannedAt(ctx context.Context, tx *sql.Tx, scanStart string, rows []chunkRow) error {
+	args := make([]any, 0, len(rows)+1)
+	args = append(args, scanStart)
+	for _, r := range rows {
+		args = append(args, r.path)
+	}
+	if _, err := tx.ExecContext(ctx,
+		"UPDATE local_files SET scanned_at = ? WHERE path IN ("+placeholders(len(rows))+")",
+		args...,
+	); err != nil {
+		return apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("bump scanned_at %d files: %w", len(rows), err),
 		)
 	}
 	return nil
