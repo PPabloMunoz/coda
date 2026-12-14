@@ -21,12 +21,12 @@ var (
 
 type Scheduler struct {
 	queue *Queue
-	log   *utils.Logger
+	log   utils.Logger
 }
 
 // NewScheduler returns a Scheduler enqueueing periodic scan/prune/delete work.
-func NewScheduler(q *Queue, log *utils.Logger) *Scheduler {
-	return &Scheduler{queue: q, log: log}
+func NewScheduler(q *Queue, log utils.Logger) *Scheduler {
+	return &Scheduler{queue: q, log: utils.OrNoop(log)}
 }
 
 // Start ticks every 6h (scan), 24h (prune), 7d (delete inactive), and every
@@ -34,13 +34,11 @@ func NewScheduler(q *Queue, log *utils.Logger) *Scheduler {
 func (s *Scheduler) Start(ctx context.Context) {
 	nextRefresh := nextWeeklyRun(time.Now(), refreshDiscographiesWeekday,
 		refreshDiscographiesHour, refreshDiscographiesMinute)
-	if s.log != nil {
-		s.log.Debugf(
-			"scheduler started (scan interval=%s prune interval=%s delete-inactive-artists interval=%s next discography refresh=%s)",
-			scanRootsInterval, pruneArtistsInterval, deleteInactiveArtistsInterval,
-			nextRefresh.Format(time.RFC3339),
-		)
-	}
+	s.log.Debugf(
+		"scheduler started (scan interval=%s prune interval=%s delete-inactive-artists interval=%s next discography refresh=%s)",
+		scanRootsInterval, pruneArtistsInterval, deleteInactiveArtistsInterval,
+		nextRefresh.Format(time.RFC3339),
+	)
 	scanTicker := time.NewTicker(scanRootsInterval)
 	defer scanTicker.Stop()
 	pruneTicker := time.NewTicker(pruneArtistsInterval)
@@ -55,32 +53,22 @@ func (s *Scheduler) Start(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-scanTicker.C:
-			if s.log != nil {
-				s.log.Debug("scheduler tick: enqueuing scan")
-			}
+			s.log.Debug("scheduler tick: enqueuing scan")
 			s.queue.EnqueueScan(false)
 		case <-pruneTicker.C:
-			if s.log != nil {
-				s.log.Debug("scheduler tick: enqueuing prune")
-			}
+			s.log.Debug("scheduler tick: enqueuing prune")
 			s.queue.EnqueuePrune()
 		case <-deleteInactiveArtistsTicker.C:
-			if s.log != nil {
-				s.log.Debug("scheduler tick: enqueuing deleting inactive artists")
-			}
+			s.log.Debug("scheduler tick: enqueuing deleting inactive artists")
 			s.queue.EnqueueDeleteInactiveArtists()
 		case <-refreshTimer.C:
-			if s.log != nil {
-				s.log.Debug("scheduler tick: enqueuing discography refresh")
-			}
+			s.log.Debug("scheduler tick: enqueuing discography refresh")
 			s.queue.EnqueueRefreshDiscographies()
 			nextRefresh = nextWeeklyRun(time.Now(), refreshDiscographiesWeekday,
 				refreshDiscographiesHour, refreshDiscographiesMinute)
 			refreshTimer.Reset(time.Until(nextRefresh))
-			if s.log != nil {
-				s.log.Debugf("scheduler next discography refresh=%s",
-					nextRefresh.Format(time.RFC3339))
-			}
+			s.log.Debugf("scheduler next discography refresh=%s",
+				nextRefresh.Format(time.RFC3339))
 		}
 	}
 }

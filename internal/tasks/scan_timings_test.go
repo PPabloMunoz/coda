@@ -11,7 +11,7 @@ import (
 	"github.com/ppablomunoz/coda/internal/utils"
 )
 
-func logForTest() *utils.Logger { return utils.NewWithWriter(io.Discard) }
+func logForTest() utils.Logger { return utils.NewWithWriter(io.Discard) }
 
 func newStoreAtPath(t *testing.T, dbPath string) *store.Store {
 	t.Helper()

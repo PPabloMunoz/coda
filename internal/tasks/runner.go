@@ -28,7 +28,7 @@ type Runner struct {
 	// baseCtx is the queue-run context from Start, used only to tell
 	// shutdown interruptions apart from live failures.
 	baseCtx context.Context
-	log     *utils.Logger
+	log     utils.Logger
 }
 
 // defaultScanTimeout is the scan bound when no timeout is configured.
@@ -49,9 +49,10 @@ const defaultAutolinkWorkers = 2
 const maxAutolinkWorkers = 8
 
 // NewRunner returns a Runner dispatching queued scan/import/prune work.
-func NewRunner(st *store.Store, mb *musicbrainz.Client, l *utils.Logger, q *Queue,
+func NewRunner(st *store.Store, mb *musicbrainz.Client, l utils.Logger, q *Queue,
 	art *artwork.Fetcher, coverDir string,
 ) *Runner {
+	l = utils.OrNoop(l)
 	return &Runner{
 		queue:           q,
 		st:              st,

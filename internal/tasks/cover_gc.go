@@ -25,8 +25,9 @@ import (
 // delete, or refresh cannot lose a live file. Best-effort: per-file
 // failures only log. Returns files removed.
 func PruneOrphanCovers(
-	ctx context.Context, st *store.Store, coverDir string, log *utils.Logger,
+	ctx context.Context, st *store.Store, coverDir string, log utils.Logger,
 ) int {
+	log = utils.OrNoop(log)
 	if coverDir == "" {
 		return 0
 	}
@@ -35,9 +36,7 @@ func PruneOrphanCovers(
 		if os.IsNotExist(err) {
 			return 0
 		}
-		if log != nil {
-			log.Warnf("cover GC dir %q: %s", coverDir, apperrors.LogDetail(err))
-		}
+		log.Warnf("cover GC dir %q: %s", coverDir, apperrors.LogDetail(err))
 		return 0
 	}
 	removed := 0
@@ -86,7 +85,7 @@ func PruneOrphanCovers(
 // pruneStaleCoverTemp removes one cover temp copy older than staleTempAge.
 // Fresh temps may belong to an in-flight fetch or upload and are left
 // alone. Reports whether the file was removed.
-func pruneStaleCoverTemp(full string, e os.DirEntry, log *utils.Logger) bool {
+func pruneStaleCoverTemp(full string, e os.DirEntry, log utils.Logger) bool {
 	info, err := e.Info()
 	if err != nil {
 		return false
@@ -98,14 +97,12 @@ func pruneStaleCoverTemp(full string, e os.DirEntry, log *utils.Logger) bool {
 		return false
 	}
 	if err := os.Remove(full); err != nil {
-		if !os.IsNotExist(err) && log != nil {
+		if !os.IsNotExist(err) {
 			log.Warnf("cover GC removing stale temp %q: %s", full, apperrors.LogDetail(err))
 		}
 		return false
 	}
-	if log != nil {
-		log.Infof("cover GC removed stale temp %q", full)
-	}
+	log.Infof("cover GC removed stale temp %q", full)
 	return true
 }
 
@@ -115,7 +112,7 @@ func pruneStaleCoverTemp(full string, e os.DirEntry, log *utils.Logger) bool {
 // extension (stale sibling from an earlier MIME). Reports whether a file
 // was removed.
 func pruneOrphanReleaseCover(
-	ctx context.Context, st *store.Store, full, releaseID, ext string, log *utils.Logger,
+	ctx context.Context, st *store.Store, full, releaseID, ext string, log utils.Logger,
 ) bool {
 	removed := false
 	err := WithReleaseCoverLock(releaseID, func() error {
@@ -141,16 +138,14 @@ func pruneOrphanReleaseCover(
 		}
 		if !strings.EqualFold(ext, "."+want) {
 			if rerr := os.Remove(full); rerr != nil && !os.IsNotExist(rerr) {
-				if log != nil {
-					log.Warnf("cover GC removing %q: %s", full, apperrors.LogDetail(rerr))
-				}
+				log.Warnf("cover GC removing %q: %s", full, apperrors.LogDetail(rerr))
 				return nil
 			}
 			removed = true
 		}
 		return nil
 	})
-	if err != nil && log != nil {
+	if err != nil {
 		log.Warnf("cover GC release %q: %s", releaseID, apperrors.LogDetail(err))
 	}
 	return removed
@@ -158,7 +153,7 @@ func pruneOrphanReleaseCover(
 
 // pruneOrphanArtistCover mirrors pruneOrphanReleaseCover for artist photos.
 func pruneOrphanArtistCover(
-	ctx context.Context, st *store.Store, full, coverDir, artistID, ext string, log *utils.Logger,
+	ctx context.Context, st *store.Store, full, coverDir, artistID, ext string, log utils.Logger,
 ) bool {
 	removed := false
 	err := WithArtistCoverLock(artistID, func() error {
@@ -182,16 +177,14 @@ func pruneOrphanArtistCover(
 		}
 		if !strings.EqualFold(ext, "."+want) {
 			if rerr := os.Remove(full); rerr != nil && !os.IsNotExist(rerr) {
-				if log != nil {
-					log.Warnf("cover GC removing %q: %s", full, apperrors.LogDetail(rerr))
-				}
+				log.Warnf("cover GC removing %q: %s", full, apperrors.LogDetail(rerr))
 				return nil
 			}
 			removed = true
 		}
 		return nil
 	})
-	if err != nil && log != nil {
+	if err != nil {
 		log.Warnf("cover GC artist %q: %s", artistID, apperrors.LogDetail(err))
 	}
 	return removed
@@ -199,10 +192,10 @@ func pruneOrphanArtistCover(
 
 // removeCoverFile deletes every cached file for a release (all
 // extensions). The per-release lock is held by the caller.
-func removeCoverFile(coverDir, releaseID string, log *utils.Logger) {
+func removeCoverFile(coverDir, releaseID string, log utils.Logger) {
 	matches, _ := filepath.Glob(filepath.Join(coverDir, releaseID+".*"))
 	for _, m := range matches {
-		if err := os.Remove(m); err != nil && !os.IsNotExist(err) && log != nil {
+		if err := os.Remove(m); err != nil && !os.IsNotExist(err) {
 			log.Warnf("cover GC removing %q: %s", m, apperrors.LogDetail(err))
 		}
 	}
@@ -210,10 +203,10 @@ func removeCoverFile(coverDir, releaseID string, log *utils.Logger) {
 
 // removeArtistCoverFile deletes every cached file for an artist (all
 // extensions). The per-artist lock is held by the caller.
-func removeArtistCoverFile(coverDir, artistID string, log *utils.Logger) {
+func removeArtistCoverFile(coverDir, artistID string, log utils.Logger) {
 	matches, _ := filepath.Glob(filepath.Join(coverDir, "artist-"+artistID+".*"))
 	for _, m := range matches {
-		if err := os.Remove(m); err != nil && !os.IsNotExist(err) && log != nil {
+		if err := os.Remove(m); err != nil && !os.IsNotExist(err) {
 			log.Warnf("cover GC removing %q: %s", m, apperrors.LogDetail(err))
 		}
 	}

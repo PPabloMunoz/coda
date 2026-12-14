@@ -75,7 +75,7 @@ type Config struct {
 	// FetchTimeout is the total deadline for one Fetch/FetchArtist call,
 	// covering the whole provider chain. <=0 defaults.
 	FetchTimeout time.Duration
-	Logger       *utils.Logger // optional; transient failures log at Warn
+	Logger       utils.Logger // optional (nil = noop); transient failures log at Warn
 }
 
 type Fetcher struct {
@@ -90,7 +90,7 @@ type Fetcher struct {
 	// sem bounds concurrent provider chains process-wide; every Fetch and
 	// FetchArtist holds one slot for its whole chain.
 	sem chan struct{}
-	log *utils.Logger
+	log utils.Logger
 }
 
 // errImageTooLarge is a control-flow signal, not an API error: download
@@ -211,7 +211,7 @@ func New(cfg Config) (*Fetcher, error) {
 		maxBytes:     cfg.MaxBytes,
 		fetchTimeout: cfg.FetchTimeout,
 		sem:          make(chan struct{}, cfg.Concurrency),
-		log:          cfg.Logger,
+		log:          utils.OrNoop(cfg.Logger),
 	}, nil
 }
 
@@ -580,13 +580,9 @@ func (f *Fetcher) FetchURL(ctx context.Context, rawURL string) (*Result, error) 
 }
 
 func (f *Fetcher) warnf(format string, args ...any) {
-	if f.log != nil {
-		f.log.Warnf(format, args...)
-	}
+	f.log.Warnf(format, args...)
 }
 
 func (f *Fetcher) debugf(format string, args ...any) {
-	if f.log != nil {
-		f.log.Debugf(format, args...)
-	}
+	f.log.Debugf(format, args...)
 }

@@ -15,7 +15,7 @@ var errTestRead = errors.New("test tag read failure")
 
 func itoa(i int) string { return strconv.Itoa(i) }
 
-func testBenchLog() *utils.Logger { return utils.NewWithWriter(io.Discard) }
+func testBenchLog() utils.Logger { return utils.NewWithWriter(io.Discard) }
 
 // TestSyncIncrementalSkipsTagReads is the #46 regression: a settled rescan
 // must not re-read tags. The first sync reads once to store evidence; the
