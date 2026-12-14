@@ -50,11 +50,20 @@ func LibraryTargetPath(root string, info *tags.LinkInfo, ext string) (string, er
 	}.Path()
 }
 
+// embedCoverStore is the store surface cover embedding uses: read the
+// cached-cover row and drop it when its file has vanished.
+type embedCoverStore interface {
+	GetCover(ctx context.Context, releaseID string) (*store.CoverParams, error)
+	DeleteCover(ctx context.Context, releaseID string) error
+}
+
+var _ embedCoverStore = (*store.Store)(nil)
+
 // EmbedCover stamps the cached release art into the audio file as its front
 // cover. No cached art — or a user-removed cover — is a no-op (scan never
 // blocks on the network); a present-but-unreadable cache surfaces as an
 // error like any other link step.
-func EmbedCover(ctx context.Context, st *store.Store, coverDir, filePath, releaseID string) error {
+func EmbedCover(ctx context.Context, st embedCoverStore, coverDir, filePath, releaseID string) error {
 	img, ok, err := resolveCoverBytes(ctx, st, coverDir, releaseID)
 	if err != nil {
 		return err
@@ -71,7 +80,7 @@ func EmbedCover(ctx context.Context, st *store.Store, coverDir, filePath, releas
 // present-but-unreadable cache surfaces as an error like any other link
 // step. Split from EmbedCover so the link pipeline can write tags and cover
 // in one atomic rewrite instead of two.
-func resolveCoverBytes(ctx context.Context, st *store.Store, coverDir, releaseID string) (img []byte, ok bool, err error) {
+func resolveCoverBytes(ctx context.Context, st embedCoverStore, coverDir, releaseID string) (img []byte, ok bool, err error) {
 	row, err := st.GetCover(ctx, releaseID)
 	if err != nil {
 		if apperrors.Is(err, apperrors.ErrNotFound) {

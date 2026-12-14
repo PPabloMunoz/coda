@@ -20,7 +20,7 @@ import (
 // provider miss does the same until its retry time. A nil fetcher disables
 // fetching: the existing cache still serves, a miss answers ErrNotFound.
 // Display-only: artist photos are never embedded into audio files.
-func EnsureArtistCover(ctx context.Context, st *store.Store, art coverFetcher, log utils.Logger,
+func EnsureArtistCover(ctx context.Context, st artistCoverStore, art coverFetcher, log utils.Logger,
 	coverDir, artistID, artistName string,
 ) (*store.ArtistCoverParams, error) {
 	log = utils.OrNoop(log)
@@ -91,7 +91,7 @@ func EnsureArtistCover(ctx context.Context, st *store.Store, art coverFetcher, l
 // miss returns without touching the existing row or files, so the previous
 // upload or cached photo survives. The whole fetch+save holds the
 // per-artist lock so concurrent uploads, deletes, and refreshes serialize.
-func RefreshArtistCover(ctx context.Context, st *store.Store, art coverFetcher, log utils.Logger,
+func RefreshArtistCover(ctx context.Context, st artistCoverStore, art coverFetcher, log utils.Logger,
 	coverDir, artistID, artistName string,
 ) (*store.ArtistCoverParams, error) {
 	log = utils.OrNoop(log)
@@ -138,7 +138,7 @@ func RefreshArtistCover(ctx context.Context, st *store.Store, art coverFetcher, 
 // normalized first (max 1200px JPEG), so raw uploads — the one path that
 // bypasses the fetcher — land in the same compact form as provider
 // photos; fetcher results pass through unchanged.
-func SaveArtistCover(ctx context.Context, st *store.Store, coverDir, artistID string,
+func SaveArtistCover(ctx context.Context, st artistCoverStore, coverDir, artistID string,
 	res *artwork.Result,
 ) error {
 	if res == nil || len(res.Bytes) == 0 {
