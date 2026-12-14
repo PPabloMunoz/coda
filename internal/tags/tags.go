@@ -63,9 +63,9 @@ type Snapshot struct {
 	ReleaseCountry string
 }
 
-// Read is the package-level convenience over TaglibReader.
+// Read parses path's tags on a pooled TagLib WASM instance (see wasm.go).
 func Read(path string) (*Snapshot, error) {
-	raw, err := taglib.ReadTags(path)
+	raw, err := readTagsPooled(path)
 	if err != nil {
 		return nil, fmt.Errorf("tags: read %q: %w", path, err)
 	}

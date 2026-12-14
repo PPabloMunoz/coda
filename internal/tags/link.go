@@ -116,14 +116,14 @@ func WriteTags(path string, tags map[string][]string) error {
 // ownership preservation instead of two.
 func WriteTagsAndCover(path string, tags map[string][]string, img []byte) error {
 	return mutate(path, func(tmp string) error {
-		if err := taglib.WriteTags(tmp, tags, 0); err != nil {
+		if err := writeTagsPooled(tmp, tags, 0); err != nil {
 			return fmt.Errorf("tags: write %q: %w", path, err)
 		}
 		if err := normalizeMP3TXXX(tmp); err != nil {
 			return fmt.Errorf("tags: write %q: %w", path, err)
 		}
 		if len(img) > 0 {
-			if err := taglib.WriteImage(tmp, img); err != nil {
+			if err := writeImagePooled(tmp, img); err != nil {
 				return fmt.Errorf("tags: write cover %q: %w", path, err)
 			}
 		}
@@ -136,14 +136,14 @@ func WriteTagsAndCover(path string, tags map[string][]string, img []byte) error 
 // path that replaces it atomically.
 func ClearTags(path string) error {
 	return mutate(path, func(tmp string) error {
-		raw, err := taglib.ReadTags(tmp)
+		raw, err := readTagsPooled(tmp)
 		if err != nil {
 			return fmt.Errorf("tags: read %q: %w", path, err)
 		}
 		for _, k := range LinkKeys() {
 			delete(raw, k)
 		}
-		if err := taglib.WriteTags(tmp, raw, taglib.Clear); err != nil {
+		if err := writeTagsPooled(tmp, raw, uint8(taglib.Clear)); err != nil {
 			return fmt.Errorf("tags: clear %q: %w", path, err)
 		}
 		if err := normalizeMP3TXXX(tmp); err != nil {
