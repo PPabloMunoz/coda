@@ -280,7 +280,7 @@ func TestSaveDiscographyPreservesUserSelectedRelease(t *testing.T) {
 	}
 }
 
-func TestSaveFullReleaseReconcilesChangedTracklist(t *testing.T) {
+func TestSaveDiscographyReconcilesChangedTracklist(t *testing.T) {
 	st := newTestStore(t)
 	_ = st.CreateArtist(ctx(), Artist{ID: testArtistID, Name: "Test Artist"})
 
@@ -370,7 +370,7 @@ func TestSaveFullReleaseReconcilesChangedTracklist(t *testing.T) {
 	}
 }
 
-func TestSaveFullReleaseSkipsDuplicatePositions(t *testing.T) {
+func TestSaveDiscographySkipsDuplicatePositions(t *testing.T) {
 	st := newTestStore(t)
 	_ = st.CreateArtist(ctx(), Artist{ID: testArtistID, Name: "Test Artist"})
 

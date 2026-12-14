@@ -368,7 +368,7 @@ func normalizeRGType(t string) string {
 	}
 }
 
-// SaveFullRelease upserts the group, its single release and tracks in one tx,
+// saveFullReleaseTx upserts the group, its single release and tracks in one tx,
 // keyed by MBID throughout. Tracks with missing position/title are skipped.
 // If the group already stores a different release (a user-selected switch),
 // the stored release is preserved and the incoming one is skipped so a
@@ -378,7 +378,7 @@ func normalizeRGType(t string) string {
 // batch are skipped, and surviving tracks are parked out of the way before
 // upsert so a changed tracklist never hits UNIQUE(release_id, disc, position).
 // An empty (or fully invalid) incoming tracklist leaves existing tracks alone.
-func (st *Store) SaveFullRelease(ctx context.Context, tx *sql.Tx, p FullReleaseParams) error {
+func (st *Store) saveFullReleaseTx(ctx context.Context, tx *sql.Tx, p FullReleaseParams) error {
 	rgCreditID, err := createCreditTx(ctx, tx, p.Group.Credit)
 	if err != nil {
 		return err
@@ -784,7 +784,7 @@ func (st *Store) replaceRelease(ctx context.Context, groupID string, p FullRelea
 		}
 	}
 
-	if err := st.SaveFullRelease(ctx, tx, p); err != nil {
+	if err := st.saveFullReleaseTx(ctx, tx, p); err != nil {
 		return err
 	}
 

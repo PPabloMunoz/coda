@@ -188,7 +188,7 @@ func createCreditTx(ctx context.Context, tx *sql.Tx, entries []CreditEntry) (*in
 // CleanupOrphanCredits deletes artist_credits rows no longer referenced by
 // any release-group, release or track. Items cascade-delete via
 // artist_credit_items. Returns rows removed. Safe to run periodically:
-// SaveFullRelease commits the new credit + FK atomically, so a concurrent
+// saveFullReleaseTx commits the new credit + FK atomically, so a concurrent
 // sweep only ever sees fully-linked or fully-orphaned rows.
 func (st *Store) CleanupOrphanCredits(ctx context.Context) (int64, error) {
 	res, err := st.db.ExecContext(ctx, `

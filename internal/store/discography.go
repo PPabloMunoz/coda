@@ -59,7 +59,7 @@ func (st *Store) SaveDiscography(ctx context.Context,
 	}
 
 	for _, r := range filterReleases {
-		if err := st.SaveFullRelease(ctx, tx, r); err != nil {
+		if err := st.saveFullReleaseTx(ctx, tx, r); err != nil {
 			return err
 		}
 	}
@@ -158,7 +158,7 @@ func (st *Store) SaveArtistDiscography(ctx context.Context, artistID string,
 	}
 
 	for _, r := range filterReleases {
-		if err := st.SaveFullRelease(ctx, tx, r); err != nil {
+		if err := st.saveFullReleaseTx(ctx, tx, r); err != nil {
 			return err
 		}
 	}
