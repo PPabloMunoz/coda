@@ -7,7 +7,21 @@ changes are expected between releases, so read the **Breaking** notes
 before upgrading and back up your database (see
 [docs/operations.md](docs/operations.md#backup-and-restore)).
 
-## [Unreleased]
+## [0.3.5] - 2026-12-14
+
+### Changed
+
+- Faster scans and browsing, with no behavior or API changes:
+  settled rescans now only touch `scanned_at` for unchanged files instead
+  of rewriting every row; tag reads and writes reuse pooled TagLib WASM
+  instances instead of instantiating one per file (~3× faster reads, far
+  fewer allocations); file and artist list sorting/searching use new
+  folded-text indexes (migration `0018`, applied automatically with the
+  usual pre-migration backup snapshot) so paged lists no longer
+  sort/scan the whole table per request; multiple library roots are
+  walked in parallel (up to 4 at a time); and link suggestions plus
+  diacritic-insensitive search are faster on large libraries through
+  memoized text folding.
 
 ## [0.3.4] - 2026-12-09
 
@@ -447,7 +461,7 @@ before upgrading and back up your database (see
   writes, cover art and artist photos, embedded web UI, background task
   queue and scheduler, release automation.
 
-[Unreleased]: https://github.com/PPabloMunoz/coda/compare/v0.3.4...HEAD
+[0.3.5]: https://github.com/PPabloMunoz/coda/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/PPabloMunoz/coda/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/PPabloMunoz/coda/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/PPabloMunoz/coda/compare/v0.3.1...v0.3.2
