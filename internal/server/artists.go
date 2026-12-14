@@ -20,7 +20,7 @@ func (h *Handler) getArtists(c *gin.Context) {
 		return
 	}
 
-	artists, total, err := h.st.ListArtists(
+	artists, total, err := h.artists.ListArtists(
 		c.Request.Context(), store.ArtistListOptions{
 			SearchOptions:     store.SearchOptions{Query: c.Query("q")},
 			SortOptions:       store.SortOptions{Sort: c.Query("sort"), Order: c.Query("order")},
@@ -49,7 +49,7 @@ func (h *Handler) getArtist(c *gin.Context) {
 		return
 	}
 
-	artist, err := h.st.GetArtistByID(c.Request.Context(), artistID)
+	artist, err := h.artists.GetArtistByID(c.Request.Context(), artistID)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
@@ -62,7 +62,7 @@ func (h *Handler) getArtist(c *gin.Context) {
 	}
 
 	if hasInclude(c, "track_stats") {
-		stats, err := h.st.GetArtistTrackStats(
+		stats, err := h.artists.GetArtistTrackStats(
 			c.Request.Context(), artistID,
 		)
 		if err != nil {
@@ -83,7 +83,7 @@ func (h *Handler) getArtistImportStatus(c *gin.Context) {
 		return
 	}
 
-	art, err := h.st.GetArtistByID(c.Request.Context(), artistID)
+	art, err := h.artists.GetArtistByID(c.Request.Context(), artistID)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
@@ -106,7 +106,7 @@ func (h *Handler) refreshArtist(c *gin.Context) {
 		return
 	}
 
-	art, err := h.st.GetArtistByID(c.Request.Context(), artistID)
+	art, err := h.artists.GetArtistByID(c.Request.Context(), artistID)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
@@ -144,7 +144,7 @@ func (h *Handler) refreshArtistTags(c *gin.Context) {
 		return
 	}
 
-	art, err := h.st.GetArtistByID(ctx, artistID)
+	art, err := h.artists.GetArtistByID(ctx, artistID)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
@@ -161,7 +161,7 @@ func (h *Handler) refreshArtistTags(c *gin.Context) {
 	filesTotal := 0
 	offset := 0
 	for {
-		groups, total, err := h.st.ListReleaseGroups(
+		groups, total, err := h.artists.ListReleaseGroups(
 			ctx, store.ReleaseGroupListOptions{
 				ArtistID:    artistID,
 				Primary:     &primary,
@@ -174,7 +174,7 @@ func (h *Handler) refreshArtistTags(c *gin.Context) {
 		}
 
 		for _, g := range groups {
-			releaseID, err := h.st.GetReleaseIDOfGroup(ctx, g.ID)
+			releaseID, err := h.artists.GetReleaseIDOfGroup(ctx, g.ID)
 			if err != nil {
 				if apperrors.Is(err, apperrors.ErrNotFound) {
 					continue
@@ -186,7 +186,7 @@ func (h *Handler) refreshArtistTags(c *gin.Context) {
 				continue
 			}
 
-			files, err := h.st.ListFilesByRelease(ctx, releaseID)
+			files, err := h.artists.ListFilesByRelease(ctx, releaseID)
 			if err != nil {
 				h.writeAppError(c, err)
 				return
@@ -231,7 +231,7 @@ func (h *Handler) getArtistRefreshTagsStatus(c *gin.Context) {
 		return
 	}
 
-	art, err := h.st.GetArtistByID(c.Request.Context(), artistID)
+	art, err := h.artists.GetArtistByID(c.Request.Context(), artistID)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
@@ -269,7 +269,7 @@ func (h *Handler) postArtist(c *gin.Context) {
 	}
 
 	// Check DB
-	art, err := h.st.GetArtistByID(ctx, artistID)
+	art, err := h.artists.GetArtistByID(ctx, artistID)
 	if err != nil && !apperrors.Is(err, apperrors.ErrNotFound) {
 		h.writeAppError(c, err)
 		return
@@ -290,7 +290,7 @@ func (h *Handler) postArtist(c *gin.Context) {
 	}
 
 	stArtist := tasks.ArtistFromMB(artist)
-	if err := h.st.CreateArtist(ctx, stArtist); err != nil {
+	if err := h.artists.CreateArtist(ctx, stArtist); err != nil {
 		h.writeAppError(c, err)
 		return
 	}
@@ -326,7 +326,7 @@ func (h *Handler) deleteArtist(c *gin.Context) {
 		return
 	}
 
-	pruned, err := h.st.DeleteArtist(ctx, artistID, permanent != nil && *permanent)
+	pruned, err := h.artists.DeleteArtist(ctx, artistID, permanent != nil && *permanent)
 	if err != nil {
 		h.writeAppError(c, err)
 		return

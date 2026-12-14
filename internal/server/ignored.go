@@ -30,7 +30,7 @@ func (h *Handler) getIgnored(c *gin.Context) {
 		return
 	}
 
-	items, total, err := h.st.ListIgnored(
+	items, total, err := h.ignored.ListIgnored(
 		c.Request.Context(), store.IgnoredListOptions{
 			SearchOptions: store.SearchOptions{Query: c.Query("q")},
 			SortOptions:   store.SortOptions{Sort: c.Query("sort"), Order: c.Query("order")},
@@ -62,7 +62,7 @@ func (h *Handler) deleteIgnored(c *gin.Context) {
 		return
 	}
 
-	if err := h.st.RemoveIgnored(c.Request.Context(), id); err != nil {
+	if err := h.ignored.RemoveIgnored(c.Request.Context(), id); err != nil {
 		h.writeAppError(c, err)
 		return
 	}

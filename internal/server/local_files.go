@@ -39,7 +39,7 @@ func (h *Handler) getLocalFiles(c *gin.Context) {
 		return
 	}
 
-	files, total, err := h.st.ListFiles(
+	files, total, err := h.files.ListFiles(
 		ctx, store.FileListOptions{
 			SearchOptions: store.SearchOptions{Query: c.Query("q")},
 			SortOptions:   store.SortOptions{Sort: c.Query("sort"), Order: c.Query("order")},
@@ -71,7 +71,7 @@ func (h *Handler) getLocalFile(c *gin.Context) {
 		return
 	}
 
-	file, err := h.st.GetFile(
+	file, err := h.files.GetFile(
 		ctx,
 		localFileID,
 		hasInclude(c, "track"),
@@ -87,7 +87,7 @@ func (h *Handler) getLocalFile(c *gin.Context) {
 // stats returns total/linked/unlinked and per-format file counts.
 func (h *Handler) stats(c *gin.Context) {
 	ctx := c.Request.Context()
-	stats, err := h.st.GetLocalFilesStats(ctx)
+	stats, err := h.files.GetLocalFilesStats(ctx)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
@@ -131,7 +131,7 @@ func (h *Handler) link(c *gin.Context) {
 	// The shared pipeline (tasks.LinkFile) serializes per file and per
 	// destination, moves with no-replace semantics before writing tags, and
 	// maps an occupied destination to ErrAlreadyExists (409).
-	if _, _, err := tasks.LinkFile(ctx, h.st, h.coverDir, localFileID, trackID); err != nil {
+	if _, _, err := tasks.LinkFile(ctx, h.files, h.coverDir, localFileID, trackID); err != nil {
 		h.writeAppError(c, err)
 		return
 	}
@@ -157,7 +157,7 @@ func (h *Handler) unlink(c *gin.Context) {
 	unlock := tasks.LockFileOp(localFileID)
 	defer unlock()
 
-	localFile, err := h.st.GetFile(ctx, localFileID, false)
+	localFile, err := h.files.GetFile(ctx, localFileID, false)
 	if err != nil {
 		h.writeAppError(c, fmt.Errorf("unlink file=%d load: %w", localFileID, err))
 		return
@@ -179,7 +179,7 @@ func (h *Handler) unlink(c *gin.Context) {
 		return
 	}
 
-	err = h.st.Unlink(ctx, localFileID)
+	err = h.files.Unlink(ctx, localFileID)
 	if err != nil {
 		h.writeAppError(c, fmt.Errorf("unlink file=%d save: %w", localFileID, err))
 		return
@@ -210,7 +210,7 @@ func (h *Handler) deleteLocalFile(c *gin.Context) {
 	unlock := tasks.LockFileOp(localFileID)
 	defer unlock()
 
-	localFile, err := h.st.GetFile(ctx, localFileID, false)
+	localFile, err := h.files.GetFile(ctx, localFileID, false)
 	if err != nil {
 		h.writeAppError(c, fmt.Errorf("delete file=%d load: %w", localFileID, err))
 		return
@@ -224,7 +224,7 @@ func (h *Handler) deleteLocalFile(c *gin.Context) {
 		return
 	}
 
-	root, err := h.st.GetRoot(ctx, localFile.RootID)
+	root, err := h.files.GetRoot(ctx, localFile.RootID)
 	if err != nil {
 		h.writeAppError(c, fmt.Errorf("delete file=%d load root: %w", localFileID, err))
 		return
@@ -264,7 +264,7 @@ func (h *Handler) deleteLocalFile(c *gin.Context) {
 		return
 	}
 
-	if err := h.st.DeleteFile(ctx, localFileID); err != nil {
+	if err := h.files.DeleteFile(ctx, localFileID); err != nil {
 		h.writeAppError(c, fmt.Errorf("delete file=%d save: %w", localFileID, err))
 		return
 	}
@@ -285,7 +285,7 @@ func (h *Handler) refreshLocalFile(c *gin.Context) {
 		return
 	}
 
-	localFile, err := h.st.GetFile(ctx, localFileID, false)
+	localFile, err := h.files.GetFile(ctx, localFileID, false)
 	if err != nil {
 		h.writeAppError(c, fmt.Errorf("refresh file=%d load: %w", localFileID, err))
 		return
@@ -302,7 +302,7 @@ func (h *Handler) refreshLocalFile(c *gin.Context) {
 	start := time.Now()
 	trackID := *localFile.TrackID
 
-	if _, _, err := tasks.LinkFile(ctx, h.st, h.coverDir, localFileID, trackID); err != nil {
+	if _, _, err := tasks.LinkFile(ctx, h.files, h.coverDir, localFileID, trackID); err != nil {
 		h.writeAppError(c, err)
 		return
 	}
@@ -338,7 +338,7 @@ func (h *Handler) switchFileRelease(c *gin.Context) {
 	unlock := tasks.LockFileOp(localFileID)
 	defer unlock()
 
-	file, err := h.st.GetFile(ctx, localFileID, false)
+	file, err := h.files.GetFile(ctx, localFileID, false)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
@@ -370,7 +370,7 @@ func (h *Handler) switchFileRelease(c *gin.Context) {
 		return
 	}
 
-	currentID, err := h.st.GetReleaseIDOfGroup(ctx, groupID)
+	currentID, err := h.files.GetReleaseIDOfGroup(ctx, groupID)
 	if err != nil {
 		h.writeAppError(c, fmt.Errorf("switch file=%d group=%q: %w", localFileID, groupID, err))
 		return
@@ -386,7 +386,7 @@ func (h *Handler) switchFileRelease(c *gin.Context) {
 
 	// Fail before the MusicBrainz round-trip when the outgoing release still
 	// has links. ReplaceReleaseIfNoLinkedFiles rechecks inside the tx.
-	hasLinks, err := h.st.ReleaseHasLinkedFiles(ctx, currentID)
+	hasLinks, err := h.files.ReleaseHasLinkedFiles(ctx, currentID)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
@@ -415,13 +415,13 @@ func (h *Handler) switchFileRelease(c *gin.Context) {
 
 	start := time.Now()
 	stRelease := tasks.FullReleaseFromMB(*newRelease)
-	if err := h.st.ReplaceReleaseIfNoLinkedFiles(ctx, groupID, stRelease); err != nil {
+	if err := h.files.ReplaceReleaseIfNoLinkedFiles(ctx, groupID, stRelease); err != nil {
 		h.writeAppError(c, err)
 		return
 	}
 
 	// The outgoing release's cached cover no longer belongs to the group.
-	_ = h.st.DeleteCover(ctx, currentID)
+	_ = h.files.DeleteCover(ctx, currentID)
 	h.removeCoverFiles(currentID)
 	// Warm the cover for the next link attempt; best-effort and low priority.
 	h.queue.EnqueuePrefetchCover(releaseID)
@@ -481,7 +481,7 @@ func (h *Handler) getFileSuggestions(c *gin.Context) {
 		}
 	}
 
-	file, err := h.st.GetFile(ctx, localFileID, false)
+	file, err := h.files.GetFile(ctx, localFileID, false)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
@@ -504,13 +504,13 @@ func (h *Handler) getFileSuggestions(c *gin.Context) {
 		return
 	}
 
-	root, err := h.st.GetRoot(ctx, file.RootID)
+	root, err := h.files.GetRoot(ctx, file.RootID)
 	if err != nil {
 		h.writeAppError(c, fmt.Errorf("suggest file=%d load root: %w", localFileID, err))
 		return
 	}
 
-	res, err := h.st.SuggestTracks(ctx, store.SuggestOptions{
+	res, err := h.files.SuggestTracks(ctx, store.SuggestOptions{
 		RootPath: root.Path,
 		FilePath: file.Path,
 		Snapshot: snap,
