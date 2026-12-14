@@ -32,8 +32,12 @@ func isUniqueViolation(err error) bool {
 
 // activeRootCond hides files whose library root is not active. Removing a
 // root from config soft-deactivates it (rows and links are kept for a
-// future re-add), so every user-facing file query must filter it out.
-const activeRootCond = `root_id IN (SELECT id FROM roots WHERE active = 1)`
+// future re-add), so every user-facing file query must filter it out. The
+// correlated EXISTS form (rather than IN (SELECT ...)) lets the planner
+// walk idx_local_files_path_norm in folded-path order and probe roots by
+// primary key, so ORDER BY ... LIMIT pages stop early instead of sorting
+// every matching row.
+const activeRootCond = `EXISTS (SELECT 1 FROM roots WHERE roots.id = local_files.root_id AND roots.active = 1)`
 
 // ListFiles returns a filtered page of local files plus the total count.
 func (st *Store) ListFiles(
