@@ -3,6 +3,7 @@ package tasks
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	apperrors "github.com/ppablomunoz/coda/internal/errors"
@@ -269,7 +270,13 @@ func (r *Runner) scanRoots(ctx context.Context, forcePrune bool) {
 		return nil
 	}
 	var syncPhaseMs int64
+	// Roots walk concurrently (library.Scan), so the callback serializes on
+	// mu; flush (the single-connection DB sync) runs under the same lock,
+	// while other roots keep walking between callback calls.
+	var mu sync.Mutex
 	statuses, err := library.Scan(ctx, roots, func(f library.File) error {
+		mu.Lock()
+		defer mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
