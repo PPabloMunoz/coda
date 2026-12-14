@@ -26,7 +26,7 @@ fully static (`CGO_ENABLED=0`).
 | `internal/lock` | single-instance lock file (`<db>.lock`, flock) taken at startup |
 | `internal/errors` | the error vocabulary: `AppError{Code, Message, Cause}` and sentinels |
 | `internal/library` | filesystem walk (symlink-skipping) and canonical library paths |
-| `internal/tags` | tag read/write via go.senan.xyz/taglib; atomic writes; link key set |
+| `internal/tags` | tag read/write via pooled go.senan.xyz/taglib WASM instances; atomic writes; link key set |
 | `internal/artwork` | cover/artist-photo fetcher with provider fallback, shared chain cap (3) plus large-download serialization and per-fetch deadline |
 | `internal/musicbrainz` | rate-limited WS/2 client (~1 req/1.1s, retries, mandatory User-Agent) |
 | `internal/server` | Gin handlers, `/api/v1` routes, embedded UI serving, error→status mapping |
@@ -102,13 +102,15 @@ the gaps.
 
 ## Scan pipeline
 
-1. `library.Scan` walks each root (symlinks never followed) and reports
-   per-root walk completeness. The walk streams into the sync in bounded
+1. `library.Scan` walks roots concurrently — bounded at 4 concurrent
+   walks, symlinks never followed — and reports per-root walk
+   completeness. The walk streams into the sync in bounded
    chunks (500 files) so large libraries never materialize; each chunk is
    one short write tx.
 2. `store.SyncLocalFiles` upserts by absolute path, preserving `track_id`,
    and stores tag evidence (`mb_track_id` + `tags_read_at`). Tags are read
-   outside any write tx across 2 workers (one WASM module per call);
+   outside any write tx across 2 workers on pooled TagLib WASM instances
+   (bounded reuse, see `internal/tags/wasm.go`);
    settled files (same size+mtime with evidence)
    skip the parse, failed reads clear `tags_read_at` so the next scan
    retries, and upserts are batched multi-row statements. Linking is not
