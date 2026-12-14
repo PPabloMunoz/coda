@@ -13,7 +13,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/ppablomunoz/coda/internal/artwork"
 	"github.com/ppablomunoz/coda/internal/musicbrainz"
 	"github.com/ppablomunoz/coda/internal/store"
 	"github.com/ppablomunoz/coda/internal/tasks"
@@ -37,12 +36,12 @@ func newTestEnv(t *testing.T, roots ...string) *testEnv {
 	return newTestEnvWithArt(t, nil, roots...)
 }
 
-func newTestEnvWithArt(t *testing.T, art *artwork.Fetcher, roots ...string) *testEnv {
+func newTestEnvWithArt(t *testing.T, art artworkFetcher, roots ...string) *testEnv {
 	t.Helper()
 	return newTestEnvWithArtAndOptions(t, art, Options{}, roots...)
 }
 
-func newTestEnvWithArtAndOptions(t *testing.T, art *artwork.Fetcher, opts Options, roots ...string) *testEnv {
+func newTestEnvWithArtAndOptions(t *testing.T, art artworkFetcher, opts Options, roots ...string) *testEnv {
 	t.Helper()
 	log := utils.NewWithWriter(io.Discard)
 	dbPath := filepath.Join(t.TempDir(), "test.db")

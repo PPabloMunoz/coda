@@ -13,6 +13,7 @@ import (
 
 	"github.com/ppablomunoz/coda/internal/artwork"
 	"github.com/ppablomunoz/coda/internal/config"
+	"github.com/ppablomunoz/coda/internal/utils"
 )
 
 // bigTestPNG builds a 2400x1600 PNG: normalization must downscale it to a
@@ -125,7 +126,7 @@ func TestEnsureCoverFetchedFlag(t *testing.T) {
 	srv := missTestServer(t, &calls, "art")
 	art := newTestFetcher(t, srv.URL)
 
-	row, fetched, err := EnsureCover(ctx, st, art, r.coverDir, embedRelID, "Embed Artist", "Embed Release")
+	row, fetched, err := EnsureCover(ctx, st, art, utils.Noop(), r.coverDir, embedRelID, "Embed Artist", "Embed Release")
 	if err != nil {
 		t.Fatalf("EnsureCover = %v", err)
 	}
@@ -136,7 +137,7 @@ func TestEnsureCoverFetchedFlag(t *testing.T) {
 		t.Errorf("MIME = %q, want image/jpeg (provider PNG normalized)", row.MIME)
 	}
 
-	row2, fetched2, err := EnsureCover(ctx, st, art, r.coverDir, embedRelID, "Embed Artist", "Embed Release")
+	row2, fetched2, err := EnsureCover(ctx, st, art, utils.Noop(), r.coverDir, embedRelID, "Embed Artist", "Embed Release")
 	if err != nil {
 		t.Fatalf("second EnsureCover = %v", err)
 	}

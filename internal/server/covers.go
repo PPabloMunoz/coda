@@ -204,7 +204,7 @@ func (h *Handler) serveCover(c *gin.Context, releaseID string) {
 	if artist == "" {
 		artist = tasks.CreditDisplayName(rel.Group.Credit)
 	}
-	row, fetched, err := tasks.EnsureCover(ctx, h.st, h.art, h.coverDir, releaseID, artist, rel.Title)
+	row, fetched, err := tasks.EnsureCover(ctx, h.st, h.art, h.log, h.coverDir, releaseID, artist, rel.Title)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
@@ -308,7 +308,7 @@ func (h *Handler) doRefreshReleaseCover(ctx context.Context, releaseID string) (
 	if artist == "" {
 		artist = tasks.CreditDisplayName(rel.Group.Credit)
 	}
-	return tasks.RefreshCover(ctx, h.st, h.art, h.coverDir, releaseID, artist, rel.Title)
+	return tasks.RefreshCover(ctx, h.st, h.art, h.log, h.coverDir, releaseID, artist, rel.Title)
 }
 
 // getReleaseCoverMeta returns the cached cover metadata row for a release
@@ -814,7 +814,7 @@ func (h *Handler) serveArtistCover(c *gin.Context, artistID string) {
 		return
 	}
 
-	row, err := tasks.EnsureArtistCover(ctx, h.st, h.art, h.coverDir, artistID, artist.Name)
+	row, err := tasks.EnsureArtistCover(ctx, h.st, h.art, h.log, h.coverDir, artistID, artist.Name)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
@@ -894,7 +894,7 @@ func (h *Handler) refreshArtistCover(c *gin.Context) {
 	}
 
 	start := time.Now()
-	row, err := tasks.RefreshArtistCover(ctx, h.st, h.art, h.coverDir, artistID, artist.Name)
+	row, err := tasks.RefreshArtistCover(ctx, h.st, h.art, h.log, h.coverDir, artistID, artist.Name)
 	if err != nil {
 		h.writeAppError(c, err)
 		return

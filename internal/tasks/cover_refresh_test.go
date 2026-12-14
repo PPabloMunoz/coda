@@ -13,6 +13,7 @@ import (
 	"github.com/ppablomunoz/coda/internal/artwork"
 	"github.com/ppablomunoz/coda/internal/config"
 	apperrors "github.com/ppablomunoz/coda/internal/errors"
+	"github.com/ppablomunoz/coda/internal/utils"
 )
 
 func newTestFetcher(t *testing.T, baseURL string) *artwork.Fetcher {
@@ -62,7 +63,7 @@ func TestRefreshCoverSuccessSwapsCache(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	row, err := RefreshCover(ctx, st, newTestFetcher(t, srv.URL), r.coverDir,
+	row, err := RefreshCover(ctx, st, newTestFetcher(t, srv.URL), utils.Noop(), r.coverDir,
 		embedRelID, "Embed Artist", "Embed Release")
 	if err != nil {
 		t.Fatalf("RefreshCover = %v", err)
@@ -116,7 +117,7 @@ func TestRefreshCoverFailureKeepsOldArt(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	if _, err := RefreshCover(ctx, st, newTestFetcher(t, srv.URL), r.coverDir,
+	if _, err := RefreshCover(ctx, st, newTestFetcher(t, srv.URL), utils.Noop(), r.coverDir,
 		embedRelID, "Embed Artist", "Embed Release"); err == nil {
 		t.Fatal("RefreshCover = nil, want upstream error")
 	} else if apperrors.Is(err, apperrors.ErrNotFound) {
@@ -168,7 +169,7 @@ func TestRefreshCoverNotFoundKeepsOldArt(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	if _, err := RefreshCover(ctx, st, newTestFetcher(t, srv.URL), r.coverDir,
+	if _, err := RefreshCover(ctx, st, newTestFetcher(t, srv.URL), utils.Noop(), r.coverDir,
 		embedRelID, "Embed Artist", "Embed Release"); !apperrors.Is(err, apperrors.ErrNotFound) {
 		t.Fatalf("RefreshCover = %v, want NOT_FOUND", err)
 	}
@@ -217,7 +218,7 @@ func TestRefreshCoverClearsTombstone(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	row, err := RefreshCover(ctx, st, newTestFetcher(t, srv.URL), r.coverDir,
+	row, err := RefreshCover(ctx, st, newTestFetcher(t, srv.URL), utils.Noop(), r.coverDir,
 		embedRelID, "Embed Artist", "Embed Release")
 	if err != nil {
 		t.Fatalf("RefreshCover = %v", err)
@@ -251,7 +252,7 @@ func TestRefreshArtistCoverFailureKeepsOldPhoto(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	if _, err := RefreshArtistCover(ctx, st, newTestFetcher(t, srv.URL), r.coverDir,
+	if _, err := RefreshArtistCover(ctx, st, newTestFetcher(t, srv.URL), utils.Noop(), r.coverDir,
 		embedArtistID, "Embed Artist"); err == nil {
 		t.Fatal("RefreshArtistCover = nil, want upstream error")
 	} else if apperrors.Is(err, apperrors.ErrNotFound) {
@@ -310,7 +311,7 @@ func TestRefreshArtistCoverSuccessSwapsPhoto(t *testing.T) {
 	srv = httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	row, err := RefreshArtistCover(ctx, st, newTestFetcher(t, srv.URL), r.coverDir,
+	row, err := RefreshArtistCover(ctx, st, newTestFetcher(t, srv.URL), utils.Noop(), r.coverDir,
 		embedArtistID, "Embed Artist")
 	if err != nil {
 		t.Fatalf("RefreshArtistCover = %v", err)
@@ -358,7 +359,7 @@ func TestRefreshArtistCoverNotFoundKeepsOldPhoto(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	if _, err := RefreshArtistCover(ctx, st, newTestFetcher(t, srv.URL), r.coverDir,
+	if _, err := RefreshArtistCover(ctx, st, newTestFetcher(t, srv.URL), utils.Noop(), r.coverDir,
 		embedArtistID, "Embed Artist"); !apperrors.Is(err, apperrors.ErrNotFound) {
 		t.Fatalf("RefreshArtistCover = %v, want NOT_FOUND", err)
 	}
