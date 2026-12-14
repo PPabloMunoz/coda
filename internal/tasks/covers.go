@@ -73,6 +73,15 @@ func coverMissBackoff(misses int) time.Duration {
 	return d
 }
 
+// coverFetcher is the subset of the artwork Fetcher the cover ensure and
+// refresh paths call. A nil coverFetcher disables fetching.
+type coverFetcher interface {
+	Fetch(ctx context.Context, releaseMBID, artist, album string) (*artwork.Result, error)
+	FetchArtist(ctx context.Context, artistMBID, artistName string) (*artwork.Result, error)
+}
+
+var _ coverFetcher = (*artwork.Fetcher)(nil)
+
 // isReleaseMissActive reports whether a recorded provider miss still
 // suppresses fetches for a release. Expired misses stay stored (their strike
 // count drives the next backoff) but no longer suppress.
@@ -90,7 +99,7 @@ func isReleaseMissActive(ctx context.Context, st *store.Store, releaseID string)
 // recordReleaseCoverMiss increments the miss strike count for a release and
 // pushes its retry time out by the backoff. Best-effort: a persistence
 // failure only logs, so a miss that cannot be recorded simply refetches.
-func recordReleaseCoverMiss(ctx context.Context, st *store.Store, art *artwork.Fetcher, releaseID string) {
+func recordReleaseCoverMiss(ctx context.Context, st *store.Store, log utils.Logger, releaseID string) {
 	misses := 0
 	if m, err := st.GetReleaseCoverMiss(ctx, releaseID); err == nil {
 		misses = m.Misses
@@ -102,9 +111,7 @@ func recordReleaseCoverMiss(ctx context.Context, st *store.Store, art *artwork.F
 	if err := st.UpsertReleaseCoverMiss(ctx, releaseID, misses, now, now.Add(coverMissBackoff(misses))); err != nil {
 		return
 	}
-	if art != nil {
-		art.Debugf("artwork: no art for release %s, miss %d cached", releaseID, misses)
-	}
+	log.Debugf("artwork: no art for release %s, miss %d cached", releaseID, misses)
 }
 
 // isArtistMissActive reports whether a recorded provider miss still
@@ -122,7 +129,7 @@ func isArtistMissActive(ctx context.Context, st *store.Store, artistID string) (
 
 // recordArtistCoverMiss increments the miss strike count for an artist.
 // Best-effort: persistence failures only log.
-func recordArtistCoverMiss(ctx context.Context, st *store.Store, art *artwork.Fetcher, artistID string) {
+func recordArtistCoverMiss(ctx context.Context, st *store.Store, log utils.Logger, artistID string) {
 	misses := 0
 	if m, err := st.GetArtistCoverMiss(ctx, artistID); err == nil {
 		misses = m.Misses
@@ -134,9 +141,7 @@ func recordArtistCoverMiss(ctx context.Context, st *store.Store, art *artwork.Fe
 	if err := st.UpsertArtistCoverMiss(ctx, artistID, misses, now, now.Add(coverMissBackoff(misses))); err != nil {
 		return
 	}
-	if art != nil {
-		art.Debugf("artwork: no photo for artist %s, miss %d cached", artistID, misses)
-	}
+	log.Debugf("artwork: no photo for artist %s, miss %d cached", artistID, misses)
 }
 
 // EnsureCover returns the cached cover row for a release, fetching it first
@@ -151,16 +156,15 @@ func recordArtistCoverMiss(ctx context.Context, st *store.Store, art *artwork.Fe
 // Artist/album feed the Deezer text fallback only. A nil fetcher disables
 // fetching (tests): the existing cache still serves, a miss answers
 // ErrNotFound.
-func EnsureCover(ctx context.Context, st *store.Store, art *artwork.Fetcher,
+func EnsureCover(ctx context.Context, st *store.Store, art coverFetcher, log utils.Logger,
 	coverDir, releaseID, artist, album string,
 ) (row *store.CoverParams, fetched bool, err error) {
+	log = utils.OrNoop(log)
 	if row, err := st.GetCover(ctx, releaseID); err == nil {
 		if row.Removed {
 			return nil, false, apperrors.ErrNotFound
 		}
-		if art != nil {
-			art.Debugf("artwork: cover cache hit release %s", releaseID)
-		}
+		log.Debugf("artwork: cover cache hit release %s", releaseID)
 		return row, false, nil
 	} else if !apperrors.Is(err, apperrors.ErrNotFound) {
 		return nil, false, err
@@ -168,9 +172,7 @@ func EnsureCover(ctx context.Context, st *store.Store, art *artwork.Fetcher,
 	if active, err := isReleaseMissActive(ctx, st, releaseID); err != nil {
 		return nil, false, err
 	} else if active {
-		if art != nil {
-			art.Debugf("artwork: cover miss cache hit release %s", releaseID)
-		}
+		log.Debugf("artwork: cover miss cache hit release %s", releaseID)
 		return nil, false, apperrors.ErrNotFound
 	}
 	if art == nil {
@@ -184,9 +186,7 @@ func EnsureCover(ctx context.Context, st *store.Store, art *artwork.Fetcher,
 			if cached.Removed {
 				return apperrors.ErrNotFound
 			}
-			if art != nil {
-				art.Debugf("artwork: cover cache hit release %s", releaseID)
-			}
+			log.Debugf("artwork: cover cache hit release %s", releaseID)
 			row = cached
 			return nil
 		} else if !apperrors.Is(err, apperrors.ErrNotFound) {
@@ -195,13 +195,13 @@ func EnsureCover(ctx context.Context, st *store.Store, art *artwork.Fetcher,
 		if active, err := isReleaseMissActive(ctx, st, releaseID); err != nil {
 			return err
 		} else if active {
-			art.Debugf("artwork: cover miss cache hit release %s", releaseID)
+			log.Debugf("artwork: cover miss cache hit release %s", releaseID)
 			return apperrors.ErrNotFound
 		}
 		res, err := art.Fetch(ctx, releaseID, artist, album)
 		if err != nil {
 			if apperrors.Is(err, apperrors.ErrNotFound) {
-				recordReleaseCoverMiss(ctx, st, art, releaseID)
+				recordReleaseCoverMiss(ctx, st, log, releaseID)
 			}
 			return fmt.Errorf("cover fetch release=%q artist=%q album=%q: %w",
 				releaseID, artist, album, err)
@@ -229,9 +229,10 @@ func EnsureCover(ctx context.Context, st *store.Store, art *artwork.Fetcher,
 // upload, refresh, or cached art survives. Callers enqueue the re-embed
 // task after a successful return. The whole fetch+save holds the
 // per-release lock so concurrent uploads, deletes, and refreshes serialize.
-func RefreshCover(ctx context.Context, st *store.Store, art *artwork.Fetcher,
+func RefreshCover(ctx context.Context, st *store.Store, art coverFetcher, log utils.Logger,
 	coverDir, releaseID, artist, album string,
 ) (*store.CoverParams, error) {
+	log = utils.OrNoop(log)
 	if art == nil {
 		return nil, apperrors.Wrap(
 			apperrors.ErrInternal,
@@ -247,7 +248,7 @@ func RefreshCover(ctx context.Context, st *store.Store, art *artwork.Fetcher,
 				// existing upload or tombstone already determines the
 				// next GET, so it must survive the refresh.
 				if _, gerr := st.GetCover(ctx, releaseID); apperrors.Is(gerr, apperrors.ErrNotFound) {
-					recordReleaseCoverMiss(ctx, st, art, releaseID)
+					recordReleaseCoverMiss(ctx, st, log, releaseID)
 				}
 			}
 			return fmt.Errorf("cover refresh release=%q artist=%q album=%q (previous cover kept): %w",

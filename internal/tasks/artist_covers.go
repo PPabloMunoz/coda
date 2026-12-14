@@ -20,16 +20,15 @@ import (
 // provider miss does the same until its retry time. A nil fetcher disables
 // fetching: the existing cache still serves, a miss answers ErrNotFound.
 // Display-only: artist photos are never embedded into audio files.
-func EnsureArtistCover(ctx context.Context, st *store.Store, art *artwork.Fetcher,
+func EnsureArtistCover(ctx context.Context, st *store.Store, art coverFetcher, log utils.Logger,
 	coverDir, artistID, artistName string,
 ) (*store.ArtistCoverParams, error) {
+	log = utils.OrNoop(log)
 	if row, err := st.GetArtistCover(ctx, artistID); err == nil {
 		if row.Removed {
 			return nil, apperrors.ErrNotFound
 		}
-		if art != nil {
-			art.Debugf("artwork: artist cover cache hit %s", artistID)
-		}
+		log.Debugf("artwork: artist cover cache hit %s", artistID)
 		return row, nil
 	} else if !apperrors.Is(err, apperrors.ErrNotFound) {
 		return nil, err
@@ -37,9 +36,7 @@ func EnsureArtistCover(ctx context.Context, st *store.Store, art *artwork.Fetche
 	if active, err := isArtistMissActive(ctx, st, artistID); err != nil {
 		return nil, err
 	} else if active {
-		if art != nil {
-			art.Debugf("artwork: artist miss cache hit %s", artistID)
-		}
+		log.Debugf("artwork: artist miss cache hit %s", artistID)
 		return nil, apperrors.ErrNotFound
 	}
 	if art == nil {
@@ -53,7 +50,7 @@ func EnsureArtistCover(ctx context.Context, st *store.Store, art *artwork.Fetche
 			if cached.Removed {
 				return apperrors.ErrNotFound
 			}
-			art.Debugf("artwork: artist cover cache hit %s", artistID)
+			log.Debugf("artwork: artist cover cache hit %s", artistID)
 			row = cached
 			return nil
 		} else if !apperrors.Is(err, apperrors.ErrNotFound) {
@@ -62,13 +59,13 @@ func EnsureArtistCover(ctx context.Context, st *store.Store, art *artwork.Fetche
 		if active, err := isArtistMissActive(ctx, st, artistID); err != nil {
 			return err
 		} else if active {
-			art.Debugf("artwork: artist miss cache hit %s", artistID)
+			log.Debugf("artwork: artist miss cache hit %s", artistID)
 			return apperrors.ErrNotFound
 		}
 		res, err := art.FetchArtist(ctx, artistID, artistName)
 		if err != nil {
 			if apperrors.Is(err, apperrors.ErrNotFound) {
-				recordArtistCoverMiss(ctx, st, art, artistID)
+				recordArtistCoverMiss(ctx, st, log, artistID)
 			}
 			return fmt.Errorf("artist cover fetch artist=%q name=%q: %w",
 				artistID, artistName, err)
@@ -94,9 +91,10 @@ func EnsureArtistCover(ctx context.Context, st *store.Store, art *artwork.Fetche
 // miss returns without touching the existing row or files, so the previous
 // upload or cached photo survives. The whole fetch+save holds the
 // per-artist lock so concurrent uploads, deletes, and refreshes serialize.
-func RefreshArtistCover(ctx context.Context, st *store.Store, art *artwork.Fetcher,
+func RefreshArtistCover(ctx context.Context, st *store.Store, art coverFetcher, log utils.Logger,
 	coverDir, artistID, artistName string,
 ) (*store.ArtistCoverParams, error) {
+	log = utils.OrNoop(log)
 	if art == nil {
 		return nil, apperrors.Wrap(
 			apperrors.ErrInternal,
@@ -112,7 +110,7 @@ func RefreshArtistCover(ctx context.Context, st *store.Store, art *artwork.Fetch
 				// existing upload or tombstone already determines the
 				// next GET, so it must survive the refresh.
 				if _, gerr := st.GetArtistCover(ctx, artistID); apperrors.Is(gerr, apperrors.ErrNotFound) {
-					recordArtistCoverMiss(ctx, st, art, artistID)
+					recordArtistCoverMiss(ctx, st, log, artistID)
 				}
 			}
 			return fmt.Errorf("artist cover refresh artist=%q name=%q (previous photo kept): %w",
@@ -240,7 +238,7 @@ func (r *Runner) prefetchArtistCover(ctx context.Context, artistID, artistName s
 	} else if active {
 		return
 	}
-	if _, err := EnsureArtistCover(ctx, r.st, r.art, r.coverDir, artistID, artistName); err != nil {
+	if _, err := EnsureArtistCover(ctx, r.st, r.art, r.log, r.coverDir, artistID, artistName); err != nil {
 		if !apperrors.Is(err, apperrors.ErrNotFound) {
 			r.log.Warnf("artist cover prefetch artist %q: %s", artistID, apperrors.LogDetail(err))
 		}

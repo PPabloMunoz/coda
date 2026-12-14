@@ -10,6 +10,7 @@ import (
 
 	"github.com/ppablomunoz/coda/internal/artwork"
 	apperrors "github.com/ppablomunoz/coda/internal/errors"
+	"github.com/ppablomunoz/coda/internal/utils"
 )
 
 // missTestServer counts every provider request. notFound answers 404 for all
@@ -72,7 +73,7 @@ func TestEnsureCoverNegativeCache(t *testing.T) {
 	srv := missTestServer(t, &calls, "notFound")
 	art := newTestFetcher(t, srv.URL)
 
-	if _, _, err := EnsureCover(ctx, st, art, r.coverDir, embedRelID, "Embed Artist", "Embed Release"); !apperrors.Is(err, apperrors.ErrNotFound) {
+	if _, _, err := EnsureCover(ctx, st, art, utils.Noop(), r.coverDir, embedRelID, "Embed Artist", "Embed Release"); !apperrors.Is(err, apperrors.ErrNotFound) {
 		t.Fatalf("first EnsureCover = %v, want NOT_FOUND", err)
 	}
 	first := calls.Load()
@@ -88,7 +89,7 @@ func TestEnsureCoverNegativeCache(t *testing.T) {
 	}
 
 	// A known miss makes no provider calls until the TTL expires.
-	if _, _, err := EnsureCover(ctx, st, art, r.coverDir, embedRelID, "Embed Artist", "Embed Release"); !apperrors.Is(err, apperrors.ErrNotFound) {
+	if _, _, err := EnsureCover(ctx, st, art, utils.Noop(), r.coverDir, embedRelID, "Embed Artist", "Embed Release"); !apperrors.Is(err, apperrors.ErrNotFound) {
 		t.Fatalf("second EnsureCover = %v, want NOT_FOUND", err)
 	}
 	if got := calls.Load(); got != first {
@@ -100,7 +101,7 @@ func TestEnsureCoverNegativeCache(t *testing.T) {
 	if err := st.UpsertReleaseCoverMiss(ctx, embedRelID, 1, past, past); err != nil {
 		t.Fatalf("expire miss = %v", err)
 	}
-	if _, _, err := EnsureCover(ctx, st, art, r.coverDir, embedRelID, "Embed Artist", "Embed Release"); !apperrors.Is(err, apperrors.ErrNotFound) {
+	if _, _, err := EnsureCover(ctx, st, art, utils.Noop(), r.coverDir, embedRelID, "Embed Artist", "Embed Release"); !apperrors.Is(err, apperrors.ErrNotFound) {
 		t.Fatalf("EnsureCover after expiry = %v, want NOT_FOUND", err)
 	}
 	if got := calls.Load(); got <= first {
@@ -125,14 +126,14 @@ func TestEnsureCoverTransientNotCached(t *testing.T) {
 	srv := missTestServer(t, &calls, "fail")
 	art := newTestFetcher(t, srv.URL)
 
-	if _, _, err := EnsureCover(ctx, st, art, r.coverDir, embedRelID, "Embed Artist", "Embed Release"); apperrors.Is(err, apperrors.ErrNotFound) {
+	if _, _, err := EnsureCover(ctx, st, art, utils.Noop(), r.coverDir, embedRelID, "Embed Artist", "Embed Release"); apperrors.Is(err, apperrors.ErrNotFound) {
 		t.Fatalf("EnsureCover on outage = NOT_FOUND, want upstream error")
 	}
 	if _, err := st.GetReleaseCoverMiss(ctx, embedRelID); !apperrors.Is(err, apperrors.ErrNotFound) {
 		t.Errorf("miss recorded on transient failure, want none")
 	}
 	first := calls.Load()
-	if _, _, err := EnsureCover(ctx, st, art, r.coverDir, embedRelID, "Embed Artist", "Embed Release"); apperrors.Is(err, apperrors.ErrNotFound) {
+	if _, _, err := EnsureCover(ctx, st, art, utils.Noop(), r.coverDir, embedRelID, "Embed Artist", "Embed Release"); apperrors.Is(err, apperrors.ErrNotFound) {
 		t.Fatalf("second EnsureCover on outage = NOT_FOUND, want upstream error")
 	}
 	if got := calls.Load(); got <= first {
@@ -159,7 +160,7 @@ func TestEnsureCoverTombstoneBeatsMiss(t *testing.T) {
 	if err := st.MarkCoverRemoved(ctx, embedRelID); err != nil {
 		t.Fatalf("MarkCoverRemoved = %v", err)
 	}
-	if _, _, err := EnsureCover(ctx, st, art, r.coverDir, embedRelID, "Embed Artist", "Embed Release"); !apperrors.Is(err, apperrors.ErrNotFound) {
+	if _, _, err := EnsureCover(ctx, st, art, utils.Noop(), r.coverDir, embedRelID, "Embed Artist", "Embed Release"); !apperrors.Is(err, apperrors.ErrNotFound) {
 		t.Fatalf("EnsureCover removed = %v, want NOT_FOUND", err)
 	}
 	if got := calls.Load(); got != 0 {
@@ -172,7 +173,7 @@ func TestEnsureCoverTombstoneBeatsMiss(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("SaveCover = %v", err)
 	}
-	if _, _, err := EnsureCover(ctx, st, art, r.coverDir, embedRelID, "Embed Artist", "Embed Release"); err != nil {
+	if _, _, err := EnsureCover(ctx, st, art, utils.Noop(), r.coverDir, embedRelID, "Embed Artist", "Embed Release"); err != nil {
 		t.Fatalf("EnsureCover after upload = %v, want row", err)
 	}
 	if got := calls.Load(); got != 0 {
@@ -195,7 +196,7 @@ func TestRefreshCoverBypassesMiss(t *testing.T) {
 	if err := st.UpsertReleaseCoverMiss(ctx, embedRelID, 1, now, now.Add(6*time.Hour)); err != nil {
 		t.Fatalf("Upsert miss = %v", err)
 	}
-	row, err := RefreshCover(ctx, st, art, r.coverDir, embedRelID, "Embed Artist", "Embed Release")
+	row, err := RefreshCover(ctx, st, art, utils.Noop(), r.coverDir, embedRelID, "Embed Artist", "Embed Release")
 	if err != nil {
 		t.Fatalf("RefreshCover with active miss = %v, want success", err)
 	}
@@ -217,7 +218,7 @@ func TestRefreshCoverNotFoundRecordsMiss(t *testing.T) {
 	srv := missTestServer(t, &calls, "notFound")
 	art := newTestFetcher(t, srv.URL)
 
-	if _, err := RefreshCover(ctx, st, art, r.coverDir, embedRelID, "Embed Artist", "Embed Release"); !apperrors.Is(err, apperrors.ErrNotFound) {
+	if _, err := RefreshCover(ctx, st, art, utils.Noop(), r.coverDir, embedRelID, "Embed Artist", "Embed Release"); !apperrors.Is(err, apperrors.ErrNotFound) {
 		t.Fatalf("RefreshCover no-art = %v, want NOT_FOUND", err)
 	}
 	if _, err := st.GetReleaseCoverMiss(ctx, embedRelID); err != nil {
@@ -232,7 +233,7 @@ func TestRefreshCoverNotFoundRecordsMiss(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("SaveCover = %v", err)
 	}
-	if _, err := RefreshCover(ctx, st, art, r.coverDir, embedRelID, "Embed Artist", "Embed Release"); !apperrors.Is(err, apperrors.ErrNotFound) {
+	if _, err := RefreshCover(ctx, st, art, utils.Noop(), r.coverDir, embedRelID, "Embed Artist", "Embed Release"); !apperrors.Is(err, apperrors.ErrNotFound) {
 		t.Fatalf("RefreshCover no-art with cache = %v, want NOT_FOUND", err)
 	}
 	if _, err := st.GetReleaseCoverMiss(ctx, embedRelID); !apperrors.Is(err, apperrors.ErrNotFound) {
@@ -277,14 +278,14 @@ func TestEnsureArtistCoverNegativeCache(t *testing.T) {
 	srv := missTestServer(t, &calls, "notFound")
 	artFetcher := newTestFetcher(t, srv.URL)
 
-	if _, err := EnsureArtistCover(ctx, st, artFetcher, r.coverDir, embedArtistID, "Embed Artist"); !apperrors.Is(err, apperrors.ErrNotFound) {
+	if _, err := EnsureArtistCover(ctx, st, artFetcher, utils.Noop(), r.coverDir, embedArtistID, "Embed Artist"); !apperrors.Is(err, apperrors.ErrNotFound) {
 		t.Fatalf("first EnsureArtistCover = %v, want NOT_FOUND", err)
 	}
 	first := calls.Load()
 	if first == 0 {
 		t.Fatal("first artist miss made no provider calls")
 	}
-	if _, err := EnsureArtistCover(ctx, st, artFetcher, r.coverDir, embedArtistID, "Embed Artist"); !apperrors.Is(err, apperrors.ErrNotFound) {
+	if _, err := EnsureArtistCover(ctx, st, artFetcher, utils.Noop(), r.coverDir, embedArtistID, "Embed Artist"); !apperrors.Is(err, apperrors.ErrNotFound) {
 		t.Fatalf("second EnsureArtistCover = %v, want NOT_FOUND", err)
 	}
 	if got := calls.Load(); got != first {
@@ -294,7 +295,7 @@ func TestEnsureArtistCoverNegativeCache(t *testing.T) {
 	if err := st.MarkArtistCoverRemoved(ctx, embedArtistID); err != nil {
 		t.Fatalf("MarkArtistCoverRemoved = %v", err)
 	}
-	if _, err := EnsureArtistCover(ctx, st, artFetcher, r.coverDir, embedArtistID, "Embed Artist"); !apperrors.Is(err, apperrors.ErrNotFound) {
+	if _, err := EnsureArtistCover(ctx, st, artFetcher, utils.Noop(), r.coverDir, embedArtistID, "Embed Artist"); !apperrors.Is(err, apperrors.ErrNotFound) {
 		t.Fatalf("EnsureArtistCover removed = %v, want NOT_FOUND", err)
 	}
 	if got := calls.Load(); got != first {

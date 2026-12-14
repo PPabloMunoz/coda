@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -21,12 +22,38 @@ type Response[T any] struct {
 	Items T   `json:"items"`
 }
 
+// musicBrainz is the subset of the MusicBrainz client the handlers call.
+// The concrete *musicbrainz.Client is the single shared instance wired in
+// main (its rate limiter is per-client).
+type musicBrainz interface {
+	GetArtistByID(ctx context.Context, id string) (*musicbrainz.Artist, error)
+	SearchArtists(ctx context.Context, query string, limit int) ([]musicbrainz.ArtistSearchResult, error)
+	BrowseReleasesByGroup(ctx context.Context, groupID string) ([]musicbrainz.ReleaseSummary, error)
+	BrowseReleasesByGroupAnyStatus(ctx context.Context, groupID string) ([]musicbrainz.ReleaseSummary, error)
+	GetReleaseByID(ctx context.Context, releaseGroupID, releaseID string) (*musicbrainz.Release, error)
+	GetReleaseByIDAnyStatus(ctx context.Context, releaseGroupID, releaseID string) (*musicbrainz.Release, error)
+	GetReleaseGroupByID(ctx context.Context, id string) (*musicbrainz.ReleaseGroup, error)
+}
+
+// artworkFetcher is the subset of the artwork Fetcher the handlers call
+// directly (FetchURL) or pass through to tasks cover ensure/refresh.
+type artworkFetcher interface {
+	Fetch(ctx context.Context, releaseMBID, artist, album string) (*artwork.Result, error)
+	FetchArtist(ctx context.Context, artistMBID, artistName string) (*artwork.Result, error)
+	FetchURL(ctx context.Context, rawURL string) (*artwork.Result, error)
+}
+
+var (
+	_ musicBrainz    = (*musicbrainz.Client)(nil)
+	_ artworkFetcher = (*artwork.Fetcher)(nil)
+)
+
 type Handler struct {
 	log      utils.Logger
 	st       *store.Store
-	mb       *musicbrainz.Client
+	mb       musicBrainz
 	queue    *tasks.Queue
-	art      *artwork.Fetcher // nil disables cover lazy-fetch (cache still serves)
+	art      artworkFetcher // nil disables cover lazy-fetch (cache still serves)
 	coverDir string
 	// allowedHosts holds extra Host-allowlist names in canonical form.
 	allowedHosts map[string]struct{}
@@ -36,8 +63,8 @@ type Handler struct {
 }
 
 // NewHandler builds the Gin engine with /api/v1 routes and the embedded UI fallback.
-func NewHandler(l utils.Logger, st *store.Store, mb *musicbrainz.Client, q *tasks.Queue,
-	art *artwork.Fetcher, coverDir string, opts Options,
+func NewHandler(l utils.Logger, st *store.Store, mb musicBrainz, q *tasks.Queue,
+	art artworkFetcher, coverDir string, opts Options,
 ) *gin.Engine {
 	l = utils.OrNoop(l)
 	allowed := make(map[string]struct{}, len(opts.AllowedHosts))

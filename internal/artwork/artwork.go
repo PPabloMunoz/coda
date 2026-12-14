@@ -215,12 +215,6 @@ func New(cfg Config) (*Fetcher, error) {
 	}, nil
 }
 
-// Debugf logs at debug level; tasks use it for cache hit/miss lines so
-// cache behavior is visible with CODA_DEBUG=1 without a metrics subsystem.
-func (f *Fetcher) Debugf(format string, args ...any) {
-	f.debugf(format, args...)
-}
-
 // acquire holds one provider-chain slot until release is called. It honors
 // ctx so a shutting-down request never waits forever for a slot.
 func (f *Fetcher) acquire(ctx context.Context) (release func(), err error) {

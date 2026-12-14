@@ -289,7 +289,7 @@ func TestEnsureCoverRemovedNeverFetches(t *testing.T) {
 	// The cached row exists but must not be served, and no fetch happens
 	// (nil fetcher would answer NotFound for a plain miss too — the point
 	// is the live row is suppressed).
-	if _, _, err := EnsureCover(context.Background(), st, nil, r.coverDir, embedRelID, "", ""); !apperrors.Is(err, apperrors.ErrNotFound) {
+	if _, _, err := EnsureCover(context.Background(), st, nil, utils.Noop(), r.coverDir, embedRelID, "", ""); !apperrors.Is(err, apperrors.ErrNotFound) {
 		t.Errorf("EnsureCover removed = %v, want NOT_FOUND", err)
 	}
 }

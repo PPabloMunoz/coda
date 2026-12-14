@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/ppablomunoz/coda/internal/artwork"
 	apperrors "github.com/ppablomunoz/coda/internal/errors"
 	"github.com/ppablomunoz/coda/internal/library"
 	"github.com/ppablomunoz/coda/internal/musicbrainz"
@@ -13,11 +12,19 @@ import (
 	"github.com/ppablomunoz/coda/internal/utils"
 )
 
+// musicBrainz is the subset of the MusicBrainz client the runner calls.
+type musicBrainz interface {
+	GetArtistByID(ctx context.Context, id string) (*musicbrainz.Artist, error)
+	BrowseReleasesByArtist(ctx context.Context, id string, fn func([]musicbrainz.Release) error) error
+}
+
+var _ musicBrainz = (*musicbrainz.Client)(nil)
+
 type Runner struct {
 	queue    *Queue
 	st       *store.Store
-	mb       *musicbrainz.Client // same instance as server, don't make two (rate limiter is per-client)
-	art      *artwork.Fetcher    // nil disables cover prefetch
+	mb       musicBrainz  // same instance as server, don't make two (rate limiter is per-client)
+	art      coverFetcher // nil disables cover prefetch
 	coverDir string
 	// scanTimeout bounds the whole scan (walk + sync + auto-link + prune).
 	scanTimeout time.Duration
@@ -49,8 +56,8 @@ const defaultAutolinkWorkers = 2
 const maxAutolinkWorkers = 8
 
 // NewRunner returns a Runner dispatching queued scan/import/prune work.
-func NewRunner(st *store.Store, mb *musicbrainz.Client, l utils.Logger, q *Queue,
-	art *artwork.Fetcher, coverDir string,
+func NewRunner(st *store.Store, mb musicBrainz, l utils.Logger, q *Queue,
+	art coverFetcher, coverDir string,
 ) *Runner {
 	l = utils.OrNoop(l)
 	return &Runner{
@@ -488,7 +495,7 @@ func (r *Runner) prefetchCover(ctx context.Context, releaseID string) {
 	if artist == "" {
 		artist = CreditDisplayName(rel.Group.Credit)
 	}
-	if _, _, err := EnsureCover(ctx, r.st, r.art, r.coverDir, releaseID, artist, rel.Title); err != nil {
+	if _, _, err := EnsureCover(ctx, r.st, r.art, r.log, r.coverDir, releaseID, artist, rel.Title); err != nil {
 		if !apperrors.Is(err, apperrors.ErrNotFound) {
 			r.log.Warnf("cover prefetch release %q: %s", releaseID, apperrors.LogDetail(err))
 		}
