@@ -47,6 +47,34 @@ func TestLoggerLevels(t *testing.T) {
 	}
 }
 
+func TestNoopAndOrNoop(t *testing.T) {
+	noop := Noop()
+	noop.Info("discarded")
+	noop.Infof("discarded %d", 1)
+	noop.Error("discarded")
+	noop.Errorf("discarded %d", 1)
+	noop.Warn("discarded")
+	noop.Warnf("discarded %d", 1)
+	noop.Debug("discarded")
+	noop.Debugf("discarded %d", 1)
+	noop.SetDebug(true)
+	if noop.DebugEnabled() {
+		t.Error("Noop DebugEnabled() = true, want false")
+	}
+
+	if got := OrNoop(nil); got == nil {
+		t.Error("OrNoop(nil) = nil, want a noop Logger")
+	} else {
+		got.Info("discarded")
+	}
+
+	var buf bytes.Buffer
+	l := NewWithWriter(&buf)
+	if got := OrNoop(l); got != l {
+		t.Error("OrNoop(l) did not return l unchanged")
+	}
+}
+
 func TestDebugFromEnv(t *testing.T) {
 	t.Setenv("CODA_DEBUG", "1")
 	t.Setenv("CODA_LOG_LEVEL", "")

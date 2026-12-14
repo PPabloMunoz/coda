@@ -24,12 +24,13 @@ var migrationsFS embed.FS
 type Store struct {
 	db        *sql.DB
 	rootPaths []string
-	log       *utils.Logger
+	log       utils.Logger
 }
 
 // NewStore opens the SQLite DB (single connection), runs goose migrations, and
 // returns a Store with the configured roots for later AddRootDirs/SyncLocalFiles.
-func NewStore(dsn string, rootPaths []string, log *utils.Logger) (*Store, error) {
+func NewStore(dsn string, rootPaths []string, log utils.Logger) (*Store, error) {
+	log = utils.OrNoop(log)
 	db, err := openDB(dsn, log)
 	if err != nil {
 		return nil, err
@@ -111,7 +112,7 @@ func (st *Store) RootPaths() []string {
 }
 
 // openDB creates the DB dir, opens SQLite with MaxOpenConns(1), and runs migrations.
-func openDB(dsn string, log *utils.Logger) (*sql.DB, error) {
+func openDB(dsn string, log utils.Logger) (*sql.DB, error) {
 	path, _, _ := strings.Cut(dsn, "?")
 	dir := filepath.Dir(path)
 	if dir == "" {
@@ -168,7 +169,7 @@ func openDB(dsn string, log *utils.Logger) (*sql.DB, error) {
 // atomically renamed to <db>.bak-<schema-version>. One backup per schema
 // version is kept and never overwritten. A backup failure aborts startup
 // so a migration never runs unprotected.
-func maybeBackupBeforeMigration(db *sql.DB, dsn string, log *utils.Logger) error {
+func maybeBackupBeforeMigration(db *sql.DB, dsn string, log utils.Logger) error {
 	goose.SetBaseFS(migrationsFS)
 	if err := goose.SetDialect("sqlite3"); err != nil {
 		return err

@@ -23,7 +23,7 @@ type Config struct {
 	UserAgent  string
 	MaxRetries int           // default 3
 	Timeout    time.Duration // default 15s
-	Logger     *utils.Logger // optional; retries log at Warn, success stays silent
+	Logger     utils.Logger  // optional (nil = noop); retries log at Warn, success stays silent
 }
 
 type Client struct {
@@ -32,7 +32,7 @@ type Client struct {
 	maxRetries int
 	http       *http.Client
 	limiter    *rate.Limiter
-	log        *utils.Logger
+	log        utils.Logger
 }
 
 // New validates config defaults and returns a rate-limited MusicBrainz client.
@@ -55,7 +55,7 @@ func New(cfg Config) (*Client, error) {
 		userAgent:  cfg.UserAgent,
 		maxRetries: cfg.MaxRetries,
 		http:       &http.Client{Timeout: cfg.Timeout},
-		log:        cfg.Logger,
+		log:        utils.OrNoop(cfg.Logger),
 		// 1.1s instead of 1s: a small margin so clock jitter never pushes
 		// us over the limit, which would get the whole IP throttled.
 		limiter: rate.NewLimiter(rate.Every(1100*time.Millisecond), 1),
@@ -139,9 +139,7 @@ func (c *Client) getJSON(ctx context.Context, path string, query url.Values, out
 }
 
 func (c *Client) warnf(format string, args ...any) {
-	if c.log != nil {
-		c.log.Warnf(format, args...)
-	}
+	c.log.Warnf(format, args...)
 }
 
 // backoffDelay returns 1s, 2s, 4s, ... capped at 30s, or the Retry-After

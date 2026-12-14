@@ -22,7 +22,7 @@ type Response[T any] struct {
 }
 
 type Handler struct {
-	log      *utils.Logger
+	log      utils.Logger
 	st       *store.Store
 	mb       *musicbrainz.Client
 	queue    *tasks.Queue
@@ -36,9 +36,10 @@ type Handler struct {
 }
 
 // NewHandler builds the Gin engine with /api/v1 routes and the embedded UI fallback.
-func NewHandler(l *utils.Logger, st *store.Store, mb *musicbrainz.Client, q *tasks.Queue,
+func NewHandler(l utils.Logger, st *store.Store, mb *musicbrainz.Client, q *tasks.Queue,
 	art *artwork.Fetcher, coverDir string, opts Options,
 ) *gin.Engine {
+	l = utils.OrNoop(l)
 	allowed := make(map[string]struct{}, len(opts.AllowedHosts))
 	for _, raw := range opts.AllowedHosts {
 		if v := normalizeAllowlistEntry(raw); v != "" {

@@ -71,7 +71,8 @@ func (c Config) ListenAddr() string {
 // GetConfig loads config.yaml (creating it with defaults on first run),
 // applies CODA_HOST/CODA_PORT/CODA_ROOTS env overrides, validates host,
 // roots and port, and returns the effective config.
-func GetConfig(log *utils.Logger) (*Config, error) {
+func GetConfig(log utils.Logger) (*Config, error) {
+	log = utils.OrNoop(log)
 	var conf Config
 
 	path, err := getConfigPath()

@@ -31,14 +31,15 @@ type Queue struct {
 	// unlinked rescan; the relink tasks themselves stay durable.
 	refreshRuns map[string]*refreshRun
 	st          *store.Store // nil disables persistence (tests)
-	log         *utils.Logger
+	log         utils.Logger
 }
 
 // NewQueue returns an empty serial FIFO queue with artist-import tracking.
 // When st is non-nil, import lifecycles and pending release file jobs are
 // persisted best-effort so a restart can recover them via Recover; a nil
 // store keeps the previous memory-only behavior.
-func NewQueue(log *utils.Logger, st *store.Store) *Queue {
+func NewQueue(log utils.Logger, st *store.Store) *Queue {
+	log = utils.OrNoop(log)
 	return &Queue{
 		items:         make([]Task, 0),
 		low:           make([]Task, 0),
@@ -535,10 +536,8 @@ func (q *Queue) Recover(ctx context.Context) error {
 	if recoveredFiles > 0 || recoveredImports > 0 {
 		q.signal()
 	}
-	if q.log != nil {
-		q.log.Infof("recovered %d pending file tasks and %d interrupted imports",
-			recoveredFiles, recoveredImports)
-	}
+	q.log.Infof("recovered %d pending file tasks and %d interrupted imports",
+		recoveredFiles, recoveredImports)
 	return nil
 }
 
@@ -965,13 +964,9 @@ func importStatusFromRow(imp store.ArtistImport) ArtistImportStatus {
 }
 
 func (q *Queue) debug(msg string) {
-	if q.log != nil {
-		q.log.Debug(msg)
-	}
+	q.log.Debug(msg)
 }
 
 func (q *Queue) debugf(format string, args ...any) {
-	if q.log != nil {
-		q.log.Debugf(format, args...)
-	}
+	q.log.Debugf(format, args...)
 }
