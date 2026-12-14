@@ -19,13 +19,23 @@ var (
 	refreshDiscographiesMinute  = 0
 )
 
+// schedulerQueue is the subset of the task queue the scheduler enqueues to.
+type schedulerQueue interface {
+	EnqueueScan(force bool)
+	EnqueuePrune()
+	EnqueueDeleteInactiveArtists()
+	EnqueueRefreshDiscographies()
+}
+
+var _ schedulerQueue = (*Queue)(nil)
+
 type Scheduler struct {
-	queue *Queue
+	queue schedulerQueue
 	log   utils.Logger
 }
 
 // NewScheduler returns a Scheduler enqueueing periodic scan/prune/delete work.
-func NewScheduler(q *Queue, log utils.Logger) *Scheduler {
+func NewScheduler(q schedulerQueue, log utils.Logger) *Scheduler {
 	return &Scheduler{queue: q, log: utils.OrNoop(log)}
 }
 
