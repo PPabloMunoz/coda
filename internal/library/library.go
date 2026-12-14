@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/ppablomunoz/coda/internal/utils"
 )
@@ -40,6 +41,12 @@ type RootStatus struct {
 	WalkErr error
 }
 
+// maxConcurrentRootWalks bounds parallel root walks. Roots are usually
+// few (1-4) and may live on different volumes/NAS shares, where serial
+// walks waste the latency of the slowest root; the bound keeps a long root
+// list from stampeding one filesystem.
+const maxConcurrentRootWalks = 4
+
 // Scan walks rootPaths and calls fn for each supported audio file, skipping
 // symlinks, non-regular files, unreadable entries, and hidden files and
 // directories (any base name starting with "."). This keeps tag-write temp
@@ -47,82 +54,125 @@ type RootStatus struct {
 // dotfiles out of the library. A root whose own name starts with "." is
 // still scanned; only entries below it are skipped. It never follows symlinks.
 //
+// Roots are walked concurrently (bounded by maxConcurrentRootWalks), so fn
+// may be called from multiple goroutines at once and must be safe for
+// concurrent use. Statuses are returned in rootPaths order.
+//
 // A per-root status is returned alongside the error: a missing/unreadable
 // root or subdirectory marks that root Walked=false (recording the first
 // walk error) and continues with the remaining roots instead of failing the
-// scan. Callback errors and context cancellation still abort the whole scan.
+// scan. Callback errors and context cancellation still abort the whole scan:
+// the first such error cancels the remaining walks and is returned.
 func Scan(ctx context.Context, rootPaths []string, fn func(File) error) ([]RootStatus, error) {
 	if len(rootPaths) == 0 {
 		return nil, nil
 	}
 
-	statuses := make([]RootStatus, 0, len(rootPaths))
-	for _, r := range rootPaths {
-		status := RootStatus{Root: r, Walked: true}
-		err := filepath.WalkDir(r, func(path string, d fs.DirEntry, err error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	statuses := make([]RootStatus, len(rootPaths))
+	sem := make(chan struct{}, maxConcurrentRootWalks)
+	var wg sync.WaitGroup
+	var errOnce sync.Once
+	var firstErr error
+	for i, r := range rootPaths {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
 			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
 			case <-ctx.Done():
-				return ctx.Err() // aborts WalkDir
-			default:
+				statuses[i] = RootStatus{Root: r}
+				return
 			}
-
-			if err != nil { // skip unreadable file/dir, mark root incomplete
-				status.Walked = false
-				if status.WalkErr == nil {
-					status.WalkErr = err
-				}
-				return nil
-			}
-
-			if d.IsDir() {
-				if path != r && strings.HasPrefix(d.Name(), ".") {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-
-			if strings.HasPrefix(d.Name(), ".") {
-				return nil // hidden file (covers .coda-tag-* temps)
-			}
-
-			if d.Type()&fs.ModeSymlink != 0 {
-				return nil // ignore file + dir links, never follow
-			}
-
-			info, err := d.Info()
+			st, err := scanRoot(ctx, r, fn)
+			statuses[i] = st
 			if err != nil {
-				return nil // disappeared mid-walk, skip
+				errOnce.Do(func() {
+					firstErr = fmt.Errorf("library: walk root %q: %w", r, err)
+					cancel()
+				})
 			}
-
-			if !info.Mode().IsRegular() {
-				return nil // socket, fifo, device, symlink-to-dir
-			}
-
-			ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))
-			if _, ok := SupportedFormats[ext]; !ok {
-				return nil
-			}
-
-			if err := fn(File{
-				LibraryRoot: r,
-				Path:        path,
-				SizeBytes:   info.Size(),
-				MtimeNs:     info.ModTime().UnixNano(),
-				FormatHint:  ext,
-			}); err != nil {
-				return err
-			}
-			status.Files++
-			return nil
-		})
-		if err != nil {
-			statuses = append(statuses, status)
-			return statuses, fmt.Errorf("library: walk root %q: %w", r, err)
-		}
-		statuses = append(statuses, status)
+		}()
 	}
-
+	wg.Wait()
+	if firstErr != nil {
+		return statuses, firstErr
+	}
+	if err := ctx.Err(); err != nil {
+		return statuses, err
+	}
 	return statuses, nil
+}
+
+// scanRoot walks one root, calling fn for each supported audio file. A
+// missing/unreadable root or subdirectory marks the status Walked=false
+// (first error kept) without aborting; callback errors and context
+// cancellation abort and are returned.
+func scanRoot(ctx context.Context, r string, fn func(File) error) (RootStatus, error) {
+	status := RootStatus{Root: r, Walked: true}
+	err := filepath.WalkDir(r, func(path string, d fs.DirEntry, err error) error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err() // aborts WalkDir
+		default:
+		}
+
+		if err != nil { // skip unreadable file/dir, mark root incomplete
+			status.Walked = false
+			if status.WalkErr == nil {
+				status.WalkErr = err
+			}
+			return nil
+		}
+
+		if d.IsDir() {
+			if path != r && strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+
+		if strings.HasPrefix(d.Name(), ".") {
+			return nil // hidden file (covers .coda-tag-* temps)
+		}
+
+		if d.Type()&fs.ModeSymlink != 0 {
+			return nil // ignore file + dir links, never follow
+		}
+
+		info, err := d.Info()
+		if err != nil {
+			return nil // disappeared mid-walk, skip
+		}
+
+		if !info.Mode().IsRegular() {
+			return nil // socket, fifo, device, symlink-to-dir
+		}
+
+		ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))
+		if _, ok := SupportedFormats[ext]; !ok {
+			return nil
+		}
+
+		if err := fn(File{
+			LibraryRoot: r,
+			Path:        path,
+			SizeBytes:   info.Size(),
+			MtimeNs:     info.ModTime().UnixNano(),
+			FormatHint:  ext,
+		}); err != nil {
+			return err
+		}
+		status.Files++
+		return nil
+	})
+	if err != nil {
+		return status, err
+	}
+	return status, nil
 }
 
 type Target struct {

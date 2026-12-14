@@ -2,9 +2,11 @@ package library
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -188,6 +190,61 @@ func TestScanMissingRootIncomplete(t *testing.T) {
 	}
 	if len(got) != 1 {
 		t.Errorf("files = %d, want 1 (good root still scanned)", len(got))
+	}
+}
+
+// TestScanMultipleRoots walks several roots concurrently: every file is
+// reported exactly once, the callback is safe to call from multiple
+// goroutines, and statuses come back in rootPaths order.
+func TestScanMultipleRoots(t *testing.T) {
+	var roots []string
+	wantFiles := 0
+	for range 3 {
+		root := t.TempDir()
+		for j := range 5 {
+			writeFile(t, filepath.Join(root, filepath.Base(root), "f"+string(rune('a'+j))+".mp3"))
+			wantFiles++
+		}
+		roots = append(roots, root)
+	}
+
+	var calls atomic.Int64
+	statuses, err := Scan(context.Background(), roots, func(f File) error {
+		calls.Add(1)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Scan = %v, want nil", err)
+	}
+	if got := calls.Load(); got != int64(wantFiles) {
+		t.Errorf("callback calls = %d, want %d", got, wantFiles)
+	}
+	if len(statuses) != len(roots) {
+		t.Fatalf("statuses = %d entries, want %d", len(statuses), len(roots))
+	}
+	for i, root := range roots {
+		if statuses[i].Root != root {
+			t.Errorf("statuses[%d].Root = %q, want %q (order preserved)", i, statuses[i].Root, root)
+		}
+		if !statuses[i].Walked || statuses[i].Files != wantFiles/len(roots) {
+			t.Errorf("statuses[%d] = %+v, want Walked with %d files", i, statuses[i], wantFiles/len(roots))
+		}
+	}
+}
+
+// TestScanCallbackErrorAborts scans until the callback fails, then
+// cancels the remaining walks and returns the error.
+func TestScanCallbackErrorAborts(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "a.mp3"))
+	writeFile(t, filepath.Join(root, "b.mp3"))
+	wantErr := errors.New("boom")
+
+	_, err := Scan(context.Background(), []string{root}, func(f File) error {
+		return wantErr
+	})
+	if !errors.Is(err, wantErr) {
+		t.Errorf("Scan err = %v, want wrap of %v", err, wantErr)
 	}
 }
 
