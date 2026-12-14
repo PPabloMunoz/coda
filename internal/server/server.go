@@ -43,16 +43,36 @@ type artworkFetcher interface {
 	FetchURL(ctx context.Context, rawURL string) (*artwork.Result, error)
 }
 
+// taskQueue is the subset of the task queue the handlers call to enqueue
+// work and read observable task status.
+type taskQueue interface {
+	EnqueueScan(force bool)
+	EnqueueRescanUnlinked()
+	EnqueueRefreshArtist(id string) tasks.ArtistImportStatus
+	EnqueueEmbedReleaseCover(releaseID string)
+	EnqueueClearReleaseCover(releaseID string)
+	EnqueueRelinkRelease(releaseID string)
+	EnqueuePrefetchCover(releaseID string)
+	EnqueuePrefetchArtistCover(artistID string)
+	BeginRefreshTags(scope, targetID string, releases map[string]int) (tasks.RefreshTagsStatus, bool)
+	RefreshTagsStatus(scope, targetID string) tasks.RefreshTagsStatus
+	ArtistImportStatus(id string) tasks.ArtistImportStatus
+	ScanStatus() tasks.ScanStatus
+	UnlinkedRescanStatus() tasks.UnlinkedRescanStatus
+	ForgetArtistImport(id string)
+}
+
 var (
 	_ musicBrainz    = (*musicbrainz.Client)(nil)
 	_ artworkFetcher = (*artwork.Fetcher)(nil)
+	_ taskQueue      = (*tasks.Queue)(nil)
 )
 
 type Handler struct {
 	log      utils.Logger
 	st       *store.Store
 	mb       musicBrainz
-	queue    *tasks.Queue
+	queue    taskQueue
 	art      artworkFetcher // nil disables cover lazy-fetch (cache still serves)
 	coverDir string
 	// allowedHosts holds extra Host-allowlist names in canonical form.
@@ -63,7 +83,7 @@ type Handler struct {
 }
 
 // NewHandler builds the Gin engine with /api/v1 routes and the embedded UI fallback.
-func NewHandler(l utils.Logger, st *store.Store, mb musicBrainz, q *tasks.Queue,
+func NewHandler(l utils.Logger, st *store.Store, mb musicBrainz, q taskQueue,
 	art artworkFetcher, coverDir string, opts Options,
 ) *gin.Engine {
 	l = utils.OrNoop(l)
