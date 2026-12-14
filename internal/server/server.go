@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -68,9 +69,101 @@ var (
 	_ taskQueue      = (*tasks.Queue)(nil)
 )
 
+// Per-domain store surfaces, one per handler group. NewHandler assigns the
+// single concrete *store.Store to every field; the interfaces keep each
+// handler group coupled only to the store methods it actually calls. The
+// cover and file interfaces also include the methods of the narrow tasks
+// interfaces those handlers pass through to (tasks.SaveCover and friends,
+// tasks.LinkFile).
+type artistStore interface {
+	CreateArtist(ctx context.Context, art store.Artist) error
+	DeleteArtist(ctx context.Context, id string, permanent bool) (int64, error)
+	GetArtistByID(ctx context.Context, id string) (*store.Artist, error)
+	GetArtistTrackStats(ctx context.Context, id string) (*store.ArtistTrackStats, error)
+	ListArtists(ctx context.Context, opts store.ArtistListOptions) ([]store.Artist, int, error)
+	ListReleaseGroups(ctx context.Context, opts store.ReleaseGroupListOptions) ([]store.ReleaseGroupParams, int, error)
+	ListFilesByRelease(ctx context.Context, releaseID string) ([]store.LocalFile, error)
+	GetReleaseIDOfGroup(ctx context.Context, groupID string) (string, error)
+}
+
+type coverStore interface {
+	GetCover(ctx context.Context, releaseID string) (*store.CoverParams, error)
+	UpsertCover(ctx context.Context, p store.CoverParams) error
+	MarkCoverRemoved(ctx context.Context, releaseID string) error
+	DeleteCover(ctx context.Context, releaseID string) error
+	GetReleaseCoverMiss(ctx context.Context, releaseID string) (*store.CoverMiss, error)
+	UpsertReleaseCoverMiss(ctx context.Context, releaseID string, misses int, checkedAt, retryAfter time.Time) error
+	GetArtistCover(ctx context.Context, artistID string) (*store.ArtistCoverParams, error)
+	UpsertArtistCover(ctx context.Context, p store.ArtistCoverParams) error
+	MarkArtistCoverRemoved(ctx context.Context, artistID string) error
+	DeleteArtistCover(ctx context.Context, artistID string) error
+	GetArtistCoverMiss(ctx context.Context, artistID string) (*store.CoverMiss, error)
+	UpsertArtistCoverMiss(ctx context.Context, artistID string, misses int, checkedAt, retryAfter time.Time) error
+	GetArtistByID(ctx context.Context, id string) (*store.Artist, error)
+	GetRelease(ctx context.Context, releaseID string, includeFiles bool) (*store.FullReleaseParams, error)
+	GetReleaseIDOfGroup(ctx context.Context, groupID string) (string, error)
+}
+
+type fileStore interface {
+	GetFile(ctx context.Context, id int64, includeTrack bool) (*store.LocalFile, error)
+	ListFiles(ctx context.Context, opts store.FileListOptions) ([]store.LocalFile, int, error)
+	DeleteFile(ctx context.Context, localFileID int64) error
+	Unlink(ctx context.Context, localFileID int64) error
+	GetLocalFilesStats(ctx context.Context) (*store.LocalFilesStats, error)
+	SuggestTracks(ctx context.Context, opts store.SuggestOptions) (*store.SuggestionResult, error)
+	GetRoot(ctx context.Context, id int64) (*store.Root, error)
+	GetReleaseIDOfGroup(ctx context.Context, groupID string) (string, error)
+	ReleaseHasLinkedFiles(ctx context.Context, releaseID string) (bool, error)
+	ReplaceReleaseIfNoLinkedFiles(ctx context.Context, groupID string, p store.FullReleaseParams) error
+	GetTrackFullRelease(ctx context.Context, trackID string) (*store.FullReleaseParams, *store.TrackParams, error)
+	Link(ctx context.Context, fileID int64, trackID, newPath string, sizeBytes, mtimeNs int64) error
+	GetCover(ctx context.Context, releaseID string) (*store.CoverParams, error)
+	DeleteCover(ctx context.Context, releaseID string) error
+}
+
+type releaseStore interface {
+	ListReleaseGroups(ctx context.Context, opts store.ReleaseGroupListOptions) ([]store.ReleaseGroupParams, int, error)
+	GetReleaseGroup(ctx context.Context, id string) (*store.ReleaseGroupParams, error)
+	DeleteReleaseGroup(ctx context.Context, id string, permanent bool) error
+	SaveReleaseGroup(ctx context.Context, p store.FullReleaseParams) error
+	ReplaceRelease(ctx context.Context, groupID string, p store.FullReleaseParams) error
+	SetReleaseGroupActive(ctx context.Context, id string, active bool) error
+	IsIgnored(ctx context.Context, id string) (bool, error)
+	AnyArtistInLibrary(ctx context.Context, ids []string) (bool, error)
+	GetReleaseIDOfGroup(ctx context.Context, groupID string) (string, error)
+	GetReleaseOfGroup(ctx context.Context, groupID string, includeFiles bool) (*store.FullReleaseParams, error)
+	GetRelease(ctx context.Context, releaseID string, includeFiles bool) (*store.FullReleaseParams, error)
+	ListFilesByRelease(ctx context.Context, releaseID string) ([]store.LocalFile, error)
+	DeleteCover(ctx context.Context, releaseID string) error
+}
+
+type ignoredStore interface {
+	ListIgnored(ctx context.Context, opts store.IgnoredListOptions) ([]store.IgnoredEntry, int, error)
+	RemoveIgnored(ctx context.Context, id string) error
+}
+
+type statsStore interface {
+	GetLibraryStats(ctx context.Context) (*store.LibraryStats, error)
+}
+
+var (
+	_ artistStore  = (*store.Store)(nil)
+	_ coverStore   = (*store.Store)(nil)
+	_ fileStore    = (*store.Store)(nil)
+	_ releaseStore = (*store.Store)(nil)
+	_ ignoredStore = (*store.Store)(nil)
+	_ statsStore   = (*store.Store)(nil)
+)
+
 type Handler struct {
 	log      utils.Logger
-	st       *store.Store
+	artists  artistStore
+	files    fileStore
+	covers   coverStore
+	releases releaseStore
+	ignored  ignoredStore
+	// libStats is named apart from the libraryStats/stats handler methods.
+	libStats statsStore
 	mb       musicBrainz
 	queue    taskQueue
 	art      artworkFetcher // nil disables cover lazy-fetch (cache still serves)
@@ -100,7 +193,12 @@ func NewHandler(l utils.Logger, st *store.Store, mb musicBrainz, q taskQueue,
 	}
 	handler := Handler{
 		log:          l,
-		st:           st,
+		artists:      st,
+		files:        st,
+		covers:       st,
+		releases:     st,
+		ignored:      st,
+		libStats:     st,
 		mb:           mb,
 		queue:        q,
 		art:          art,

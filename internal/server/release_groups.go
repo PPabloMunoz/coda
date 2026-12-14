@@ -74,7 +74,7 @@ func (h *Handler) getReleaseGroups(c *gin.Context) {
 		return
 	}
 
-	groups, total, err := h.st.ListReleaseGroups(
+	groups, total, err := h.releases.ListReleaseGroups(
 		ctx, store.ReleaseGroupListOptions{
 			SearchOptions:  store.SearchOptions{Query: c.Query("q")},
 			SortOptions:    store.SortOptions{Sort: c.Query("sort"), Order: c.Query("order")},
@@ -108,7 +108,7 @@ func (h *Handler) getReleaseGroup(c *gin.Context) {
 		return
 	}
 
-	group, err := h.st.GetReleaseGroup(
+	group, err := h.releases.GetReleaseGroup(
 		ctx, releaseGroupID,
 	)
 	if err != nil {
@@ -177,7 +177,7 @@ func (h *Handler) postReleaseGroup(c *gin.Context) {
 		return
 	}
 
-	if existing, err := h.st.GetReleaseGroup(ctx, groupID); err == nil {
+	if existing, err := h.releases.GetReleaseGroup(ctx, groupID); err == nil {
 		c.JSON(http.StatusOK, existing)
 		return
 	} else if !apperrors.Is(err, apperrors.ErrNotFound) {
@@ -185,7 +185,7 @@ func (h *Handler) postReleaseGroup(c *gin.Context) {
 		return
 	}
 
-	if ignored, err := h.st.IsIgnored(ctx, groupID); err != nil {
+	if ignored, err := h.releases.IsIgnored(ctx, groupID); err != nil {
 		h.writeAppError(c, err)
 		return
 	} else if ignored {
@@ -219,7 +219,7 @@ func (h *Handler) postReleaseGroup(c *gin.Context) {
 			artistIDs = append(artistIDs, credit.Artist.ID)
 		}
 	}
-	inLibrary, err := h.st.AnyArtistInLibrary(ctx, artistIDs)
+	inLibrary, err := h.releases.AnyArtistInLibrary(ctx, artistIDs)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
@@ -274,7 +274,7 @@ func (h *Handler) postReleaseGroup(c *gin.Context) {
 	}
 
 	stRelease := tasks.FullReleaseFromMB(*full)
-	if err := h.st.SaveReleaseGroup(ctx, stRelease); err != nil {
+	if err := h.releases.SaveReleaseGroup(ctx, stRelease); err != nil {
 		h.writeAppError(c, err)
 		return
 	}
@@ -286,7 +286,7 @@ func (h *Handler) postReleaseGroup(c *gin.Context) {
 		}
 	}
 
-	group, err := h.st.GetReleaseGroup(ctx, groupID)
+	group, err := h.releases.GetReleaseGroup(ctx, groupID)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
@@ -338,14 +338,14 @@ func (h *Handler) replaceRelease(c *gin.Context) {
 	stRelease := tasks.FullReleaseFromMB(*newRelease)
 	// Capture the outgoing release so its cached files can be dropped below.
 	// Best-effort: a lookup miss just skips cleanup, the DB row cascades.
-	oldRelease, oldErr := h.st.GetReleaseOfGroup(ctx, releaseGroupID, false)
-	if err := h.st.ReplaceRelease(ctx,
+	oldRelease, oldErr := h.releases.GetReleaseOfGroup(ctx, releaseGroupID, false)
+	if err := h.releases.ReplaceRelease(ctx,
 		releaseGroupID, stRelease); err != nil {
 		h.writeAppError(c, err)
 		return
 	}
 	if oldErr == nil && oldRelease.ID != newReleaseID {
-		_ = h.st.DeleteCover(ctx, oldRelease.ID)
+		_ = h.releases.DeleteCover(ctx, oldRelease.ID)
 		h.removeCoverFiles(oldRelease.ID)
 	}
 	// The DB link is already remapped; heal tags, covers, and paths in the
@@ -377,13 +377,13 @@ func (h *Handler) refreshReleaseGroupTags(c *gin.Context) {
 		return
 	}
 
-	releaseID, err := h.st.GetReleaseIDOfGroup(ctx, releaseGroupID)
+	releaseID, err := h.releases.GetReleaseIDOfGroup(ctx, releaseGroupID)
 	if err != nil {
 		h.writeAppError(c, fmt.Errorf("refresh tags group=%q: %w", releaseGroupID, err))
 		return
 	}
 
-	files, err := h.st.ListFilesByRelease(ctx, releaseID)
+	files, err := h.releases.ListFilesByRelease(ctx, releaseID)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
@@ -419,7 +419,7 @@ func (h *Handler) getReleaseGroupRefreshTagsStatus(c *gin.Context) {
 		return
 	}
 
-	if _, err := h.st.GetReleaseIDOfGroup(ctx, releaseGroupID); err != nil {
+	if _, err := h.releases.GetReleaseIDOfGroup(ctx, releaseGroupID); err != nil {
 		h.writeAppError(c, fmt.Errorf("refresh tags group=%q: %w", releaseGroupID, err))
 		return
 	}
@@ -449,13 +449,13 @@ func (h *Handler) deleteReleaseGroup(c *gin.Context) {
 
 	// Capture the kept release so its cached files can be dropped below.
 	// Best-effort: a lookup miss just skips cleanup, DB rows cascade.
-	oldRelease, oldErr := h.st.GetReleaseOfGroup(ctx, releaseGroupID, false)
-	if err := h.st.DeleteReleaseGroup(ctx, releaseGroupID, permanent != nil && *permanent); err != nil {
+	oldRelease, oldErr := h.releases.GetReleaseOfGroup(ctx, releaseGroupID, false)
+	if err := h.releases.DeleteReleaseGroup(ctx, releaseGroupID, permanent != nil && *permanent); err != nil {
 		h.writeAppError(c, err)
 		return
 	}
 	if oldErr == nil {
-		_ = h.st.DeleteCover(ctx, oldRelease.ID)
+		_ = h.releases.DeleteCover(ctx, oldRelease.ID)
 		h.removeCoverFiles(oldRelease.ID)
 	}
 
@@ -489,7 +489,7 @@ func (h *Handler) setReleaseGroupActive(c *gin.Context) {
 		return
 	}
 
-	if err := h.st.SetReleaseGroupActive(ctx, releaseGroupID, *body.Active); err != nil {
+	if err := h.releases.SetReleaseGroupActive(ctx, releaseGroupID, *body.Active); err != nil {
 		h.writeAppError(c, err)
 		return
 	}

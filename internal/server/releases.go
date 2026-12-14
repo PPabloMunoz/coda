@@ -19,7 +19,7 @@ func (h *Handler) getReleases(c *gin.Context) {
 		return
 	}
 
-	release, err := h.st.GetReleaseOfGroup(
+	release, err := h.releases.GetReleaseOfGroup(
 		ctx,
 		releaseGroupID,
 		hasInclude(c, "files"),
@@ -42,7 +42,7 @@ func (h *Handler) getRelease(c *gin.Context) {
 		return
 	}
 
-	release, err := h.st.GetRelease(
+	release, err := h.releases.GetRelease(
 		ctx,
 		releaseID,
 		hasInclude(c, "files"),

@@ -8,7 +8,7 @@ import (
 
 // libraryStats returns artist/release-group/release/track and file counts.
 func (h *Handler) libraryStats(c *gin.Context) {
-	stats, err := h.st.GetLibraryStats(c.Request.Context())
+	stats, err := h.libStats.GetLibraryStats(c.Request.Context())
 	if err != nil {
 		h.writeAppError(c, err)
 		return

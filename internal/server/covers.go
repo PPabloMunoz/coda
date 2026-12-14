@@ -51,7 +51,7 @@ func (h *Handler) getReleaseGroupCover(c *gin.Context) {
 	// Lightweight id lookup: serveCover's fast path serves cached bytes
 	// without loading the release, so a full GetReleaseOfGroup here would
 	// defeat it on every image request.
-	releaseID, err := h.st.GetReleaseIDOfGroup(ctx, groupID)
+	releaseID, err := h.covers.GetReleaseIDOfGroup(ctx, groupID)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
@@ -142,7 +142,7 @@ func (h *Handler) serveCover(c *gin.Context, releaseID string) {
 	c.Header("Cache-Control", "no-cache")
 	ctx := c.Request.Context()
 
-	if row, err := h.st.GetCover(ctx, releaseID); err == nil {
+	if row, err := h.covers.GetCover(ctx, releaseID); err == nil {
 		if row.Removed {
 			h.writeAppError(c, apperrors.ErrNotFound)
 			return
@@ -165,10 +165,10 @@ func (h *Handler) serveCover(c *gin.Context, releaseID string) {
 		// of 500ing. Only drop the row we checked: a concurrent
 		// upload, refresh, or delete may have replaced it or recorded
 		// a tombstone while we were reading.
-		if cur, gerr := h.st.GetCover(ctx, releaseID); gerr == nil && !cur.Removed &&
+		if cur, gerr := h.covers.GetCover(ctx, releaseID); gerr == nil && !cur.Removed &&
 			cur.MIME == row.MIME && cur.SizeBytes == row.SizeBytes && cur.FetchedAt == row.FetchedAt {
 			h.dropStaleCoverRow("cover cache release", releaseID, func() error {
-				return h.st.DeleteCover(ctx, releaseID)
+				return h.covers.DeleteCover(ctx, releaseID)
 			})
 		} else if gerr == nil && cur.Removed {
 			h.writeAppError(c, apperrors.ErrNotFound)
@@ -180,7 +180,7 @@ func (h *Handler) serveCover(c *gin.Context, releaseID string) {
 	} else if apperrors.Is(err, apperrors.ErrNotFound) {
 		// No cached row: an active negative-cache entry is a 404
 		// without loading the release or touching providers.
-		if m, merr := h.st.GetReleaseCoverMiss(ctx, releaseID); merr == nil {
+		if m, merr := h.covers.GetReleaseCoverMiss(ctx, releaseID); merr == nil {
 			if m.Active(time.Now()) {
 				h.writeAppError(c, apperrors.ErrNotFound)
 				return
@@ -194,7 +194,7 @@ func (h *Handler) serveCover(c *gin.Context, releaseID string) {
 		return
 	}
 
-	rel, err := h.st.GetRelease(ctx, releaseID, false)
+	rel, err := h.covers.GetRelease(ctx, releaseID, false)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
@@ -204,7 +204,7 @@ func (h *Handler) serveCover(c *gin.Context, releaseID string) {
 	if artist == "" {
 		artist = tasks.CreditDisplayName(rel.Group.Credit)
 	}
-	row, fetched, err := tasks.EnsureCover(ctx, h.st, h.art, h.log, h.coverDir, releaseID, artist, rel.Title)
+	row, fetched, err := tasks.EnsureCover(ctx, h.covers, h.art, h.log, h.coverDir, releaseID, artist, rel.Title)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
@@ -241,10 +241,10 @@ func (h *Handler) serveCover(c *gin.Context, releaseID string) {
 	// so the next request retries instead of 500ing forever. Only drop
 	// the row we served: a concurrent upload, refresh, or delete may
 	// have replaced it or recorded a tombstone while we were reading.
-	if cur, gerr := h.st.GetCover(ctx, releaseID); gerr == nil && !cur.Removed &&
+	if cur, gerr := h.covers.GetCover(ctx, releaseID); gerr == nil && !cur.Removed &&
 		cur.MIME == row.MIME && cur.SizeBytes == row.SizeBytes && cur.FetchedAt == row.FetchedAt {
 		h.dropStaleCoverRow("cover cache release", releaseID, func() error {
-			return h.st.DeleteCover(ctx, releaseID)
+			return h.covers.DeleteCover(ctx, releaseID)
 		})
 	} else if gerr == nil && cur.Removed {
 		h.writeAppError(c, apperrors.ErrNotFound)
@@ -293,7 +293,7 @@ func (h *Handler) refreshReleaseCover(c *gin.Context) {
 // doRefreshReleaseCover fetches provider art for a release and swaps the
 // cached bytes/row only on success.
 func (h *Handler) doRefreshReleaseCover(ctx context.Context, releaseID string) (*store.CoverParams, error) {
-	rel, err := h.st.GetRelease(ctx, releaseID, false)
+	rel, err := h.covers.GetRelease(ctx, releaseID, false)
 	if err != nil {
 		return nil, err
 	}
@@ -308,7 +308,7 @@ func (h *Handler) doRefreshReleaseCover(ctx context.Context, releaseID string) (
 	if artist == "" {
 		artist = tasks.CreditDisplayName(rel.Group.Credit)
 	}
-	return tasks.RefreshCover(ctx, h.st, h.art, h.log, h.coverDir, releaseID, artist, rel.Title)
+	return tasks.RefreshCover(ctx, h.covers, h.art, h.log, h.coverDir, releaseID, artist, rel.Title)
 }
 
 // getReleaseCoverMeta returns the cached cover metadata row for a release
@@ -323,11 +323,11 @@ func (h *Handler) getReleaseCoverMeta(c *gin.Context) {
 		h.writeAppError(c, err)
 		return
 	}
-	if _, err := h.st.GetRelease(ctx, releaseID, false); err != nil {
+	if _, err := h.covers.GetRelease(ctx, releaseID, false); err != nil {
 		h.writeAppError(c, err)
 		return
 	}
-	row, err := h.st.GetCover(ctx, releaseID)
+	row, err := h.covers.GetCover(ctx, releaseID)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
@@ -348,10 +348,10 @@ func (h *Handler) getReleaseCoverMeta(c *gin.Context) {
 func (h *Handler) saveReleaseCoverBytes(ctx context.Context, releaseID string, res *artwork.Result) (*store.CoverParams, error) {
 	var row *store.CoverParams
 	if err := tasks.WithReleaseCoverLock(releaseID, func() error {
-		if err := tasks.SaveCover(ctx, h.st, h.coverDir, releaseID, res); err != nil {
+		if err := tasks.SaveCover(ctx, h.covers, h.coverDir, releaseID, res); err != nil {
 			return err
 		}
-		r, err := h.st.GetCover(ctx, releaseID)
+		r, err := h.covers.GetCover(ctx, releaseID)
 		if err != nil {
 			return err
 		}
@@ -368,10 +368,10 @@ func (h *Handler) saveReleaseCoverBytes(ctx context.Context, releaseID string, r
 func (h *Handler) saveArtistCoverBytes(ctx context.Context, artistID string, res *artwork.Result) (*store.ArtistCoverParams, error) {
 	var row *store.ArtistCoverParams
 	if err := tasks.WithArtistCoverLock(artistID, func() error {
-		if err := tasks.SaveArtistCover(ctx, h.st, h.coverDir, artistID, res); err != nil {
+		if err := tasks.SaveArtistCover(ctx, h.covers, h.coverDir, artistID, res); err != nil {
 			return err
 		}
-		r, err := h.st.GetArtistCover(ctx, artistID)
+		r, err := h.covers.GetArtistCover(ctx, artistID)
 		if err != nil {
 			return err
 		}
@@ -421,7 +421,7 @@ func (h *Handler) uploadReleaseCover(c *gin.Context) {
 		h.writeAppError(c, err)
 		return
 	}
-	if _, err := h.st.GetRelease(ctx, releaseID, false); err != nil {
+	if _, err := h.covers.GetRelease(ctx, releaseID, false); err != nil {
 		h.writeAppError(c, err)
 		return
 	}
@@ -460,7 +460,7 @@ func (h *Handler) uploadReleaseCoverURL(c *gin.Context) {
 		h.writeAppError(c, err)
 		return
 	}
-	if _, err := h.st.GetRelease(ctx, releaseID, false); err != nil {
+	if _, err := h.covers.GetRelease(ctx, releaseID, false); err != nil {
 		h.writeAppError(c, err)
 		return
 	}
@@ -504,11 +504,11 @@ func (h *Handler) getArtistCoverMeta(c *gin.Context) {
 		h.writeAppError(c, err)
 		return
 	}
-	if _, err := h.st.GetArtistByID(ctx, artistID); err != nil {
+	if _, err := h.covers.GetArtistByID(ctx, artistID); err != nil {
 		h.writeAppError(c, err)
 		return
 	}
-	row, err := h.st.GetArtistCover(ctx, artistID)
+	row, err := h.covers.GetArtistCover(ctx, artistID)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
@@ -534,7 +534,7 @@ func (h *Handler) uploadArtistCover(c *gin.Context) {
 		h.writeAppError(c, err)
 		return
 	}
-	if _, err := h.st.GetArtistByID(ctx, artistID); err != nil {
+	if _, err := h.covers.GetArtistByID(ctx, artistID); err != nil {
 		h.writeAppError(c, err)
 		return
 	}
@@ -572,7 +572,7 @@ func (h *Handler) uploadArtistCoverURL(c *gin.Context) {
 		h.writeAppError(c, err)
 		return
 	}
-	if _, err := h.st.GetArtistByID(ctx, artistID); err != nil {
+	if _, err := h.covers.GetArtistByID(ctx, artistID); err != nil {
 		h.writeAppError(c, err)
 		return
 	}
@@ -618,13 +618,13 @@ func (h *Handler) deleteReleaseCover(c *gin.Context) {
 		h.writeAppError(c, err)
 		return
 	}
-	if _, err := h.st.GetRelease(ctx, releaseID, false); err != nil {
+	if _, err := h.covers.GetRelease(ctx, releaseID, false); err != nil {
 		h.writeAppError(c, err)
 		return
 	}
 
 	if err := tasks.WithReleaseCoverLock(releaseID, func() error {
-		if err := h.st.MarkCoverRemoved(ctx, releaseID); err != nil {
+		if err := h.covers.MarkCoverRemoved(ctx, releaseID); err != nil {
 			return err
 		}
 		h.removeCoverFiles(releaseID)
@@ -652,13 +652,13 @@ func (h *Handler) deleteArtistCover(c *gin.Context) {
 		h.writeAppError(c, err)
 		return
 	}
-	if _, err := h.st.GetArtistByID(ctx, artistID); err != nil {
+	if _, err := h.covers.GetArtistByID(ctx, artistID); err != nil {
 		h.writeAppError(c, err)
 		return
 	}
 
 	if err := tasks.WithArtistCoverLock(artistID, func() error {
-		if err := h.st.MarkArtistCoverRemoved(ctx, artistID); err != nil {
+		if err := h.covers.MarkArtistCoverRemoved(ctx, artistID); err != nil {
 			return err
 		}
 		h.removeArtistCoverFiles(artistID)
@@ -759,7 +759,7 @@ func (h *Handler) serveArtistCover(c *gin.Context, artistID string) {
 	c.Header("Cache-Control", "no-cache")
 	ctx := c.Request.Context()
 
-	if row, err := h.st.GetArtistCover(ctx, artistID); err == nil {
+	if row, err := h.covers.GetArtistCover(ctx, artistID); err == nil {
 		if row.Removed {
 			h.writeAppError(c, apperrors.ErrNotFound)
 			return
@@ -779,10 +779,10 @@ func (h *Handler) serveArtistCover(c *gin.Context, artistID string) {
 		}
 		// Cached row without readable bytes: drop the stale row so the
 		// slow path below refetches. Only drop the row we checked.
-		if cur, gerr := h.st.GetArtistCover(ctx, artistID); gerr == nil && !cur.Removed &&
+		if cur, gerr := h.covers.GetArtistCover(ctx, artistID); gerr == nil && !cur.Removed &&
 			cur.MIME == row.MIME && cur.SizeBytes == row.SizeBytes && cur.FetchedAt == row.FetchedAt {
 			h.dropStaleCoverRow("artist cover cache artist", artistID, func() error {
-				return h.st.DeleteArtistCover(ctx, artistID)
+				return h.covers.DeleteArtistCover(ctx, artistID)
 			})
 		} else if gerr == nil && cur.Removed {
 			h.writeAppError(c, apperrors.ErrNotFound)
@@ -794,7 +794,7 @@ func (h *Handler) serveArtistCover(c *gin.Context, artistID string) {
 	} else if apperrors.Is(err, apperrors.ErrNotFound) {
 		// No cached photo: an active negative-cache entry is a 404
 		// without loading the artist or touching providers.
-		if m, merr := h.st.GetArtistCoverMiss(ctx, artistID); merr == nil {
+		if m, merr := h.covers.GetArtistCoverMiss(ctx, artistID); merr == nil {
 			if m.Active(time.Now()) {
 				h.writeAppError(c, apperrors.ErrNotFound)
 				return
@@ -808,13 +808,13 @@ func (h *Handler) serveArtistCover(c *gin.Context, artistID string) {
 		return
 	}
 
-	artist, err := h.st.GetArtistByID(ctx, artistID)
+	artist, err := h.covers.GetArtistByID(ctx, artistID)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
 	}
 
-	row, err := tasks.EnsureArtistCover(ctx, h.st, h.art, h.log, h.coverDir, artistID, artist.Name)
+	row, err := tasks.EnsureArtistCover(ctx, h.covers, h.art, h.log, h.coverDir, artistID, artist.Name)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
@@ -845,10 +845,10 @@ func (h *Handler) serveArtistCover(c *gin.Context, artistID string) {
 	// so the next request retries instead of 500ing forever. Only drop
 	// the row we served: a concurrent upload, refresh, or delete may
 	// have replaced it or recorded a tombstone while we were reading.
-	if cur, gerr := h.st.GetArtistCover(ctx, artistID); gerr == nil && !cur.Removed &&
+	if cur, gerr := h.covers.GetArtistCover(ctx, artistID); gerr == nil && !cur.Removed &&
 		cur.MIME == row.MIME && cur.SizeBytes == row.SizeBytes && cur.FetchedAt == row.FetchedAt {
 		h.dropStaleCoverRow("artist cover cache artist", artistID, func() error {
-			return h.st.DeleteArtistCover(ctx, artistID)
+			return h.covers.DeleteArtistCover(ctx, artistID)
 		})
 	} else if gerr == nil && cur.Removed {
 		h.writeAppError(c, apperrors.ErrNotFound)
@@ -880,7 +880,7 @@ func (h *Handler) refreshArtistCover(c *gin.Context) {
 		return
 	}
 
-	artist, err := h.st.GetArtistByID(ctx, artistID)
+	artist, err := h.covers.GetArtistByID(ctx, artistID)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
@@ -894,7 +894,7 @@ func (h *Handler) refreshArtistCover(c *gin.Context) {
 	}
 
 	start := time.Now()
-	row, err := tasks.RefreshArtistCover(ctx, h.st, h.art, h.log, h.coverDir, artistID, artist.Name)
+	row, err := tasks.RefreshArtistCover(ctx, h.covers, h.art, h.log, h.coverDir, artistID, artist.Name)
 	if err != nil {
 		h.writeAppError(c, err)
 		return
