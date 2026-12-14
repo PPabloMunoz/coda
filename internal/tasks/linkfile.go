@@ -73,7 +73,19 @@ func LockFileOp(id int64) func() {
 // performs no writes. Otherwise linked=true and moved reports whether the
 // file was relocated. An occupied destination (filesystem or DB) returns
 // ErrAlreadyExists so callers answer 409 and leave the source untouched.
-func LinkFile(ctx context.Context, st *store.Store, coverDir string, fileID int64, trackID string) (linked, moved bool, err error) {
+// linkStore is the store surface the link pipeline uses. It embeds
+// embedCoverStore because linking resolves (and may drop) the cached cover.
+type linkStore interface {
+	GetFile(ctx context.Context, id int64, includeTrack bool) (*store.LocalFile, error)
+	GetRoot(ctx context.Context, id int64) (*store.Root, error)
+	GetTrackFullRelease(ctx context.Context, trackID string) (*store.FullReleaseParams, *store.TrackParams, error)
+	Link(ctx context.Context, fileID int64, trackID, newPath string, sizeBytes, mtimeNs int64) error
+	embedCoverStore
+}
+
+var _ linkStore = (*store.Store)(nil)
+
+func LinkFile(ctx context.Context, st linkStore, coverDir string, fileID int64, trackID string) (linked, moved bool, err error) {
 	return linkFile(ctx, st, coverDir, fileID, trackID, false)
 }
 
@@ -92,7 +104,7 @@ type coverHint struct {
 // force=true skips the already-current no-op so files whose DB link was
 // remapped to a new track ID still get their tags, cover, and path
 // rewritten even when the canonical path did not change.
-func linkFile(ctx context.Context, st *store.Store, coverDir string, fileID int64, trackID string, force bool) (linked, moved bool, err error) {
+func linkFile(ctx context.Context, st linkStore, coverDir string, fileID int64, trackID string, force bool) (linked, moved bool, err error) {
 	return linkFileCover(ctx, st, coverDir, fileID, trackID, force, nil)
 }
 
@@ -101,7 +113,7 @@ func linkFile(ctx context.Context, st *store.Store, coverDir string, fileID int6
 // the shared resolve error) are used; otherwise the cover resolves per
 // file as usual. A hint for a release whose cached cover vanished or errored
 // behaves exactly like every file resolving the same state on its own.
-func linkFileCover(ctx context.Context, st *store.Store, coverDir string, fileID int64, trackID string, force bool, hint *coverHint) (linked, moved bool, err error) {
+func linkFileCover(ctx context.Context, st linkStore, coverDir string, fileID int64, trackID string, force bool, hint *coverHint) (linked, moved bool, err error) {
 	fileMu := fileOpLock(fileID)
 	fileMu.Lock()
 	defer fileMu.Unlock()

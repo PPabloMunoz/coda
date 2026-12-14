@@ -9,6 +9,22 @@ import (
 	"github.com/ppablomunoz/coda/internal/utils"
 )
 
+// queueStore is the persistence surface the queue uses for durable import
+// lifecycles, pending release file jobs, and scan-run rows. A nil queueStore
+// disables persistence (tests).
+type queueStore interface {
+	UpsertArtistImport(ctx context.Context, imp store.ArtistImport) error
+	ListArtistImports(ctx context.Context) ([]store.ArtistImport, error)
+	DeleteArtistImport(ctx context.Context, artistID string) error
+	InsertPendingReleaseTask(ctx context.Context, releaseID, kind string) error
+	ListPendingReleaseTasks(ctx context.Context) ([]store.PendingReleaseTask, error)
+	DeletePendingReleaseTask(ctx context.Context, releaseID, kind string) error
+	UpsertScanRun(ctx context.Context, run store.ScanRun) error
+	GetScanRun(ctx context.Context) (*store.ScanRun, error)
+}
+
+var _ queueStore = (*store.Store)(nil)
+
 type Queue struct {
 	mu    sync.Mutex
 	items []Task
@@ -30,7 +46,7 @@ type Queue struct {
 	// scope:target id (see refresh_tags.go). Memory-only like the
 	// unlinked rescan; the relink tasks themselves stay durable.
 	refreshRuns map[string]*refreshRun
-	st          *store.Store // nil disables persistence (tests)
+	st          queueStore // nil disables persistence (tests)
 	log         utils.Logger
 }
 
@@ -38,7 +54,7 @@ type Queue struct {
 // When st is non-nil, import lifecycles and pending release file jobs are
 // persisted best-effort so a restart can recover them via Recover; a nil
 // store keeps the previous memory-only behavior.
-func NewQueue(log utils.Logger, st *store.Store) *Queue {
+func NewQueue(log utils.Logger, st queueStore) *Queue {
 	log = utils.OrNoop(log)
 	return &Queue{
 		items:         make([]Task, 0),

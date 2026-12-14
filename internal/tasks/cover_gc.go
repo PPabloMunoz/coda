@@ -13,6 +13,15 @@ import (
 	"github.com/ppablomunoz/coda/internal/utils"
 )
 
+// orphanCoverStore is the store surface cover GC uses to re-check whether
+// a cached file still has a live row.
+type orphanCoverStore interface {
+	GetCover(ctx context.Context, releaseID string) (*store.CoverParams, error)
+	GetArtistCover(ctx context.Context, artistID string) (*store.ArtistCoverParams, error)
+}
+
+var _ orphanCoverStore = (*store.Store)(nil)
+
 // PruneOrphanCovers removes cached cover files with no live database row:
 // releases or artists deleted since (artist deletes cascade rows but the
 // files stay on disk, as does the weekly inactive-artist hard-delete),
@@ -25,7 +34,7 @@ import (
 // delete, or refresh cannot lose a live file. Best-effort: per-file
 // failures only log. Returns files removed.
 func PruneOrphanCovers(
-	ctx context.Context, st *store.Store, coverDir string, log utils.Logger,
+	ctx context.Context, st orphanCoverStore, coverDir string, log utils.Logger,
 ) int {
 	log = utils.OrNoop(log)
 	if coverDir == "" {
@@ -112,7 +121,7 @@ func pruneStaleCoverTemp(full string, e os.DirEntry, log utils.Logger) bool {
 // extension (stale sibling from an earlier MIME). Reports whether a file
 // was removed.
 func pruneOrphanReleaseCover(
-	ctx context.Context, st *store.Store, full, releaseID, ext string, log utils.Logger,
+	ctx context.Context, st orphanCoverStore, full, releaseID, ext string, log utils.Logger,
 ) bool {
 	removed := false
 	err := WithReleaseCoverLock(releaseID, func() error {
@@ -153,7 +162,7 @@ func pruneOrphanReleaseCover(
 
 // pruneOrphanArtistCover mirrors pruneOrphanReleaseCover for artist photos.
 func pruneOrphanArtistCover(
-	ctx context.Context, st *store.Store, full, coverDir, artistID, ext string, log utils.Logger,
+	ctx context.Context, st orphanCoverStore, full, coverDir, artistID, ext string, log utils.Logger,
 ) bool {
 	removed := false
 	err := WithArtistCoverLock(artistID, func() error {
