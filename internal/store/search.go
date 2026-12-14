@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql/driver"
 	"strings"
+	"sync"
 	"unicode"
 
 	"golang.org/x/text/unicode/norm"
@@ -27,8 +28,38 @@ func init() {
 	)
 }
 
+// normalizeCache memoizes normalizeSearch results. The unaccent SQL
+// function runs the fold once per row of every search query, and catalog
+// titles/names repeat across queries, so caching turns most of those into a
+// map lookup. The cache is bounded: at the limit it is cleared wholesale
+// rather than evicting entry by entry (search text is cheap to recompute).
+var (
+	normalizeMu    sync.Mutex
+	normalizeCache = make(map[string]string)
+)
+
+const normalizeCacheLimit = 262144
+
 // normalizeSearch strips diacritics and lowercases text for SQLite searches.
 func normalizeSearch(value string) string {
+	normalizeMu.Lock()
+	cached, ok := normalizeCache[value]
+	normalizeMu.Unlock()
+	if ok {
+		return cached
+	}
+	result := foldSearch(value)
+	normalizeMu.Lock()
+	if len(normalizeCache) >= normalizeCacheLimit {
+		clear(normalizeCache)
+	}
+	normalizeCache[value] = result
+	normalizeMu.Unlock()
+	return result
+}
+
+// foldSearch is the uncached diacritic fold behind normalizeSearch.
+func foldSearch(value string) string {
 	decomposed := norm.NFD.String(value)
 	var result strings.Builder
 	result.Grow(len(decomposed))
