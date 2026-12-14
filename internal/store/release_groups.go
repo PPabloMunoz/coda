@@ -440,7 +440,7 @@ func (st *Store) AnyArtistInLibrary(ctx context.Context, ids []string) (bool, er
 
 // SaveReleaseGroup saves a single release group fetched by MBID. A
 // permanent-deletion tombstone blocks the insert with ErrForbidden. The
-// group is upserted via SaveFullRelease, so an existing switched release is
+// group is upserted via saveFullReleaseTx, so an existing switched release is
 // never overwritten; callers return early when the group already exists.
 func (st *Store) SaveReleaseGroup(ctx context.Context, p FullReleaseParams) error {
 	tx, err := st.db.BeginTx(ctx, nil)
@@ -465,7 +465,7 @@ func (st *Store) SaveReleaseGroup(ctx context.Context, p FullReleaseParams) erro
 		return apperrors.ErrForbidden
 	}
 
-	if err := st.SaveFullRelease(ctx, tx, p); err != nil {
+	if err := st.saveFullReleaseTx(ctx, tx, p); err != nil {
 		return err
 	}
 
