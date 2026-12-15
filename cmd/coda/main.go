@@ -105,9 +105,6 @@ func main() {
 		fmt.Printf("coda %s\n", version)
 		return
 	}
-	if *configPath != "" {
-		_ = os.Setenv("CODA_CONFIG", *configPath)
-	}
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
 		os.Interrupt,
@@ -125,7 +122,7 @@ func main() {
 	debug.SetMemoryLimit(512 << 20)
 
 	// Read cfg
-	cfg, err := config.GetConfig(log)
+	cfg, err := config.GetConfig(log, *configPath)
 	if err != nil {
 		log.Error(err.Error())
 		os.Exit(1)

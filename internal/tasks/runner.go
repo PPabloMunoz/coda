@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ppablomunoz/coda/internal/config"
 	apperrors "github.com/ppablomunoz/coda/internal/errors"
 	"github.com/ppablomunoz/coda/internal/library"
 	"github.com/ppablomunoz/coda/internal/musicbrainz"
@@ -39,22 +40,9 @@ type Runner struct {
 	log     utils.Logger
 }
 
-// defaultScanTimeout is the scan bound when no timeout is configured.
-const defaultScanTimeout = 10 * time.Minute
-
 // relinkTimeout bounds one release tag-rewrite task. A release that exceeds
 // it fails its refresh runs instead of leaving them queued/running forever.
 const relinkTimeout = 10 * time.Minute
-
-// defaultAutolinkWorkers is the file-rewrite parallelism when none is
-// configured. Two workers overlap slow-filesystem copies while keeping
-// transient WASM and page-cache pressure bounded.
-const defaultAutolinkWorkers = 2
-
-// maxAutolinkWorkers caps file-rewrite parallelism: beyond this the NAS and the
-// single SQLite connection serialize anyway, so more workers only add
-// memory pressure.
-const maxAutolinkWorkers = 8
 
 // NewRunner returns a Runner dispatching queued scan/import/prune work.
 func NewRunner(st *store.Store, mb musicBrainz, l utils.Logger, q *Queue,
@@ -67,8 +55,8 @@ func NewRunner(st *store.Store, mb musicBrainz, l utils.Logger, q *Queue,
 		mb:              mb,
 		art:             art,
 		coverDir:        coverDir,
-		scanTimeout:     defaultScanTimeout,
-		autolinkWorkers: defaultAutolinkWorkers,
+		scanTimeout:     config.DefaultScanTimeout,
+		autolinkWorkers: config.DefaultAutolinkWorkers,
 		log:             l,
 	}
 }
@@ -81,7 +69,7 @@ func (r *Runner) SetScanTimeout(d time.Duration) {
 }
 
 // SetAutolinkWorkers overrides the auto-link parallelism; out-of-range
-// values clamp to 1-maxAutolinkWorkers, non-positive keeps the default.
+// values clamp to 1-config.MaxAutolinkWorkers, non-positive keeps the default.
 func (r *Runner) SetAutolinkWorkers(n int) {
 	if n <= 0 {
 		return
@@ -89,8 +77,8 @@ func (r *Runner) SetAutolinkWorkers(n int) {
 	if n < 1 {
 		n = 1
 	}
-	if n > maxAutolinkWorkers {
-		n = maxAutolinkWorkers
+	if n > config.MaxAutolinkWorkers {
+		n = config.MaxAutolinkWorkers
 	}
 	r.autolinkWorkers = n
 }
@@ -99,10 +87,10 @@ func (r *Runner) SetAutolinkWorkers(n int) {
 // the default, clamped to the supported range.
 func (r *Runner) autolinkWorkersOrDefault() int {
 	if r.autolinkWorkers <= 0 {
-		return defaultAutolinkWorkers
+		return config.DefaultAutolinkWorkers
 	}
-	if r.autolinkWorkers > maxAutolinkWorkers {
-		return maxAutolinkWorkers
+	if r.autolinkWorkers > config.MaxAutolinkWorkers {
+		return config.MaxAutolinkWorkers
 	}
 	return r.autolinkWorkers
 }
@@ -112,7 +100,7 @@ func (r *Runner) scanTimeoutOrDefault() time.Duration {
 	if r.scanTimeout > 0 {
 		return r.scanTimeout
 	}
-	return defaultScanTimeout
+	return config.DefaultScanTimeout
 }
 
 // Start runs queued tasks serially until ctx is canceled.
