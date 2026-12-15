@@ -1,8 +1,11 @@
+// Package config loads server port and library roots from config.yaml, with CODA_CONFIG/CODA_DB_PATH overrides and per-OS defaults.
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -54,10 +57,6 @@ const DefaultAutolinkWorkers = 2
 // MaxAutolinkWorkers caps autolink_workers: beyond this the NAS and the
 // single SQLite connection serialize anyway, so more workers only add
 // memory pressure.
-
-// MaxAutolinkWorkers caps autolink_workers: beyond this the NAS and the
-// single SQLite connection serialize anyway, so more workers only add
-// memory pressure.
 const MaxAutolinkWorkers = 8
 
 var DefaultConfig = Config{Host: "", Port: 8687, Roots: []string{}, ScanTimeout: DefaultScanTimeout, AutolinkWorkers: DefaultAutolinkWorkers}
@@ -69,13 +68,14 @@ func (c Config) ListenAddr() string {
 }
 
 // GetConfig loads config.yaml (creating it with defaults on first run),
-// applies CODA_HOST/CODA_PORT/CODA_ROOTS env overrides, validates host,
-// roots and port, and returns the effective config.
-func GetConfig(log utils.Logger) (*Config, error) {
+// applies CODA_* env overrides, validates host, roots and port, and
+// returns the effective config. A non-empty explicitPath (the --config
+// flag) wins over CODA_CONFIG and the per-OS default location.
+func GetConfig(log utils.Logger, explicitPath string) (*Config, error) {
 	log = utils.OrNoop(log)
 	var conf Config
 
-	path, err := getConfigPath()
+	path, err := getConfigPath(explicitPath)
 	if err != nil {
 		return nil, fmt.Errorf("config: cannot get config path: %w", err)
 	}
@@ -115,7 +115,11 @@ func GetConfig(log utils.Logger) (*Config, error) {
 		}
 	}
 
-	if err := yaml.Unmarshal(data, &conf); err != nil {
+	// Strict decoding: an unknown key (a typo like `prt:`) is an error
+	// naming the field instead of being silently ignored.
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&conf); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("config: parse config file: %w", err)
 	}
 
@@ -139,7 +143,9 @@ func GetConfig(log utils.Logger) (*Config, error) {
 // allowed_hosts. An empty CODA_HOST leaves the file's host untouched.
 // CODA_SCAN_TIMEOUT is a Go duration (e.g. "15m"); empty leaves the file's
 // scan_timeout untouched. CODA_AUTOLINK_WORKERS is an integer 1-8; empty
-// leaves the file's autolink_workers untouched.
+// leaves the file's autolink_workers untouched. Zero values left behind
+// here (neither file nor env set them) are defaulted by applyDefaults in
+// validateConfig.
 func applyEnvOverrides(conf *Config) error {
 	if h := strings.TrimSpace(os.Getenv("CODA_HOST")); h != "" {
 		conf.Host = h
@@ -176,9 +182,6 @@ func applyEnvOverrides(conf *Config) error {
 		}
 		conf.ScanTimeout = d
 	}
-	if conf.ScanTimeout == 0 {
-		conf.ScanTimeout = DefaultScanTimeout
-	}
 	if raw := strings.TrimSpace(os.Getenv("CODA_AUTOLINK_WORKERS")); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil {
@@ -186,10 +189,21 @@ func applyEnvOverrides(conf *Config) error {
 		}
 		conf.AutolinkWorkers = n
 	}
+	return nil
+}
+
+// applyDefaults fills zero-valued fields with their defaults. Zero means
+// "omitted" (neither the file nor the env set the field) for scan_timeout
+// and autolink_workers, so old configs without those keys keep working.
+// It is the single place defaults are applied; validateConfig calls it
+// before checking ranges.
+func applyDefaults(conf *Config) {
+	if conf.ScanTimeout == 0 {
+		conf.ScanTimeout = DefaultScanTimeout
+	}
 	if conf.AutolinkWorkers == 0 {
 		conf.AutolinkWorkers = DefaultAutolinkWorkers
 	}
-	return nil
 }
 
 // normalizeHost trims whitespace, unwraps bracketed IPv6 ("[::1]" -> "::1"),
@@ -218,24 +232,19 @@ func normalizeHost(conf *Config) error {
 	return nil
 }
 
-// validateConfig cleans root paths, resolves symlinks, and rejects empty,
-// relative, duplicate, or nested roots plus invalid hosts/ports,
-// non-directories, non-positive scan timeouts, and out-of-range autolink
-// workers. Zero scan timeout / workers mean "omitted" and default to
-// DefaultScanTimeout / DefaultAutolinkWorkers (old configs and direct
-// validateConfig callers without the fields).
+// validateConfig applies defaults (see applyDefaults), cleans root paths,
+// resolves symlinks, and rejects empty, relative, duplicate, or nested
+// roots plus invalid hosts/ports, non-directories, non-positive scan
+// timeouts, and out-of-range autolink workers.
 func validateConfig(conf *Config) error {
+	applyDefaults(conf)
 	if conf.Port < 1 || conf.Port > 65535 {
 		return fmt.Errorf("port must be between 1-65535")
 	}
-	if conf.ScanTimeout == 0 {
-		conf.ScanTimeout = DefaultScanTimeout
-	} else if conf.ScanTimeout < 0 {
+	if conf.ScanTimeout <= 0 {
 		return fmt.Errorf("scan_timeout must be positive")
 	}
-	if conf.AutolinkWorkers == 0 {
-		conf.AutolinkWorkers = DefaultAutolinkWorkers
-	} else if conf.AutolinkWorkers < 1 || conf.AutolinkWorkers > MaxAutolinkWorkers {
+	if conf.AutolinkWorkers < 1 || conf.AutolinkWorkers > MaxAutolinkWorkers {
 		return fmt.Errorf("autolink_workers must be between 1-%d", MaxAutolinkWorkers)
 	}
 
@@ -368,8 +377,12 @@ func normalizeAllowedHosts(conf *Config) error {
 	return nil
 }
 
-// getConfigPath returns the config path, honoring CODA_CONFIG when set.
-func getConfigPath() (string, error) {
+// getConfigPath returns the config path: explicitPath (the --config flag)
+// wins, then CODA_CONFIG, then the per-OS default.
+func getConfigPath(explicitPath string) (string, error) {
+	if explicitPath != "" {
+		return explicitPath, nil
+	}
 	if p := os.Getenv("CODA_CONFIG"); p != "" {
 		return p, nil
 	}

@@ -7,14 +7,15 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/ppablomunoz/coda/internal/config"
 	"github.com/ppablomunoz/coda/internal/store"
 	"github.com/ppablomunoz/coda/internal/tags"
 )
 
 func TestSetAutolinkWorkersClamps(t *testing.T) {
 	r, _, _ := newTestRunner(t)
-	if got := r.autolinkWorkersOrDefault(); got != defaultAutolinkWorkers {
-		t.Errorf("default workers = %d, want %d", got, defaultAutolinkWorkers)
+	if got := r.autolinkWorkersOrDefault(); got != config.DefaultAutolinkWorkers {
+		t.Errorf("default workers = %d, want %d", got, config.DefaultAutolinkWorkers)
 	}
 	r.SetAutolinkWorkers(4)
 	if got := r.autolinkWorkersOrDefault(); got != 4 {
@@ -31,8 +32,8 @@ func TestSetAutolinkWorkersClamps(t *testing.T) {
 	}
 	// Over the max clamps.
 	r.SetAutolinkWorkers(100)
-	if got := r.autolinkWorkersOrDefault(); got != maxAutolinkWorkers {
-		t.Errorf("workers after 100 = %d, want %d (clamped)", got, maxAutolinkWorkers)
+	if got := r.autolinkWorkersOrDefault(); got != config.MaxAutolinkWorkers {
+		t.Errorf("workers after 100 = %d, want %d (clamped)", got, config.MaxAutolinkWorkers)
 	}
 }
 

@@ -1,10 +1,12 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestValidateConfigPort(t *testing.T) {
@@ -201,15 +203,71 @@ func TestGetDBPathEnvOverride(t *testing.T) {
 	}
 }
 
-func TestGetConfigPathEnvOverride(t *testing.T) {
+func TestGetConfigPathPrecedence(t *testing.T) {
 	t.Setenv("CODA_CONFIG", "/tmp/coda-test.yaml")
-	got, err := getConfigPath()
+
+	got, err := getConfigPath("")
 	if err != nil {
-		t.Fatalf("getConfigPath = %v, want nil", err)
+		t.Fatalf("getConfigPath(\"\") = %v, want nil", err)
 	}
 	if got != "/tmp/coda-test.yaml" {
-		t.Errorf("getConfigPath = %q, want /tmp/coda-test.yaml", got)
+		t.Errorf("getConfigPath(\"\") = %q, want CODA_CONFIG value", got)
 	}
+
+	got, err = getConfigPath("/tmp/explicit.yaml")
+	if err != nil {
+		t.Fatalf("getConfigPath(explicit) = %v, want nil", err)
+	}
+	if got != "/tmp/explicit.yaml" {
+		t.Errorf("getConfigPath(explicit) = %q, want explicit path to win over CODA_CONFIG", got)
+	}
+}
+
+func TestGetConfigStrictAndDefaults(t *testing.T) {
+	root := t.TempDir()
+	write := func(t *testing.T, body string) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "config.yaml")
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+
+	t.Run("valid file gets defaults for omitted fields", func(t *testing.T) {
+		path := write(t, fmt.Sprintf("port: 8687\nroots:\n  - %s\n", root))
+		conf, err := GetConfig(nil, path)
+		if err != nil {
+			t.Fatalf("GetConfig = %v, want nil", err)
+		}
+		if conf.ScanTimeout != DefaultScanTimeout {
+			t.Errorf("ScanTimeout = %s, want default %s", conf.ScanTimeout, DefaultScanTimeout)
+		}
+		if conf.AutolinkWorkers != DefaultAutolinkWorkers {
+			t.Errorf("AutolinkWorkers = %d, want default %d", conf.AutolinkWorkers, DefaultAutolinkWorkers)
+		}
+	})
+
+	t.Run("unknown key is rejected and named", func(t *testing.T) {
+		path := write(t, fmt.Sprintf("port: 8687\nprt: 9999\nroots:\n  - %s\n", root))
+		if _, err := GetConfig(nil, path); err == nil {
+			t.Fatal("GetConfig with unknown key = nil, want error")
+		} else if !strings.Contains(err.Error(), "prt") {
+			t.Errorf("GetConfig error = %q, want it to name the unknown field prt", err)
+		}
+	})
+
+	t.Run("explicit path wins over CODA_CONFIG", func(t *testing.T) {
+		t.Setenv("CODA_CONFIG", filepath.Join(t.TempDir(), "does-not-matter.yaml"))
+		path := write(t, fmt.Sprintf("port: 9999\nroots:\n  - %s\n", root))
+		conf, err := GetConfig(nil, path)
+		if err != nil {
+			t.Fatalf("GetConfig = %v, want nil", err)
+		}
+		if conf.Port != 9999 {
+			t.Errorf("Port = %d, want 9999 from the explicit-path file", conf.Port)
+		}
+	})
 }
 
 func TestValidateAllowedHosts(t *testing.T) {
@@ -282,4 +340,143 @@ func TestApplyEnvOverridesAllowedHosts(t *testing.T) {
 			t.Errorf("AllowedHosts = %q, want [keep.lan]", conf.AllowedHosts)
 		}
 	})
+}
+
+func TestScanTimeoutDefaultsAndValidation(t *testing.T) {
+	// Zero defaults to DefaultScanTimeout.
+	conf := Config{Port: 8687, Roots: []string{}}
+	applyDefaults(&conf)
+	if err := validateConfig(&conf); err != nil {
+		t.Fatalf("validateConfig zero timeout = %v, want default", err)
+	}
+	if conf.ScanTimeout != DefaultScanTimeout {
+		t.Errorf("ScanTimeout = %s, want %s (default)", conf.ScanTimeout, DefaultScanTimeout)
+	}
+
+	// Negative is rejected.
+	conf = Config{Port: 8687, Roots: []string{}, ScanTimeout: -time.Minute}
+	if err := validateConfig(&conf); err == nil {
+		t.Error("negative scan_timeout = nil, want error")
+	}
+
+	// Positive is kept.
+	conf = Config{Port: 8687, Roots: []string{}, ScanTimeout: 15 * time.Minute}
+	if err := validateConfig(&conf); err != nil {
+		t.Fatalf("validateConfig 15m = %v, want nil", err)
+	}
+	if conf.ScanTimeout != 15*time.Minute {
+		t.Errorf("ScanTimeout = %s, want 15m", conf.ScanTimeout)
+	}
+}
+
+func TestScanTimeoutEnvOverride(t *testing.T) {
+	t.Setenv("CODA_SCAN_TIMEOUT", "15m")
+	conf := Config{Port: 8687}
+	if err := applyEnvOverrides(&conf); err != nil {
+		t.Fatalf("applyEnvOverrides = %v", err)
+	}
+	if conf.ScanTimeout != 15*time.Minute {
+		t.Errorf("ScanTimeout = %s, want 15m from env", conf.ScanTimeout)
+	}
+
+	t.Setenv("CODA_SCAN_TIMEOUT", "bogus")
+	conf = Config{Port: 8687}
+	if err := applyEnvOverrides(&conf); err == nil {
+		t.Error("bogus CODA_SCAN_TIMEOUT = nil, want error")
+	}
+
+	// Empty env keeps file value; a missing file value defaults in
+	// applyDefaults (called by validateConfig), not in applyEnvOverrides.
+	t.Setenv("CODA_SCAN_TIMEOUT", "")
+	conf = Config{Port: 8687, ScanTimeout: 20 * time.Minute}
+	if err := applyEnvOverrides(&conf); err != nil {
+		t.Fatalf("applyEnvOverrides empty = %v", err)
+	}
+	if conf.ScanTimeout != 20*time.Minute {
+		t.Errorf("ScanTimeout = %s, want file value 20m", conf.ScanTimeout)
+	}
+	conf = Config{Port: 8687}
+	if err := applyEnvOverrides(&conf); err != nil {
+		t.Fatalf("applyEnvOverrides missing = %v", err)
+	}
+	applyDefaults(&conf)
+	if conf.ScanTimeout != DefaultScanTimeout {
+		t.Errorf("ScanTimeout = %s, want default %s", conf.ScanTimeout, DefaultScanTimeout)
+	}
+}
+
+func TestAutolinkWorkersDefaultsAndValidation(t *testing.T) {
+	// Zero defaults to DefaultAutolinkWorkers.
+	conf := Config{Port: 8687, Roots: []string{}}
+	applyDefaults(&conf)
+	if err := validateConfig(&conf); err != nil {
+		t.Fatalf("validateConfig zero workers = %v, want default", err)
+	}
+	if conf.AutolinkWorkers != DefaultAutolinkWorkers {
+		t.Errorf("AutolinkWorkers = %d, want %d (default)", conf.AutolinkWorkers, DefaultAutolinkWorkers)
+	}
+
+	for _, n := range []int{-1, -5, 9, 100} {
+		conf = Config{Port: 8687, Roots: []string{}, AutolinkWorkers: n}
+		if err := validateConfig(&conf); err == nil {
+			t.Errorf("workers=%d = nil, want error", n)
+		}
+	}
+
+	// Boundaries are kept.
+	for _, n := range []int{1, MaxAutolinkWorkers} {
+		conf = Config{Port: 8687, Roots: []string{}, AutolinkWorkers: n}
+		if err := validateConfig(&conf); err != nil {
+			t.Fatalf("validateConfig %d = %v, want nil", n, err)
+		}
+		if conf.AutolinkWorkers != n {
+			t.Errorf("AutolinkWorkers = %d, want %d", conf.AutolinkWorkers, n)
+		}
+	}
+}
+
+func TestAutolinkWorkersEnvOverride(t *testing.T) {
+	t.Setenv("CODA_AUTOLINK_WORKERS", "4")
+	conf := Config{Port: 8687}
+	if err := applyEnvOverrides(&conf); err != nil {
+		t.Fatalf("applyEnvOverrides = %v", err)
+	}
+	if conf.AutolinkWorkers != 4 {
+		t.Errorf("AutolinkWorkers = %d, want 4 from env", conf.AutolinkWorkers)
+	}
+
+	t.Setenv("CODA_AUTOLINK_WORKERS", "bogus")
+	conf = Config{Port: 8687}
+	if err := applyEnvOverrides(&conf); err == nil {
+		t.Error("bogus CODA_AUTOLINK_WORKERS = nil, want error")
+	}
+
+	// Out-of-range env surfaces at validation, not at override time.
+	t.Setenv("CODA_AUTOLINK_WORKERS", "99")
+	conf = Config{Port: 8687}
+	if err := applyEnvOverrides(&conf); err != nil {
+		t.Fatalf("applyEnvOverrides 99 = %v, want nil (validation rejects)", err)
+	}
+	if err := validateConfig(&conf); err == nil {
+		t.Error("workers=99 validate = nil, want error")
+	}
+
+	// Empty env keeps file value; a missing file value defaults in
+	// applyDefaults (called by validateConfig), not in applyEnvOverrides.
+	t.Setenv("CODA_AUTOLINK_WORKERS", "")
+	conf = Config{Port: 8687, AutolinkWorkers: 3}
+	if err := applyEnvOverrides(&conf); err != nil {
+		t.Fatalf("applyEnvOverrides empty = %v", err)
+	}
+	if conf.AutolinkWorkers != 3 {
+		t.Errorf("AutolinkWorkers = %d, want file value 3", conf.AutolinkWorkers)
+	}
+	conf = Config{Port: 8687}
+	if err := applyEnvOverrides(&conf); err != nil {
+		t.Fatalf("applyEnvOverrides missing = %v", err)
+	}
+	applyDefaults(&conf)
+	if conf.AutolinkWorkers != DefaultAutolinkWorkers {
+		t.Errorf("AutolinkWorkers = %d, want default %d", conf.AutolinkWorkers, DefaultAutolinkWorkers)
+	}
 }
