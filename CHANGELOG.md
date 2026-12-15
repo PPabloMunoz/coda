@@ -5,7 +5,7 @@ All notable changes to Coda are documented here. The format follows
 [Semantic Versioning](https://semver.org). Coda is `0.x`: breaking
 changes are expected between releases, so read the **Breaking** notes
 before upgrading and back up your database (see
-[docs/operations.md](docs/operations.md#backup-and-restore)).
+[docs/guide.md](docs/guide.md#backup-and-restore)).
 
 ## [0.3.5] - 2026-12-14
 

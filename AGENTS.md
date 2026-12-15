@@ -47,7 +47,7 @@ Env overrides: `CODA_CONFIG=/path/to/config.yaml`, `CODA_DB_PATH=/path/to/coda.d
 - `utils/` — tiny stderr `Logger` (`Info`/`Error` + `f` variants, no levels to configure) plus `ValidateMBID` and `NullIfEmpty`.
 - `web/` — vanilla static UI (`web/static/`, no build step; all calls use `/api/v1/*`). Committed HTML/CSS/JS embedded by `web/embed.go` (`go:embed all:static`) and served by `server/web.go` after the `/api/v1/*` routes: exact `GET /` + `HEAD /`, `pageRoutes` map for UI pages (trailing slash tolerated), real files (`/css/*`, `/js/*`, `/logo.png`, …), `NoRoute` for the rest (`/api/*` → JSON 404, else root `index.html` fallback; 404 `web build missing` fallback when `static` is absent). Never use Gin's `c.FileFromFS` with `index.html` — it delegates to `http.FileServer`, which 301-redirects `*/index.html` to `./` (self-redirect loop on `/`); `serveFSFile` reads bytes from the embed FS and writes them via `c.Data` instead. Don't expand UI scope or add frontend infra without asking.
 
-- `docs/` — user and contributor documentation: `install.md`, `configuration.md`, `library.md`, `navidrome.md`, `api.md`, `operations.md`, `architecture.md`; `CHANGELOG.md` lives at the repo root. Keep these in sync with behavior — a user-facing change without a docs update is an incomplete change.
+- `docs/` — user documentation: `guide.md` (install, configuration, library, Navidrome, operations) and `api.md` (HTTP reference); architecture overview lives in `CONTRIBUTING.md`, and `CHANGELOG.md` lives at the repo root. Keep these in sync with behavior — a user-facing change without a docs update is an incomplete change. One fact, one home: link instead of repeating.
 
 ## Schema / metadata rules (load-bearing)
 

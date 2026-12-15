@@ -20,7 +20,7 @@
 #
 # Coda has no authentication and listens on all interfaces by default: only
 # run it on trusted LANs, or set CODA_HOST=127.0.0.1 in the service
-# definition by hand and put it behind a reverse proxy (see docs/install.md).
+# definition by hand and put it behind a reverse proxy (see docs/guide.md).
 set -eu
 
 REPO="PPabloMunoz/coda"
