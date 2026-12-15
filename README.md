@@ -13,7 +13,7 @@
 
 > Early prototype (`0.x`) — expect breaking changes. Read the
 > [changelog](CHANGELOG.md) and back up before upgrading
-> ([how](docs/operations.md#backup-and-restore)).
+> ([how](docs/guide.md#backup-and-restore)).
 
 ## What is Coda
 
@@ -29,7 +29,7 @@ The scan auto-links files whose tags already carry a MusicBrainz
 release-track ID: those get their tags rewritten, the cover embedded, and
 the file moved to its canonical library path. Everything ambiguous waits
 for review in the link wizard — nothing is guessed. The full read/write
-contract is in [docs/library.md](docs/library.md).
+contract is in the [guide](docs/guide.md#library).
 
 <p align="center">
   <img src="docs/assets/screenshot-artists.png" alt="Coda artist grid" width="800" />
@@ -48,7 +48,7 @@ contract is in [docs/library.md](docs/library.md).
 - Link files to release tracks: standard tags written, front cover
   embedded, files moved to `<root>/<Artist>/<Album>/`.
 - Works with Navidrome and other tag-aware players
-  ([docs/navidrome.md](docs/navidrome.md)).
+  ([guide](docs/guide.md#using-coda-with-navidrome)).
 - Cover art from Cover Art Archive, Deezer and iTunes; artist photos from
   Deezer and Wikimedia Commons. Custom JPEG/PNG/WebP uploads replace the
   cached art (release uploads re-embed into linked files); covers can also
@@ -72,7 +72,7 @@ PUID=$(id -u) PGID=$(id -g) docker compose up -d
 ```
 
 macOS, Windows (build from source), and every other option:
-[docs/install.md](docs/install.md). Releases are published for
+the [guide](docs/guide.md#install). Releases are published for
 `linux` and `darwin` on `amd64` and `arm64`; there are no prebuilt
 Windows binaries.
 
@@ -80,7 +80,7 @@ Windows binaries.
 
 1. Point Coda at your library (`roots` in `config.yaml`, or
    `CODA_ROOTS=/music:/other`; validate with `coda --check-config`) —
-   [docs/configuration.md](docs/configuration.md).
+   see [Configure](docs/guide.md#configure).
 2. Open `http://localhost:8687` and add artists by MusicBrainz ID.
 3. Open **Link** to attach unlinked files to release tracks.
 
@@ -88,13 +88,9 @@ Windows binaries.
 
 | | |
 | --- | --- |
-| [Install](docs/install.md) | installer, Docker, binary, build from source |
-| [Configuration](docs/configuration.md) | config file, env vars, compose variables, data locations |
-| [Library behaviour](docs/library.md) | scanning, layout, naming, formats, tags |
-| [Navidrome](docs/navidrome.md) | tag compatibility and integration |
+| [Guide](docs/guide.md) | install, configuration, library behaviour, Navidrome, operations |
 | [API](docs/api.md) | routes, parameters, envelopes, errors |
-| [Operations](docs/operations.md) | backups, upgrades, logs, troubleshooting |
-| [Architecture](docs/architecture.md) | how the code fits together (contributors) |
+| [Contributing](CONTRIBUTING.md) | development setup and how the code fits together |
 
 ## Contributing
 
