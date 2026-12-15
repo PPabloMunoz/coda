@@ -61,6 +61,45 @@ const MaxAutolinkWorkers = 8
 
 var DefaultConfig = Config{Host: "", Port: 8687, Roots: []string{}, ScanTimeout: DefaultScanTimeout, AutolinkWorkers: DefaultAutolinkWorkers}
 
+// defaultConfigTemplate is the config.yaml written on first run. It
+// decodes (strictly) to DefaultConfig — a test keeps the two in sync —
+// and carries per-key guidance plus a yaml-language-server schema
+// directive so editors validate and complete the file. The schema
+// itself is editor aid only; Go validation stays authoritative.
+const defaultConfigTemplate = `# yaml-language-server: $schema=https://raw.githubusercontent.com/PPabloMunoz/coda/main/config.schema.json
+# Coda configuration. CODA_* environment variables override this file
+# (see coda --help); validate with: coda --check-config
+
+# host: empty = all interfaces. Set to 127.0.0.1 to listen on loopback
+# only — recommended when Coda is not behind a reverse proxy. Bare
+# hostname or IP; the port belongs in port/CODA_PORT.
+host: ""
+# port: 1-65535.
+port: 8687
+
+# roots: absolute paths to existing music directories, one per line.
+# Point at real directories: symlinked roots are resolved, but files
+# behind symlinks inside a root are skipped.
+roots: []
+
+# allowed_hosts: extra Host names accepted besides localhost, IP
+# literals, and the host above (reverse proxies, mDNS names, Docker
+# hostnames). Ports are ignored when matching.
+#allowed_hosts:
+#  - coda.example.com
+
+# scan_timeout: bounds the whole library scan (walk + sync + auto-link
+# + prune) as a Go duration. Increase for large or slow (network)
+# libraries.
+scan_timeout: 10m
+
+# autolink_workers: how many files the auto-link pass, tag refresh and
+# cover embed/clear tasks rewrite in parallel (1-8; 1 is fully serial).
+# Higher values overlap slow-filesystem copies at the cost of page
+# cache and NAS load.
+autolink_workers: 2
+`
+
 // ListenAddr returns the TCP address for http.Server.Addr. An empty Host
 // keeps the previous all-interfaces behavior (":port").
 func (c Config) ListenAddr() string {
@@ -100,10 +139,7 @@ func GetConfig(log utils.Logger, explicitPath string) (*Config, error) {
 			}
 			defer func() { _ = f.Close() }()
 
-			data, err = yaml.Marshal(DefaultConfig)
-			if err != nil {
-				return nil, fmt.Errorf("config: marshal default config: %w", err)
-			}
+			data = []byte(defaultConfigTemplate)
 
 			if _, err := f.Write(data); err != nil {
 				return nil, fmt.Errorf("config: write default config: %w", err)

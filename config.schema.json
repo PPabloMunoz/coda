@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/PPabloMunoz/coda/main/config.schema.json",
+  "title": "Coda configuration",
+  "description": "Configuration for the Coda music library server (config.yaml). CODA_* environment variables override these values. Semantic rules (absolute existing roots, no duplicates or nesting, bare hostnames) are enforced by Coda at startup; this schema only guides editors.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "host": {
+      "type": "string",
+      "description": "Interface to listen on. Empty means all interfaces; set to 127.0.0.1 to listen on loopback only. A bare hostname or IP, never host:port.",
+      "default": ""
+    },
+    "port": {
+      "type": "integer",
+      "description": "Server port (1-65535).",
+      "minimum": 1,
+      "maximum": 65535,
+      "default": 8687
+    },
+    "roots": {
+      "type": "array",
+      "description": "Absolute paths to existing music library directories. Duplicates and nested roots are rejected at startup.",
+      "items": { "type": "string", "minLength": 1 },
+      "default": []
+    },
+    "allowed_hosts": {
+      "type": "array",
+      "description": "Extra Host names accepted besides localhost, IP literals, and the configured host (reverse proxies, mDNS names, Docker hostnames).",
+      "items": { "type": "string", "minLength": 1 },
+      "default": []
+    },
+    "scan_timeout": {
+      "type": "string",
+      "description": "Bounds the whole library scan (walk + sync + auto-link + prune) as a Go duration, e.g. 10m, 15m, 1h.",
+      "pattern": "^([0-9]+(\\.[0-9]*)?(ns|us|µs|ms|s|m|h))+$",
+      "default": "10m"
+    },
+    "autolink_workers": {
+      "type": "integer",
+      "description": "How many files the auto-link/tag-refresh/cover tasks rewrite in parallel (1-8; 1 is fully serial).",
+      "minimum": 1,
+      "maximum": 8,
+      "default": 2
+    }
+  }
+}
