@@ -56,6 +56,7 @@ log() {
 }
 
 fail() {
+  [ -z "${PREV_BINARY:-}" ] || rm -f "$PREV_BINARY"
   printf 'error: %s\n' "$*" >&2
   exit 1
 }
@@ -423,19 +424,19 @@ fetch() { curl -fsSL "$1" -o "$2"; }
 fetch_stdout() { curl -fsSL "$1"; }
 
 ASSET="${BIN_NAME}-${OS}-${ARCH}"
-TAG="latest"
-DL_TAG="latest"
-effective_url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/${REPO}/releases/latest/download/${ASSET}" 2>/dev/null || true)"
-case "$effective_url" in
-*/tag/v*) TAG="${effective_url##*/tag/}" ;;
+loc="$(curl -fsSI -o /dev/null -w '%{redirect_url}' "https://github.com/${REPO}/releases/latest" 2>/dev/null || true)"
+TAG="${loc##*/tag/}"
+case "$TAG" in
+v[0-9]*.[0-9]*.[0-9]*) ;;
+*) fail "could not resolve the latest release (check your network)" ;;
 esac
 log "installing ${BIN_NAME} ${TAG} (${OS}/${ARCH})..."
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-fetch "https://github.com/${REPO}/releases/download/${DL_TAG}/${ASSET}" "${TMP}/${ASSET}" ||
+fetch "https://github.com/${REPO}/releases/download/${TAG}/${ASSET}" "${TMP}/${ASSET}" ||
   fail "download failed for ${ASSET} (check your network)"
-fetch "https://github.com/${REPO}/releases/download/${DL_TAG}/checksums.txt" "${TMP}/checksums.txt" ||
+fetch "https://github.com/${REPO}/releases/download/${TAG}/checksums.txt" "${TMP}/checksums.txt" ||
   fail "download failed for checksums.txt (check the version and your network)"
 awk -v a="$ASSET" '$2 == a || $2 == "*" a { print; found = 1 } END { exit !found }' \
   "${TMP}/checksums.txt" >"${TMP}/expected.sha256" || fail "no checksum entry for ${ASSET}"
@@ -612,14 +613,12 @@ if [ "$START_NOW" -eq 1 ]; then
     "${SYSTEMCTL[@]}" start "$BIN_NAME" || fail "failed to start ${BIN_NAME}; ${FAIL_HINT}"
   fi
   # Probe the host the config binds, not just loopback.
-  cfg_host="$(sed_first 's/^host:[[:space:]]*"\([^"]*\)".*/\1/p' "$CONFIG_PATH")"
-  if [ -z "$cfg_host" ]; then
-    cfg_host="$(sed_first 's/^host:[[:space:]]*\([^[:space:]#]*\).*/\1/p' "$CONFIG_PATH")"
-  fi
+  cfg_host="$(sed_first 's/^host:[[:space:]]*\([^[:space:]#]*\).*/\1/p' "$CONFIG_PATH")"
+  cfg_host="${cfg_host//\"/}"
   case "$cfg_host" in
   "" | 0.0.0.0 | "::") probe_host="127.0.0.1" ;;
   "::1") probe_host="[::1]" ;;
-  *:* ) probe_host="[$cfg_host]" ;;
+  *:*) probe_host="[$cfg_host]" ;;
   *) probe_host="$cfg_host" ;;
   esac
   log "waiting for health check..."
@@ -628,7 +627,10 @@ if [ "$START_NOW" -eq 1 ]; then
   while [ "$tries" -lt 30 ]; do
     body="$(fetch_stdout "http://${probe_host}:${PORT}/api/v1/health" 2>/dev/null || true)"
     case "$body" in
-    *ok*) ok=1; break ;;
+    *ok*)
+      ok=1
+      break
+      ;;
     esac
     tries=$((tries + 1))
     sleep 1
@@ -649,7 +651,13 @@ fi
 
 log ""
 if [ "$START_NOW" -eq 1 ]; then
-  log "${BIN_NAME} ${TAG} is up: http://${probe_host}:${PORT}"
+  display_host="$probe_host"
+  case "$cfg_host" in
+  "" | 0.0.0.0 | "::")
+    display_host="$(hostname -I 2>/dev/null | awk '{print $1}')" || display_host=""
+    ;;
+  esac
+  log "${BIN_NAME} ${TAG} is up: http://${display_host:-localhost}:${PORT}"
 else
   log "${BIN_NAME} ${TAG} installed (not started yet)."
 fi
