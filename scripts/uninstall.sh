@@ -1,10 +1,10 @@
-#!/bin/sh
-# Coda uninstaller for Linux (systemd or OpenRC).
-# POSIX sh on purpose: runs on dash, busybox ash and bash.
+#!/bin/bash
+# Coda uninstaller for Debian and Debian-based distros (systemd).
+# Run it as root (no sudo needed).
 #
 # Usage:
-#   sudo ./scripts/uninstall.sh
-#   sudo ./scripts/uninstall.sh --remove-state --remove-user
+#   ./scripts/uninstall.sh
+#   ./scripts/uninstall.sh --remove-state --remove-user
 #
 # Removes the service definition and the /usr/local/bin/coda binary.
 # State (DB + covers + config.yaml) and the service user are kept unless
@@ -83,12 +83,25 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-[ "$(id -u)" -eq 0 ] || fail "run as root (e.g. 'sudo sh uninstall.sh')"
+[ "$(id -u)" -eq 0 ] || fail "run as root (log in as root, then run 'bash uninstall.sh')"
+
+# Debian only, including derivatives such as Ubuntu or Proxmox VE
+# (ID_LIKE=debian in /etc/os-release), matching install.sh.
+[ -r /etc/os-release ] || fail "cannot read /etc/os-release; this uninstaller supports Debian only"
+OS_ID="$(sed -n 's/^ID=//p' /etc/os-release | head -n 1 | tr -d '"')"
+OS_ID_LIKE="$(sed -n 's/^ID_LIKE=//p' /etc/os-release | head -n 1 | tr -d '"')"
+case " $OS_ID " in
+*" debian "*) ;;
+*)
+  case " $OS_ID_LIKE " in
+  *" debian "*) ;;
+  *) fail "this uninstaller supports Debian and Debian-based distros only (found ID=${OS_ID:-unknown}); remove the install by hand (see docs/guide.md)" ;;
+  esac
+  ;;
+esac
 
 if [ -d /run/systemd/system ]; then
   INIT="systemd"
-elif [ -d /run/openrc ] || have rc-service; then
-  INIT="openrc"
 else
   INIT="none"
 fi
@@ -96,17 +109,9 @@ fi
 # The state dir and the user come from the installed service definition;
 # --data-dir / --user override them (needed when none is installed).
 UNIT_FILE="/etc/systemd/system/${BIN_NAME}.service"
-CONFD_FILE="/etc/conf.d/${BIN_NAME}"
-INITD_FILE="/etc/init.d/${BIN_NAME}"
-if [ "$INIT" = "systemd" ] && [ -f "$UNIT_FILE" ]; then
+if [ -f "$UNIT_FILE" ]; then
   EXISTING_CONFIG="$(sed -n 's/^Environment="CODA_CONFIG=\(.*\)"/\1/p' "$UNIT_FILE" | head -n 1)"
   EXISTING_USER="$(sed -n 's/^User=\(.*\)$/\1/p' "$UNIT_FILE" | head -n 1)"
-elif [ "$INIT" = "openrc" ] && [ -f "$CONFD_FILE" ]; then
-  EXISTING_CONFIG="$(sed -n 's/^export CODA_CONFIG="\(.*\)"$/\1/p' "$CONFD_FILE" | head -n 1)"
-  EXISTING_USER=""
-  if [ -f "$INITD_FILE" ]; then
-    EXISTING_USER="$(sed -n 's/^command_user="\([^":]*\).*/\1/p' "$INITD_FILE" | head -n 1)"
-  fi
 else
   EXISTING_CONFIG=""
   EXISTING_USER=""
@@ -156,16 +161,11 @@ fi
 if [ "$INIT" = "systemd" ] && [ -f "$UNIT_FILE" ]; then
   log "disabling service..."
   systemctl disable --now "$BIN_NAME" || fail "cannot disable ${BIN_NAME}; see 'journalctl -u ${BIN_NAME} -e'"
-elif [ "$INIT" = "openrc" ] && [ -f "$INITD_FILE" ]; then
-  if rc-service "$BIN_NAME" status >/dev/null 2>&1; then
-    log "stopping service..."
-    rc-service "$BIN_NAME" stop || fail "cannot stop ${BIN_NAME}; see '/var/log/${BIN_NAME}.log'"
-  fi
-  rc-update del "$BIN_NAME" default 2>/dev/null ||
-    log "note: ${BIN_NAME} was not in the default runlevel."
 fi
 
 log "removing files..."
+# The OpenRC/logrotate paths are legacy files from pre-Debian-only installs:
+# removed here so an old install is fully cleaned up, with no OpenRC logic.
 rm -f "$INSTALL_PATH" \
   "/etc/systemd/system/${BIN_NAME}.service" \
   "/etc/conf.d/${BIN_NAME}" \

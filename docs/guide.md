@@ -14,28 +14,30 @@ There are no prebuilt Windows binaries; build from source instead.
 
 | Method | Best for |
 | --- | --- |
-| [Install script](#install-script) | Linux servers with systemd/OpenRC (Debian/Ubuntu, Fedora/RHEL, openSUSE, Arch, Alpine, Void) — e.g. a Proxmox LXC/VM |
+| [Install script](#install-script) | Debian and Debian-based distros with systemd (Debian, Ubuntu, Proxmox VE, Raspberry Pi OS) — e.g. a Proxmox LXC/VM |
 | [Docker Compose](#docker-compose) | Any Docker host |
 | [Manual binary](#manual-binary) | macOS and Linux when you manage the process yourself |
 | [Build from source](#build-from-source) | Any OS, including Windows |
 
 ### Install script
 
-POSIX `sh`; needs `curl`/`wget` plus `sha256sum`/`shasum` already on the
-host (the script reports what's missing instead of installing it):
+Debian-only (including derivatives that declare `ID_LIKE=debian`, such as
+Ubuntu or Proxmox VE), systemd required for the service mode. Run it as
+root — no `sudo` needed. Needs `curl` or `wget` already on the host
+(checksum verification uses Debian's `sha256sum`); the script reports
+what's missing instead of installing it:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/PPabloMunoz/coda/main/scripts/install.sh | sudo sh
+curl -fsSL https://raw.githubusercontent.com/PPabloMunoz/coda/main/scripts/install.sh | bash
 # with options (note the -s -- separator when piping):
 curl -fsSL https://raw.githubusercontent.com/PPabloMunoz/coda/main/scripts/install.sh \
-  | sudo sh -s -- --roots /mnt/music --port 8687
+  | bash -s -- --roots /mnt/music --port 8687
 ```
 
 It downloads the latest release, verifies `checksums.txt`, installs to
 `/usr/local/bin/coda`, and — unless `--no-service` — creates a `coda`
-service user, writes a service definition (systemd unit, or OpenRC script +
-`conf.d` with env-only config and weekly logrotate), and starts the
-service. On hosts with neither init system it installs the binary only.
+service user, writes the systemd unit (env-only config), and starts the
+service. Without systemd running it installs the binary only.
 All flags are validated before anything is replaced, so a bad flag never
 leaves a new binary behind with an old service config. The script never
 creates library directories or changes their ownership — the service user
@@ -54,10 +56,10 @@ Roots are optional: skip `--roots` and Coda starts rootless (it creates a
 default `config.yaml` on first run) — point `roots` at your library later,
 or re-run with `--roots`, then rescan. Coda has no authentication and
 listens on all interfaces by default, so run it on trusted LANs only. To
-bind loopback, add by hand to the service definition and restart
-(`Environment="CODA_HOST=127.0.0.1"` on systemd, `export CODA_HOST=…` in
-`/etc/conf.d/coda` on OpenRC; likewise `CODA_ALLOWED_HOSTS` — see
-[Host allowlist](#host-allowlist)). Upgrades keep such hand-added lines.
+bind loopback, add by hand to the systemd unit and restart
+(`Environment="CODA_HOST=127.0.0.1"`, likewise `CODA_ALLOWED_HOSTS` — see
+[Host allowlist](#host-allowlist); then `systemctl daemon-reload`).
+Upgrades keep such hand-added lines.
 
 **Upgrade:** re-run the script; it keeps the previous port, roots, data
 dir, and user, and a flag you pass overrides. Back up first on 0.x
@@ -66,14 +68,14 @@ dir, and user, and a flag you pass overrides. Back up first on 0.x
 **Uninstall:**
 
 ```sh
-sudo ./scripts/uninstall.sh                              # service + binary; keeps state and user
-sudo ./scripts/uninstall.sh --remove-state --remove-user # also delete the state dir and service user
+./scripts/uninstall.sh                              # service + binary; keeps state and user
+./scripts/uninstall.sh --remove-state --remove-user # also delete the state dir and service user
 ```
 
-The script reads the state dir/user from the installed service definition
-and validates flags before deleting anything. By hand: `systemctl disable
---now coda` (or OpenRC equivalents), remove the binary and service files,
-optionally `userdel coda`, and `rm -rf /var/lib/coda` for state.
+(run as root). The script reads the state dir/user from the installed
+systemd unit and validates flags before deleting anything. By hand:
+`systemctl disable --now coda`, remove the binary and unit, optionally
+`userdel coda`, and `rm -rf /var/lib/coda` for state.
 
 ### Docker Compose
 
@@ -102,9 +104,9 @@ and put `coda` on your `PATH` (`--ignore-missing` matters: the checksums
 file lists all four platform binaries, you download one):
 
 ```sh
-sha256sum -c --ignore-missing checksums.txt        # GNU coreutils
+sha256sum -c --ignore-missing checksums.txt        # GNU coreutils (Linux)
 shasum -a 256 -c --ignore-missing checksums.txt    # macOS
-chmod +x coda-linux-amd64 && sudo mv coda-linux-amd64 /usr/local/bin/coda
+install -m 0755 coda-linux-amd64 /usr/local/bin/coda   # as root; or mv it onto your PATH
 ```
 
 Run `coda --version`, then configure per [Configure](#configure). Run it
@@ -461,7 +463,6 @@ default (`CODA_DEBUG=1` or `CODA_LOG_LEVEL=debug` enables it).
 | Install | Where |
 | --- | --- |
 | systemd | `journalctl -u coda -f` |
-| OpenRC | `/var/log/coda.log`, rotated weekly (4 kept; needs `logrotate`) |
 | Docker | `docker compose logs -f` |
 | Manual | stderr; redirect as you like |
 

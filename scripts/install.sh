@@ -1,17 +1,18 @@
-#!/bin/sh
-# Coda installer for Linux (systemd or OpenRC) on amd64 and arm64.
-# POSIX sh on purpose: runs on dash, busybox ash and bash.
+#!/bin/bash
+# Coda installer for Debian and Debian-based distros (systemd) on amd64/arm64.
+# Run it as root (no sudo needed).
 #
 # One-liner:
-#   curl -fsSL https://raw.githubusercontent.com/PPabloMunoz/coda/main/scripts/install.sh | sudo sh
+#   curl -fsSL https://raw.githubusercontent.com/PPabloMunoz/coda/main/scripts/install.sh | bash
 # With options (note the `-s --` separator when piping):
-#   curl -fsSL .../scripts/install.sh | sudo sh -s -- --roots /mnt/music --port 8687
-#   sudo ./scripts/install.sh --version 0.3.1 --roots /mnt/music:/mnt/other
+#   curl -fsSL .../scripts/install.sh | bash -s -- --roots /mnt/music --port 8687
+#   ./scripts/install.sh --version 0.3.1 --roots /mnt/music:/mnt/other
 #
 # What it does: downloads the release binary + checksums.txt, verifies the
 # checksum, installs to /usr/local/bin/coda. Unless --no-service is passed,
-# it also creates the service user, writes a service definition (systemd unit
-# or OpenRC script + conf.d), and starts the service.
+# it also creates the service user, writes the systemd unit, and starts
+# the service. On a Debian system without systemd running it installs
+# the binary only.
 #
 # What it does NOT do: fix your system. A missing tool, a missing music dir,
 # a bad flag, or a permission problem is reported as an error — you fix it
@@ -136,7 +137,22 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-[ "$(id -u)" -eq 0 ] || fail "run as root (e.g. pipe into 'sudo sh')"
+[ "$(id -u)" -eq 0 ] || fail "run as root (log in as root, then pipe into 'bash')"
+
+# Debian only, including derivatives (Ubuntu, Proxmox VE, Raspberry Pi OS,
+# ...) which declare ID_LIKE=debian in /etc/os-release.
+[ -r /etc/os-release ] || fail "cannot read /etc/os-release; this installer supports Debian only"
+OS_ID="$(sed -n 's/^ID=//p' /etc/os-release | head -n 1 | tr -d '"')"
+OS_ID_LIKE="$(sed -n 's/^ID_LIKE=//p' /etc/os-release | head -n 1 | tr -d '"')"
+case " $OS_ID " in
+*" debian "*) ;;
+*)
+  case " $OS_ID_LIKE " in
+  *" debian "*) ;;
+  *) fail "this installer supports Debian and Debian-based distros only (found ID=${OS_ID:-unknown}); use the manual binary or Docker install instead (see docs/guide.md)" ;;
+  esac
+  ;;
+esac
 
 OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
 [ "$OS" = "linux" ] || fail "this script targets Linux; on macOS grab the darwin binary or use Docker"
@@ -146,13 +162,12 @@ aarch64 | arm64) ARCH="arm64" ;;
 *) fail "unsupported architecture: $(uname -m) (releases exist for amd64 and arm64)" ;;
 esac
 
-# INIT is systemd, openrc, or none. /run/systemd/system is the canonical
+# systemd is the only supported init. /run/systemd/system is the canonical
 # "systemd is PID 1" test (a bare `command -v systemctl` also matches
 # containers and chroots where systemd is installed but not running).
+# Without systemd the binary-only mode below is forced.
 if [ -d /run/systemd/system ]; then
   INIT="systemd"
-elif [ -d /run/openrc ] || have rc-service; then
-  INIT="openrc"
 else
   INIT="none"
   WITH_SERVICE=0
@@ -165,8 +180,6 @@ fi
 # verbatim so an upgrade never silently widens what the service listens on.
 resolve_settings() {
   UNIT_FILE="/etc/systemd/system/${BIN_NAME}.service"
-  CONFD_FILE="/etc/conf.d/${BIN_NAME}"
-  INITD_FILE="/etc/init.d/${BIN_NAME}"
   EXISTING_PORT=""
   EXISTING_ROOTS=""
   EXISTING_CONFIG=""
@@ -183,16 +196,6 @@ resolve_settings() {
     EXISTING_USER="$(sed -n 's/^User=\(.*\)$/\1/p' "$UNIT_FILE" | head -n 1)"
     EXISTING_HOST="$(sed -n 's/^Environment="CODA_HOST=\(.*\)"/\1/p' "$UNIT_FILE" | head -n 1)"
     EXISTING_ALLOWED_HOSTS="$(sed -n 's/^Environment="CODA_ALLOWED_HOSTS=\(.*\)"/\1/p' "$UNIT_FILE" | head -n 1)"
-  elif [ "$INIT" = "openrc" ] && [ -f "$CONFD_FILE" ]; then
-    EXISTING_PORT="$(sed -n 's/^export CODA_PORT="\(.*\)"$/\1/p' "$CONFD_FILE" | head -n 1)"
-    EXISTING_ROOTS="$(sed -n 's/^export CODA_ROOTS="\(.*\)"$/\1/p' "$CONFD_FILE" | head -n 1)"
-    EXISTING_CONFIG="$(sed -n 's/^export CODA_CONFIG="\(.*\)"$/\1/p' "$CONFD_FILE" | head -n 1)"
-    EXISTING_DB="$(sed -n 's/^export CODA_DB_PATH="\(.*\)"$/\1/p' "$CONFD_FILE" | head -n 1)"
-    EXISTING_HOST="$(sed -n 's/^export CODA_HOST="\(.*\)"$/\1/p' "$CONFD_FILE" | head -n 1)"
-    EXISTING_ALLOWED_HOSTS="$(sed -n 's/^export CODA_ALLOWED_HOSTS="\(.*\)"$/\1/p' "$CONFD_FILE" | head -n 1)"
-    if [ -f "$INITD_FILE" ]; then
-      EXISTING_USER="$(sed -n 's/^command_user="\([^":]*\).*/\1/p' "$INITD_FILE" | head -n 1)"
-    fi
   fi
 
   if [ -z "$PORT" ]; then
@@ -305,9 +308,8 @@ esac
 if ! have curl && ! have wget; then
   fail "need 'curl' or 'wget' installed (e.g. 'apt install curl')"
 fi
-if ! have sha256sum && ! have shasum; then
-  fail "need 'sha256sum' or 'shasum' installed to verify the download"
-fi
+# sha256sum is part of coreutils, Essential on Debian — verify, don't assume.
+have sha256sum || fail "need 'sha256sum' (package 'coreutils') to verify the download"
 
 if have curl; then
   fetch() { curl -fsSL "$1" -o "$2"; }
@@ -338,11 +340,7 @@ fetch "https://github.com/${REPO}/releases/download/${TAG}/checksums.txt" "${TMP
 # Exact filename match (checksums.txt lines are "<hash>  <name>" or "<hash> *<name>").
 awk -v a="$ASSET" '$2 == a || $2 == "*" a { print; found = 1 } END { exit !found }' \
   "${TMP}/checksums.txt" >"${TMP}/expected.sha256" || fail "no checksum entry for ${ASSET}"
-if have sha256sum; then
-  (cd "$TMP" && sha256sum -c expected.sha256) || fail "checksum verification failed for ${ASSET}"
-elif have shasum; then
-  (cd "$TMP" && shasum -a 256 -c expected.sha256) || fail "checksum verification failed for ${ASSET}"
-fi
+(cd "$TMP" && sha256sum -c expected.sha256) || fail "checksum verification failed for ${ASSET}"
 
 CONFIG_PATH="${DATA_DIR}/config.yaml"
 DB_PATH="${DATA_DIR}/coda.db"
@@ -352,7 +350,7 @@ if [ "$WITH_SERVICE" -eq 0 ]; then
   mkdir -p "$(dirname "$INSTALL_PATH")" || fail "cannot create $(dirname "$INSTALL_PATH")"
   install -m 0755 "${TMP}/${ASSET}" "$INSTALL_PATH" || fail "cannot install to $INSTALL_PATH"
   if [ "$INIT" = "none" ]; then
-    log "no supported init system found (need systemd or OpenRC); installed the binary only."
+    log "no systemd found; installed the binary only (this installer supports Debian with systemd for the service mode)."
   else
     log "installed the binary only (--no-service); no user, data dir, or service was set up."
   fi
@@ -395,19 +393,12 @@ fi
 
 if ! id -u "$SERVICE_USER" >/dev/null 2>&1; then
   log "creating user ${SERVICE_USER}..."
+  have useradd || fail "cannot create user ${SERVICE_USER}: install 'useradd' (package 'passwd') first, or re-run with --user <existing user>"
   NOLOGIN="$(command -v nologin 2>/dev/null || true)"
   [ -n "$NOLOGIN" ] || NOLOGIN="/bin/false"
-  if have useradd; then
-    getent group "$SERVICE_USER" >/dev/null 2>&1 || groupadd --system "$SERVICE_USER"
-    useradd --system --no-create-home --shell "$NOLOGIN" -g "$SERVICE_USER" "$SERVICE_USER" ||
-      fail "cannot create user ${SERVICE_USER}"
-  elif have adduser; then
-    getent group "$SERVICE_USER" >/dev/null 2>&1 || addgroup -S "$SERVICE_USER"
-    adduser -S -D -H -G "$SERVICE_USER" -s "$NOLOGIN" "$SERVICE_USER" ||
-      fail "cannot create user ${SERVICE_USER}"
-  else
-    fail "cannot create user ${SERVICE_USER}: install 'useradd' or 'adduser' first"
-  fi
+  getent group "$SERVICE_USER" >/dev/null 2>&1 || groupadd --system "$SERVICE_USER"
+  useradd --system --no-create-home --shell "$NOLOGIN" -g "$SERVICE_USER" "$SERVICE_USER" ||
+    fail "cannot create user ${SERVICE_USER}"
 fi
 # --user may name an existing account whose primary group differs from its name.
 SERVICE_GROUP="$(id -gn "$SERVICE_USER")" || fail "cannot read primary group of ${SERVICE_USER}"
@@ -421,106 +412,43 @@ chmod 0750 "$DATA_DIR" || fail "cannot chmod $DATA_DIR"
 mkdir -p "$(dirname "$INSTALL_PATH")" || fail "cannot create $(dirname "$INSTALL_PATH")"
 install -m 0755 "${TMP}/${ASSET}" "$INSTALL_PATH" || fail "cannot install to $INSTALL_PATH"
 
-if [ "$INIT" = "openrc" ]; then
-  log "writing OpenRC service..."
-  mkdir -p /etc/conf.d || fail "cannot create /etc/conf.d"
-  {
-    printf 'export CODA_PORT="%s"\n' "$PORT"
-    if [ -n "$ROOTS" ]; then
-      printf 'export CODA_ROOTS="%s"\n' "$ROOTS"
-    fi
-    printf 'export CODA_CONFIG="%s"\n' "$CONFIG_PATH"
-    printf 'export CODA_DB_PATH="%s"\n' "$DB_PATH"
-    printf 'export GIN_MODE="release"\n'
-    if [ -n "$EXISTING_HOST" ]; then
-      printf 'export CODA_HOST="%s"\n' "$EXISTING_HOST"
-    fi
-    if [ -n "$EXISTING_ALLOWED_HOSTS" ]; then
-      printf 'export CODA_ALLOWED_HOSTS="%s"\n' "$EXISTING_ALLOWED_HOSTS"
-    fi
-  } >"/etc/conf.d/${BIN_NAME}" || fail "cannot write /etc/conf.d/${BIN_NAME}"
-  cat >"/etc/init.d/${BIN_NAME}" <<EOF || fail "cannot write /etc/init.d/${BIN_NAME}"
-#!/sbin/openrc-run
-name="${BIN_NAME}"
-description="Coda music library manager"
-command="${INSTALL_PATH}"
-command_user="${SERVICE_USER}:${SERVICE_GROUP}"
-command_background="yes"
-pidfile="/run/${BIN_NAME}.pid"
-output_log="/var/log/${BIN_NAME}.log"
-error_log="/var/log/${BIN_NAME}.log"
-
-depend() {
-	need net
-	after firewall
-}
-EOF
-  chmod +x "/etc/init.d/${BIN_NAME}" || fail "cannot chmod /etc/init.d/${BIN_NAME}"
-  touch "/var/log/${BIN_NAME}.log" || fail "cannot create /var/log/${BIN_NAME}.log"
-  chown "$SERVICE_USER:$SERVICE_GROUP" "/var/log/${BIN_NAME}.log" ||
-    fail "cannot chown /var/log/${BIN_NAME}.log to ${SERVICE_USER}:${SERVICE_GROUP}"
-  log "writing logrotate config..."
-  mkdir -p /etc/logrotate.d || fail "cannot create /etc/logrotate.d"
-  cat >"/etc/logrotate.d/${BIN_NAME}" <<EOF || fail "cannot write /etc/logrotate.d/${BIN_NAME}"
-/var/log/${BIN_NAME}.log {
-    weekly
-    rotate 4
-    missingok
-    notifempty
-    compress
-    delaycompress
-    copytruncate
-}
-EOF
-  if ! have logrotate; then
-    log "note: logrotate is not installed; install it or /var/log/${BIN_NAME}.log will grow without bound."
+# --- systemd service (the only supported init) ---
+log "writing systemd unit..."
+{
+  printf '[Unit]\n'
+  printf 'Description=Coda music library manager\n'
+  printf 'After=network-online.target\n'
+  printf 'Wants=network-online.target\n'
+  printf '\n[Service]\n'
+  printf 'User=%s\n' "$SERVICE_USER"
+  printf 'Group=%s\n' "$SERVICE_GROUP"
+  printf 'Environment="CODA_PORT=%s"\n' "$PORT"
+  if [ -n "$ROOTS" ]; then
+    printf 'Environment="CODA_ROOTS=%s"\n' "$ROOTS"
   fi
-  rc-update add "$BIN_NAME" default || fail "cannot add ${BIN_NAME} to the default runlevel"
-  if rc-service "$BIN_NAME" status >/dev/null 2>&1; then
-    rc-service "$BIN_NAME" restart || fail "failed to restart ${BIN_NAME}; see '/var/log/${BIN_NAME}.log'"
-  else
-    rc-service "$BIN_NAME" start || fail "failed to start ${BIN_NAME}; see '/var/log/${BIN_NAME}.log'"
+  printf 'Environment="CODA_CONFIG=%s"\n' "$CONFIG_PATH"
+  printf 'Environment="CODA_DB_PATH=%s"\n' "$DB_PATH"
+  printf 'Environment="GIN_MODE=release"\n'
+  if [ -n "$EXISTING_HOST" ]; then
+    printf 'Environment="CODA_HOST=%s"\n' "$EXISTING_HOST"
   fi
-  LOG_HINT="tail -f /var/log/${BIN_NAME}.log"
-  FAIL_HINT="see '/var/log/${BIN_NAME}.log'"
-else
-  log "writing systemd unit..."
-  {
-    printf '[Unit]\n'
-    printf 'Description=Coda music library manager\n'
-    printf 'After=network-online.target\n'
-    printf 'Wants=network-online.target\n'
-    printf '\n[Service]\n'
-    printf 'User=%s\n' "$SERVICE_USER"
-    printf 'Group=%s\n' "$SERVICE_GROUP"
-    printf 'Environment="CODA_PORT=%s"\n' "$PORT"
-    if [ -n "$ROOTS" ]; then
-      printf 'Environment="CODA_ROOTS=%s"\n' "$ROOTS"
-    fi
-    printf 'Environment="CODA_CONFIG=%s"\n' "$CONFIG_PATH"
-    printf 'Environment="CODA_DB_PATH=%s"\n' "$DB_PATH"
-    printf 'Environment="GIN_MODE=release"\n'
-    if [ -n "$EXISTING_HOST" ]; then
-      printf 'Environment="CODA_HOST=%s"\n' "$EXISTING_HOST"
-    fi
-    if [ -n "$EXISTING_ALLOWED_HOSTS" ]; then
-      printf 'Environment="CODA_ALLOWED_HOSTS=%s"\n' "$EXISTING_ALLOWED_HOSTS"
-    fi
-    printf 'ExecStart=%s\n' "$INSTALL_PATH"
-    printf 'Restart=on-failure\n'
-    printf 'RestartSec=5\n'
-    printf 'NoNewPrivileges=true\n'
-    printf '\n[Install]\n'
-    printf 'WantedBy=multi-user.target\n'
-  } >"/etc/systemd/system/${BIN_NAME}.service" || fail "cannot write /etc/systemd/system/${BIN_NAME}.service"
+  if [ -n "$EXISTING_ALLOWED_HOSTS" ]; then
+    printf 'Environment="CODA_ALLOWED_HOSTS=%s"\n' "$EXISTING_ALLOWED_HOSTS"
+  fi
+  printf 'ExecStart=%s\n' "$INSTALL_PATH"
+  printf 'Restart=on-failure\n'
+  printf 'RestartSec=5\n'
+  printf 'NoNewPrivileges=true\n'
+  printf '\n[Install]\n'
+  printf 'WantedBy=multi-user.target\n'
+} >"/etc/systemd/system/${BIN_NAME}.service" || fail "cannot write /etc/systemd/system/${BIN_NAME}.service"
 
-  systemctl daemon-reload || fail "systemctl daemon-reload failed"
-  systemctl enable "$BIN_NAME" || fail "systemctl enable ${BIN_NAME} failed"
-  # restart (not just start) so re-running the script picks up the new binary.
-  systemctl restart "$BIN_NAME" || fail "failed to restart ${BIN_NAME}; see 'journalctl -u ${BIN_NAME} -e'"
-  LOG_HINT="journalctl -u ${BIN_NAME} -f"
-  FAIL_HINT="see 'journalctl -u ${BIN_NAME} -e'"
-fi
+systemctl daemon-reload || fail "systemctl daemon-reload failed"
+systemctl enable "$BIN_NAME" || fail "systemctl enable ${BIN_NAME} failed"
+# restart (not just start) so re-running the script picks up the new binary.
+systemctl restart "$BIN_NAME" || fail "failed to restart ${BIN_NAME}; see 'journalctl -u ${BIN_NAME} -e'"
+LOG_HINT="journalctl -u ${BIN_NAME} -f"
+FAIL_HINT="see 'journalctl -u ${BIN_NAME} -e'"
 
 log "waiting for health check..."
 ok=0
@@ -554,14 +482,7 @@ log ""
 log "created:"
 log "  binary:   ${INSTALL_PATH}"
 log "  user:     ${SERVICE_USER} (group ${SERVICE_GROUP})"
-if [ "$INIT" = "openrc" ]; then
-  log "  init:     /etc/init.d/${BIN_NAME}"
-  log "  conf:     /etc/conf.d/${BIN_NAME}"
-  log "  logrotate: /etc/logrotate.d/${BIN_NAME}"
-  log "  log file: /var/log/${BIN_NAME}.log"
-else
-  log "  unit:     /etc/systemd/system/${BIN_NAME}.service"
-fi
+log "  unit:     /etc/systemd/system/${BIN_NAME}.service"
 log "  data dir: ${DATA_DIR}"
 log "  config:   ${CONFIG_PATH} (written on first start)"
 log "  database: ${DB_PATH} (created on first start)"
@@ -572,9 +493,5 @@ else
   log "  roots:    none configured"
 fi
 log "  logs:     ${LOG_HINT}"
-if [ "$INIT" = "openrc" ]; then
-  log "  restart:  sudo rc-service ${BIN_NAME} restart   # after changing config.yaml or the service definition"
-else
-  log "  restart:  sudo systemctl restart ${BIN_NAME}   # after changing config.yaml or the service definition"
-fi
+log "  restart:  systemctl restart ${BIN_NAME}   # after changing config.yaml or the service definition"
 log "upgrade: re-run this script (optionally with --version X.Y.Z)"
