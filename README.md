@@ -59,9 +59,30 @@ contract is in the [guide](docs/guide.md#library).
 
 Debian server (Debian and Debian-based distros with systemd):
 
+Recommended — system install (needs `sudo`):
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/PPabloMunoz/coda/main/scripts/install.sh | sudo bash
 ```
+
+No root — installs a user service for your own account instead:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/PPabloMunoz/coda/main/scripts/install.sh | bash -s -- --user-install --roots /mnt/music
+```
+
+Install flags (after `bash -s --` when piping, or pass to
+`./scripts/install.sh` from a clone):
+
+- `--roots PATHS` — music dirs, `:`-separated; written into the config (each must already exist)
+- `--port PORT` — listen port (default `8687`)
+- `--user USER` / `--group GROUP` — system service account / supplementary library group (defaults: `coda` user)
+- `--user-install` — no root/sudo: binary in `~/.local/bin`, `systemctl --user` unit
+- `--start` — start now (default: enable only — edit the config, then start)
+- `--no-systemd` — binary only, no service setup
+
+Always installs the latest release; the service is enabled but not
+started until roots are configured. Details in the [guide](docs/guide.md#install).
 
 Docker:
 
