@@ -140,9 +140,10 @@ func (h *Handler) link(c *gin.Context) {
 	c.JSON(http.StatusNoContent, nil)
 }
 
-// unlink clears a file's tags and cover and removes its DB track link (204).
-// It holds the per-file operation lock so a concurrent link/refresh for the
-// same file serializes instead of interleaving on a stale path.
+// unlink clears a file's link tags (keeping the embedded cover) and removes
+// its DB track link (204). It holds the per-file operation lock so a
+// concurrent link/refresh for the same file serializes instead of
+// interleaving on a stale path.
 func (h *Handler) unlink(c *gin.Context) {
 	ctx := c.Request.Context()
 
@@ -163,18 +164,10 @@ func (h *Handler) unlink(c *gin.Context) {
 		return
 	}
 
-	if err := tags.ClearTags(localFile.Path); err != nil {
+	if err := tags.ClearTagsAndCover(localFile.Path, false); err != nil {
 		h.writeAppError(c, apperrors.Wrap(
 			apperrors.ErrInternal,
 			fmt.Errorf("unlink file=%d clear tags -> %w", localFileID, err)),
-		)
-		return
-	}
-
-	if err := tags.ClearCover(localFile.Path); err != nil {
-		h.writeAppError(c, apperrors.Wrap(
-			apperrors.ErrInternal,
-			fmt.Errorf("unlink file=%d clear cover -> %w", localFileID, err)),
 		)
 		return
 	}
