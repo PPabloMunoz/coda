@@ -57,11 +57,10 @@ contract is in the [guide](docs/guide.md#library).
 
 ## Install
 
-Linux server (systemd/OpenRC — Debian/Ubuntu, Fedora/RHEL, openSUSE,
-Arch, Alpine, Void):
+Debian server (Debian and Debian-based distros with systemd):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/PPabloMunoz/coda/main/scripts/install.sh | sudo sh
+curl -fsSL https://raw.githubusercontent.com/PPabloMunoz/coda/main/scripts/install.sh | sudo bash
 ```
 
 Docker:

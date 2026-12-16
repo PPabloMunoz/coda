@@ -14,66 +14,111 @@ There are no prebuilt Windows binaries; build from source instead.
 
 | Method | Best for |
 | --- | --- |
-| [Install script](#install-script) | Linux servers with systemd/OpenRC (Debian/Ubuntu, Fedora/RHEL, openSUSE, Arch, Alpine, Void) — e.g. a Proxmox LXC/VM |
+| [Install script](#install-script) | Debian and Debian-based distros with systemd (Debian, Ubuntu, Proxmox VE, Raspberry Pi OS) — e.g. a Proxmox LXC/VM |
 | [Docker Compose](#docker-compose) | Any Docker host |
 | [Manual binary](#manual-binary) | macOS and Linux when you manage the process yourself |
 | [Build from source](#build-from-source) | Any OS, including Windows |
 
 ### Install script
 
-POSIX `sh`; needs `curl`/`wget` plus `sha256sum`/`shasum` already on the
-host (the script reports what's missing instead of installing it):
+Debian-only (including derivatives that declare `ID_LIKE=debian`, such as
+Ubuntu or Proxmox VE), systemd required for the service mode. Needs
+`curl` already on the host (checksum verification uses Debian's
+`sha256sum`); the script reports what's missing instead of installing it.
+
+System install — run with `sudo` (or as root); the service itself runs as
+the dedicated `coda` user, never as root:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/PPabloMunoz/coda/main/scripts/install.sh | sudo sh
+curl -fsSL https://raw.githubusercontent.com/PPabloMunoz/coda/main/scripts/install.sh | sudo bash
 # with options (note the -s -- separator when piping):
 curl -fsSL https://raw.githubusercontent.com/PPabloMunoz/coda/main/scripts/install.sh \
-  | sudo sh -s -- --roots /mnt/music --port 8687
+  | sudo bash -s -- --roots /mnt/music --port 8687
 ```
 
-It downloads the latest release, verifies `checksums.txt`, installs to
-`/usr/local/bin/coda`, and — unless `--no-service` — creates a `coda`
-service user, writes a service definition (systemd unit, or OpenRC script +
-`conf.d` with env-only config and weekly logrotate), and starts the
-service. On hosts with neither init system it installs the binary only.
-All flags are validated before anything is replaced, so a bad flag never
-leaves a new binary behind with an old service config. The script never
-creates library directories or changes their ownership — the service user
-needs read/write on your roots yourself (linking moves files).
+No root? `--user-install` installs for your normal user instead (binary
+in `~/.local/bin`, `systemctl --user` unit, XDG state dir) — run it
+*without* sudo:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/PPabloMunoz/coda/main/scripts/install.sh \
+  | bash -s -- --user-install --roots /mnt/music
+```
+
+Either way the script downloads the latest release, verifies
+`checksums.txt`, installs the binary atomically, writes the config file
+(`/etc/coda/config.yaml` for system installs, in the state dir for user
+installs — `--roots`/`--port` are written there, not passed via unit env),
+writes and **enables** the systemd unit, but deliberately does **not
+start** it: a first start with empty roots is useless, and the first scan
+rewrites/moves files. It prints the next steps (edit the config, run
+`CODA_CONFIG=… coda --check-config`, then start the service); pass
+`--start` to start immediately. Upgrades restart the service only if it
+was already running. Without systemd running it installs the binary only
+(`--no-systemd`). All flags are validated before anything is replaced, so
+a bad flag never leaves a new binary behind with an old service config.
+
+The script never creates library directories or changes their ownership,
+and never `chown -R`s your music. The service user needs read/write on
+your roots (linking moves files, tag writes need directory write for
+their temp copy — and the rewritten file ends up owned by the service
+user): if the library has a real owner, running as that owner
+(`--user <owner>`) is usually the better choice; otherwise give the
+library group write access yourself and make the dirs setgid
+(`chmod g+rw,g+s` on the root dirs) so rewritten files keep your group
+and stay writable by your other tools (Picard, a file manager, Navidrome
+— `--group` lands in `SupplementaryGroups=`). When roots are passed at install
+time the unit is generated hardened (`ProtectSystem=strict` +
+`ReadWritePaths=` per root, `PrivateTmp`, `NoNewPrivileges`); if you add
+roots later by editing the config, either re-run the installer with
+`--roots` or add a drop-in (`/etc/systemd/system/coda.service.d/roots.conf`
+with `ReadWritePaths=` lines for the new roots).
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--version X.Y.Z` | latest | release to install |
-| `--port PORT` | `8687` | port Coda listens on (1–65535) |
-| `--roots PATHS` | none | music dirs, `:`-separated like `CODA_ROOTS` (service installs only; each must already exist) |
-| `--data-dir DIR` | `/var/lib/coda` | state dir for DB, covers, config (absolute, never `/`) |
-| `--user USER` | `coda` | service user to create/run as (never `root`) |
-| `--no-service` | — | install the binary only |
+| `--port PORT` | `8687` | port in the written config (1–65535) |
+| `--roots PATHS` | none | music dirs, `:`-separated; written into the config (each must already exist) |
+| `--user USER` | `coda` | system installs: service user to create/run as (never `root`) |
+| `--group GROUP` | — | system installs: existing group added via `SupplementaryGroups=` (e.g. your music group) |
+| `--user-install` | — | install for the invoking user (no root/sudo, `systemctl --user`) |
+| `--start` | — | start the service now (default: enable only) |
+| `--no-systemd` | — | install the binary only |
 
-Roots are optional: skip `--roots` and Coda starts rootless (it creates a
-default `config.yaml` on first run) — point `roots` at your library later,
-or re-run with `--roots`, then rescan. Coda has no authentication and
-listens on all interfaces by default, so run it on trusted LANs only. To
-bind loopback, add by hand to the service definition and restart
-(`Environment="CODA_HOST=127.0.0.1"` on systemd, `export CODA_HOST=…` in
-`/etc/conf.d/coda` on OpenRC; likewise `CODA_ALLOWED_HOSTS` — see
-[Host allowlist](#host-allowlist)). Upgrades keep such hand-added lines.
+The installer always installs the latest release (resolved via the
+download redirect, no GitHub API call) and verifies it against the
+release's `checksums.txt` — that checks integrity (corruption), not
+authenticity (a compromised release signs its own checksums). To pin a
+specific version, use the [manual binary](#manual-binary) install. The
+state dir is fixed (`/var/lib/coda`, or the XDG data dir for
+`--user-install`); an existing DB found via the old unit keeps its
+location across upgrades.
 
-**Upgrade:** re-run the script; it keeps the previous port, roots, data
-dir, and user, and a flag you pass overrides. Back up first on 0.x
+Roots are optional at install time: skip `--roots` and edit them into the
+config before starting, then rescan after starting. Coda has **no
+authentication** and listens on all interfaces by default — run it on
+trusted LANs only, set `host: 127.0.0.1` in the config for loopback only,
+and put it behind a reverse proxy for anything beyond that (see
+[Host allowlist](#host-allowlist)).
+
+**Upgrade:** re-run the script (with `sudo` for system installs); it
+swaps the binary atomically, keeps the previous port, roots, data dir,
+and user from the installed unit/config, and restarts the service only if
+it was running. If the post-upgrade health check fails, the previous
+binary is restored and restarted. Back up first on 0.x
 ([backups](#backup-and-restore)).
 
 **Uninstall:**
 
 ```sh
-sudo ./scripts/uninstall.sh                              # service + binary; keeps state and user
-sudo ./scripts/uninstall.sh --remove-state --remove-user # also delete the state dir and service user
+sudo ./scripts/uninstall.sh                              # service + binary; keeps state, config, and user
+sudo ./scripts/uninstall.sh --remove-state --remove-user # also delete DB/covers, /etc/coda, and the service user
+./scripts/uninstall.sh --user-install                    # user install, as your normal user
 ```
 
-The script reads the state dir/user from the installed service definition
-and validates flags before deleting anything. By hand: `systemctl disable
---now coda` (or OpenRC equivalents), remove the binary and service files,
-optionally `userdel coda`, and `rm -rf /var/lib/coda` for state.
+The script reads the state dir/user from the installed systemd unit and
+validates flags before deleting anything. By hand: `systemctl disable
+--now coda`, remove the binary and unit, optionally `userdel coda`,
+`rm -rf /var/lib/coda /etc/coda` for state.
 
 ### Docker Compose
 
@@ -102,9 +147,9 @@ and put `coda` on your `PATH` (`--ignore-missing` matters: the checksums
 file lists all four platform binaries, you download one):
 
 ```sh
-sha256sum -c --ignore-missing checksums.txt        # GNU coreutils
+sha256sum -c --ignore-missing checksums.txt        # GNU coreutils (Linux)
 shasum -a 256 -c --ignore-missing checksums.txt    # macOS
-chmod +x coda-linux-amd64 && sudo mv coda-linux-amd64 /usr/local/bin/coda
+install -m 0755 coda-linux-amd64 /usr/local/bin/coda   # as root; or mv it onto your PATH
 ```
 
 Run `coda --version`, then configure per [Configure](#configure). Run it
@@ -253,7 +298,8 @@ of the service's. An empty `host` prints `host: (all interfaces)` and
 | Linux | `~/.config/coda/config.yaml` | `~/.local/share/coda/` (or `$XDG_DATA_HOME/coda/`) |
 | Windows | `%APPDATA%\Coda\config.yaml` | `%LOCALAPPDATA%\Coda\` |
 | Docker | `/data/config.yaml` | `/data/` |
-| Installer | `/var/lib/coda/config.yaml` | `/var/lib/coda/` |
+| Installer (system) | `/etc/coda/config.yaml` | `/var/lib/coda/` |
+| Installer (`--user-install`) | `~/.local/share/coda/config.yaml` (or `$XDG_DATA_HOME/coda/`) | same dir |
 
 Inside the state dir: `coda.db` (SQLite, WAL mode, with `coda.db-wal`/
 `-shm` sidecars while running), `coda.db.lock` (single-instance guard),
@@ -460,8 +506,7 @@ default (`CODA_DEBUG=1` or `CODA_LOG_LEVEL=debug` enables it).
 
 | Install | Where |
 | --- | --- |
-| systemd | `journalctl -u coda -f` |
-| OpenRC | `/var/log/coda.log`, rotated weekly (4 kept; needs `logrotate`) |
+| systemd | `journalctl -u coda -f` (user installs: `journalctl --user -u coda -f`) |
 | Docker | `docker compose logs -f` |
 | Manual | stderr; redirect as you like |
 
