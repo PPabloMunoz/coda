@@ -92,10 +92,9 @@ func mutate(path string, write func(tmp string) error) error {
 		tagLog.Warnf("tags: preserve ownership for %q: %v", path, err)
 	}
 
-	if err := syncFile(tmp.Name()); err != nil {
-		_ = os.Remove(tmp.Name())
-		return fmt.Errorf("tags: sync temp for %q: %w", path, err)
-	}
+	// Experiment: skip fsyncing the temp file before rename to cut NAS
+	// round-trips. A crash between write and rename can now leave the
+	// renamed file torn, so this is less durable than the old behavior.
 	if err := os.Rename(tmp.Name(), path); err != nil {
 		_ = os.Remove(tmp.Name())
 		return fmt.Errorf("tags: replace %q: %w", path, err)
@@ -126,19 +125,6 @@ func tempPattern(path string) string {
 		ext = "*" + ext
 	}
 	return tempPrefix + ext
-}
-
-// syncFile flushes a written file to stable storage before the rename.
-func syncFile(path string) error {
-	f, err := os.OpenFile(path, os.O_RDWR, 0)
-	if err != nil {
-		return fmt.Errorf("open: %w", err)
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("sync: %w", err)
-	}
-	return f.Close()
 }
 
 // syncDir flushes a directory entry after a rename. Not every platform

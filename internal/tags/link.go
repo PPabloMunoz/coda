@@ -112,8 +112,9 @@ func WriteTags(path string, tags map[string][]string) error {
 // pass, making this a single-rewrite tags-only write. TagLib tag writes
 // preserve existing pictures, and the MP3 TXXX normalization runs between
 // the two TagLib calls, so the combined result matches the old sequential
-// WriteTags + WriteCover pair with one file copy, one fsync, and one
-// ownership preservation instead of two.
+// WriteTags + WriteCover pair with one file copy and one ownership
+// preservation instead of two. The temp file is not fsynced before rename
+// (experiment to cut NAS round-trips).
 func WriteTagsAndCover(path string, tags map[string][]string, img []byte) error {
 	return mutate(path, func(tmp string) error {
 		if err := writeTagsPooled(tmp, tags, 0); err != nil {
@@ -131,10 +132,54 @@ func WriteTagsAndCover(path string, tags map[string][]string, img []byte) error 
 	})
 }
 
-// ClearTags removes only LinkKeys from path, preserving all other frames,
-// then normalizes MP3 TXXX. The read-modify-write runs on a temp copy of
-// path that replaces it atomically.
+// ClearTags removes only LinkKeys from path, preserving all other frames
+// (including the embedded cover), then normalizes MP3 TXXX. The
+// read-modify-write runs on a temp copy of path that replaces it
+// atomically.
 func ClearTags(path string) error {
+	return ClearTagsAndCover(path, false)
+}
+
+// ClearTagsAndCoverInPlace clears LinkKeys by editing path directly, with
+// no temp copy, fsync, chmod, chown, or rename. When withCover is true it
+// also removes the embedded front cover, but only when the file actually
+// has one (a coverless file skips the image pass entirely). Experiment to
+// cut NAS round-trips: a crash mid-write can corrupt the audio file itself,
+// unlike the temp-copy mutate path. Callers still serialize on the
+// per-path lock.
+func ClearTagsAndCoverInPlace(path string, withCover bool) error {
+	mu := lockFor(path)
+	mu.Lock()
+	defer mu.Unlock()
+
+	raw, err := readTagsPooled(path)
+	if err != nil {
+		return fmt.Errorf("tags: read %q: %w", path, err)
+	}
+	for _, k := range LinkKeys() {
+		delete(raw, k)
+	}
+	if err := writeTagsPooled(path, raw, uint8(taglib.Clear)); err != nil {
+		return fmt.Errorf("tags: clear %q: %w", path, err)
+	}
+	if err := normalizeMP3TXXX(path); err != nil {
+		return fmt.Errorf("tags: clear %q: %w", path, err)
+	}
+	if withCover {
+		img, imgErr := taglib.ReadImage(path)
+		if imgErr != nil || len(img) > 0 {
+			if err := writeImagePooled(path, nil); err != nil {
+				return fmt.Errorf("tags: clear cover %q: %w", path, err)
+			}
+		}
+	}
+	return nil
+}
+
+// ClearTagsAndCover clears LinkKeys in a single temp-copy + rename. When
+// withCover is true it also removes the embedded front cover in the same
+// rewrite; when false the cover is preserved and no image pass runs.
+func ClearTagsAndCover(path string, withCover bool) error {
 	return mutate(path, func(tmp string) error {
 		raw, err := readTagsPooled(tmp)
 		if err != nil {
@@ -148,6 +193,11 @@ func ClearTags(path string) error {
 		}
 		if err := normalizeMP3TXXX(tmp); err != nil {
 			return fmt.Errorf("tags: clear %q: %w", path, err)
+		}
+		if withCover {
+			if err := writeImagePooled(tmp, nil); err != nil {
+				return fmt.Errorf("tags: clear cover %q: %w", path, err)
+			}
 		}
 		return nil
 	})
