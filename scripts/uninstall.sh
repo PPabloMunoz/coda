@@ -1,22 +1,9 @@
 #!/usr/bin/env bash
-# Coda uninstaller for Debian and Debian-based distros (systemd).
-#
-# Usage (system install, run as root via sudo or a root shell):
-#   sudo ./scripts/uninstall.sh
-#   sudo ./scripts/uninstall.sh --remove-state --remove-user
-# User install (run as your normal user):
-#   ./scripts/uninstall.sh --user-install [--remove-state]
-#
-# Removes the service unit and the coda binary. State (DB + covers) and
-# the service user are kept unless --remove-state / --remove-user are
-# passed. For system installs the state dir comes from the installed
-# unit's CODA_DB_PATH, or from --data-dir / the default when no unit is
-# installed; --remove-state also removes /etc/coda (the config file).
-# Nothing is guessed beyond those documented fallbacks.
+# Coda uninstaller — Debian + systemd. Docs: docs/guide.md
+# System: sudo ./scripts/uninstall.sh · User: ./scripts/uninstall.sh --user-install
 set -euo pipefail
 
-# Everything lives in main() and is only called on the last line, so a
-# truncated download piped into bash can never execute a partial script.
+# main() is called at the very end, so a truncated download runs nothing.
 main() {
 BIN_NAME="coda"
 
@@ -58,8 +45,6 @@ have() {
   command -v "$1" >/dev/null 2>&1
 }
 
-# First capture of sed expression $1 in file $2, or empty. Never fails
-# the script under pipefail.
 sed_first() {
   sed -n "$1" "$2" 2>/dev/null | head -n 1 || true
 }
@@ -95,8 +80,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# --- Mode and paths (mirrors install.sh) ----------------------------------
-
 if [ "$USER_INSTALL" -eq 1 ]; then
   [ "$(id -u)" -ne 0 ] || fail "--user-install runs as your normal user: re-run without sudo/root"
   if [ "$REMOVE_USER" -eq 1 ]; then
@@ -117,8 +100,6 @@ else
   CONFIG_PATH="/etc/coda/config.yaml"
 fi
 
-# Debian only, including derivatives such as Ubuntu or Proxmox VE
-# (ID_LIKE=debian in /etc/os-release), matching install.sh.
 [ -r /etc/os-release ] || fail "cannot read /etc/os-release; this uninstaller supports Debian only"
 OS_ID="$(sed_first 's/^ID=//p' /etc/os-release)"
 OS_ID_LIKE="$(sed_first 's/^ID_LIKE=//p' /etc/os-release)"
@@ -142,8 +123,6 @@ else
   INIT="none"
 fi
 
-# The state dir and (system) user come from the installed unit;
-# --data-dir / --user override them (needed when none is installed).
 EXISTING_DB=""
 EXISTING_USER=""
 if [ -f "$UNIT_FILE" ]; then
@@ -154,9 +133,6 @@ fi
 if [ -z "$DATA_DIR" ] && [ -n "$EXISTING_DB" ]; then
   DATA_DIR="$(dirname "$EXISTING_DB")"
 fi
-# Last resort when no unit was found: the installer's default, and only
-# when it actually exists. Anything else must be passed explicitly with
-# --data-dir — never guessed.
 if [ -z "$DATA_DIR" ] && [ -d "$DEFAULT_DATA_DIR" ]; then
   DATA_DIR="$DEFAULT_DATA_DIR"
 fi
@@ -169,8 +145,6 @@ else
   SERVICE_USER="coda"
 fi
 
-# Validate the destructive flags before touching anything: a refused flag
-# must never leave a half-removed install behind.
 if [ "$REMOVE_STATE" -eq 1 ]; then
   [ -n "$DATA_DIR" ] || fail "cannot determine the state dir (no unit installed and no ${DEFAULT_DATA_DIR}); pass --data-dir DIR"
   case "$DATA_DIR" in
@@ -194,17 +168,12 @@ if [ "$REMOVE_USER" -eq 1 ]; then
   esac
 fi
 
-# Stop and disable the service first. The files are removed below even
-# when the service was never enabled; only a running service that refuses
-# to stop aborts the uninstall.
 if [ "$INIT" = "systemd" ] && [ -f "$UNIT_FILE" ]; then
   log "disabling service..."
   "${SYSTEMCTL[@]}" disable --now "$BIN_NAME" || fail "cannot disable ${BIN_NAME}"
 fi
 
 log "removing files..."
-# The OpenRC/logrotate paths are legacy files from pre-Debian-only installs:
-# removed here so an old install is fully cleaned up, with no OpenRC logic.
 rm -f "$INSTALL_PATH" \
   "$UNIT_FILE" || fail "cannot remove installed files"
 if [ "$USER_INSTALL" -eq 0 ]; then
