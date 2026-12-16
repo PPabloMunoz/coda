@@ -7,6 +7,41 @@ changes are expected between releases, so read the **Breaking** notes
 before upgrading and back up your database (see
 [docs/guide.md](docs/guide.md#backup-and-restore)).
 
+## [0.3.6] - 2026-12-16
+
+### Added
+
+- Editor support for `config.yaml`: a JSON Schema
+  (`config.schema.json`) referenced from the first-run config, which is
+  now generated commented with per-key guidance. Editors with
+  yaml-language-server validate the file and offer completions; Coda's
+  own startup validation remains authoritative.
+- Unprivileged `--user-install` installer mode (binary in `~/.local/bin`,
+  `systemctl --user` unit, XDG state dir) alongside the system install,
+  plus `--group` for supplementary library-group access and `--start`
+  to opt into starting the service during installation.
+
+### Changed
+
+- **Breaking:** config decoding is strict — an unknown key (a typo like
+  `prt:`) now fails startup naming the field instead of being silently
+  ignored. Remove or fix unknown keys in `config.yaml`.
+- **Breaking:** installer overhaul. Debian and Debian-based distros with
+  systemd only (OpenRC and other distros now get the binary-only mode);
+  run via `curl … | sudo bash`. The service is enabled but not started
+  until roots are configured, upgrades swap the binary atomically and
+  roll back on a failed health check, and roots/port now live in the
+  config file (`/etc/coda/config.yaml` for system installs, migrated
+  automatically on upgrade) instead of unit env vars.
+- **Breaking:** installer flags `--version`, `--data-dir`, and
+  `--no-service` are removed (always installs the latest release — pin
+  via the manual binary install; the binary-only flag is now
+  `--no-systemd`).
+- **Breaking:** documentation consolidated from seven files into
+  `docs/guide.md` and `docs/api.md`, with architecture notes in
+  `CONTRIBUTING.md`. Old deep links into the removed files no longer
+  resolve.
+
 ## [0.3.5] - 2026-12-14
 
 ### Changed
