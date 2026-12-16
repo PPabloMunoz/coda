@@ -60,7 +60,7 @@ contract is in the [guide](docs/guide.md#library).
 Debian server (Debian and Debian-based distros with systemd):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/PPabloMunoz/coda/main/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/PPabloMunoz/coda/main/scripts/install.sh | sudo bash
 ```
 
 Docker:
