@@ -15,6 +15,9 @@
 # Nothing is guessed beyond those documented fallbacks.
 set -euo pipefail
 
+# Everything lives in main() and is only called on the last line, so a
+# truncated download piped into bash can never execute a partial script.
+main() {
 BIN_NAME="coda"
 
 REMOVE_STATE=0
@@ -36,8 +39,6 @@ Options:
   --remove-user    also delete the service user (system installs only)
   --data-dir DIR   state dir for --remove-state when no unit is
                    installed to read it from
-  --user USER      service user for --remove-user (default: read from
-                   the installed unit, else 'coda')
   --user-install   remove a --user-install install instead of the
                    system one (run as your normal user, no sudo)
   --help           print this and exit
@@ -79,10 +80,6 @@ while [ $# -gt 0 ]; do
     ;;
   --data-dir)
     DATA_DIR="${2:?--data-dir needs a value}"
-    shift 2
-    ;;
-  --user)
-    SERVICE_USER="${2:?--user needs a value}"
     shift 2
     ;;
   --help)
@@ -166,8 +163,10 @@ fi
 if [ "$USER_INSTALL" -eq 1 ]; then
   CONFIG_PATH="${DATA_DIR:-${DEFAULT_DATA_DIR}}/config.yaml"
 fi
-if [ "$USER_INSTALL" -eq 0 ] && [ -z "$SERVICE_USER" ]; then
-  if [ -n "$EXISTING_USER" ]; then SERVICE_USER="$EXISTING_USER"; else SERVICE_USER="coda"; fi
+if [ "$EXISTING_USER" != "" ]; then
+  SERVICE_USER="$EXISTING_USER"
+else
+  SERVICE_USER="coda"
 fi
 
 # Validate the destructive flags before touching anything: a refused flag
@@ -254,3 +253,6 @@ fi
 if [ "$REMOVE_USER" -eq 0 ] && [ "$USER_INSTALL" -eq 0 ]; then
   log "kept user: ${SERVICE_USER} (re-run with --remove-user to delete it)"
 fi
+}
+
+main "$@"

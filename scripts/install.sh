@@ -4,7 +4,7 @@
 # System install (default, run as root via sudo or a root shell):
 #   curl -fsSL https://raw.githubusercontent.com/PPabloMunoz/coda/main/scripts/install.sh | sudo bash
 #   sudo bash -s -- --roots /mnt/music --port 8687    (with options, note the separator)
-#   sudo ./scripts/install.sh --version 0.3.1 --roots /mnt/music:/mnt/other
+#   sudo ./scripts/install.sh --roots /mnt/music:/mnt/other
 #
 # User install (no root, run as your normal user):
 #   curl -fsSL .../scripts/install.sh | bash -s -- --user-install --roots /mnt/music
@@ -29,10 +29,12 @@
 # CODA_HOST) and put it behind a reverse proxy (see docs/guide.md).
 set -euo pipefail
 
+# Everything lives in main() and is only called on the last line, so a
+# truncated download piped into bash can never execute a partial script.
+main() {
 REPO="PPabloMunoz/coda"
 BIN_NAME="coda"
 
-VERSION="latest"
 # Empty means "not passed": on re-run the value is kept from the previously
 # installed unit/config, falling back to the built-in defaults.
 PORT=""
@@ -56,14 +58,9 @@ place and keeps previous port, roots, data dir and user; a flag you pass
 overrides it.
 
 Options:
-  --version X.Y.Z   release to install (default: latest stable)
   --port PORT       port coda listens on (default: 8687)
   --roots PATHS     music dirs, ':'-separated (default: none yet; written
                     into the config file, each path must already exist)
-  --data-dir DIR    state dir for DB and covers (config.yaml sits next to
-                    it for --user-install, in /etc/coda for system installs;
-                    default: /var/lib/coda, or $XDG_DATA_HOME/coda with
-                    --user-install)
   --user USER       system installs: service user to create/run as
                     (default: coda, never root)
   --group GROUP     system installs: existing group added via
@@ -74,8 +71,12 @@ Options:
   --start           start the service now (default: enable only; a running
                     service is restarted for upgrades either way)
   --no-systemd      install the binary only, skip service setup
-                    (alias: --no-service)
   --help            print this and exit
+
+Always installs the latest release. To pin a version, use the manual
+binary install from docs/guide.md instead. The state dir is fixed
+(/var/lib/coda, or the XDG data dir for --user-install); on upgrades an
+existing DB found via the old unit keeps its location.
 EOF
 }
 
@@ -257,10 +258,6 @@ install_binary() {
 
 while [ $# -gt 0 ]; do
   case "$1" in
-  --version)
-    VERSION="${2:?--version needs a value}"
-    shift 2
-    ;;
   --port)
     PORT="${2:?--port needs a value}"
     PORT_PASSED=1
@@ -268,10 +265,6 @@ while [ $# -gt 0 ]; do
     ;;
   --roots)
     ROOTS="${2:?--roots needs a value}"
-    shift 2
-    ;;
-  --data-dir)
-    DATA_DIR="${2:?--data-dir needs a value}"
     shift 2
     ;;
   --user)
@@ -290,7 +283,7 @@ while [ $# -gt 0 ]; do
     WITH_START=1
     shift
     ;;
-  --no-systemd | --no-service)
+  --no-systemd)
     WITH_SERVICE=0
     shift
     ;;
@@ -397,12 +390,13 @@ resolve_settings() {
     # holds the roots and the user edits them there.
     ROOTS="$existing_roots"
   fi
-  if [ -z "$DATA_DIR" ]; then
-    if [ -n "$existing_db" ]; then
-      DATA_DIR="$(dirname "$existing_db")"
-    else
-      DATA_DIR="$DEFAULT_DATA_DIR"
-    fi
+  # The data dir is derived, not a flag: an existing install keeps its
+  # DB location (custom dirs from older installers keep working), fresh
+  # installs get the mode default.
+  if [ -n "$existing_db" ]; then
+    DATA_DIR="$(dirname "$existing_db")"
+  else
+    DATA_DIR="$DEFAULT_DATA_DIR"
   fi
   if [ -n "$existing_port" ] && [ "$PORT_PASSED" -eq 0 ]; then
     PORT_FROM_UNIT=1
@@ -434,31 +428,12 @@ fi
 # the config) before touching the network or the installed binary.
 check_value "--port" "$PORT"
 check_value "--roots" "$ROOTS"
-check_value "--data-dir" "$DATA_DIR"
-check_value "--version" "$VERSION"
 check_value "existing CODA_HOST" "$EXISTING_HOST"
 check_value "existing CODA_ALLOWED_HOSTS" "$EXISTING_ALLOWED_HOSTS"
 if [ "$USER_INSTALL" -eq 0 ]; then
   check_value "--user" "$SERVICE_USER"
   check_value "--group" "$SERVICE_GROUP_FLAG"
 fi
-
-case "$VERSION" in
-latest) ;;
-*)
-  ver="$VERSION"
-  case "$ver" in
-  v*) ver="${ver#v}" ;;
-  esac
-  case "$ver" in
-  "" | *[!0-9A-Za-z._-]* | */*) fail "invalid --version '$VERSION' (expected 'latest' or like 0.3.0)" ;;
-  esac
-  case "$ver" in
-  [0-9]*.[0-9]*.[0-9]*) ;;
-  *) fail "invalid --version '$VERSION' (expected 'latest' or like 0.3.0)" ;;
-  esac
-  ;;
-esac
 
 case "$PORT" in
 "" | *[!0-9]*) fail "invalid --port '$PORT' (expected 1-65535)" ;;
@@ -493,14 +468,16 @@ if [ -n "$ROOTS" ]; then
   done
 fi
 
+# Sanity-guard the derived data dir (it comes from the old unit or the
+# mode default, never directly from a flag any more).
 case "$DATA_DIR" in
 /*) ;;
-*) fail "--data-dir must be absolute: $DATA_DIR" ;;
+*) fail "derived data dir must be absolute: $DATA_DIR" ;;
 esac
 while [ "${DATA_DIR%/}" != "$DATA_DIR" ] && [ "$DATA_DIR" != "/" ]; do
   DATA_DIR="${DATA_DIR%/}"
 done
-[ "$DATA_DIR" = "/" ] && fail "--data-dir must not be /"
+[ "$DATA_DIR" = "/" ] && fail "refusing to use / as the data dir"
 
 if [ "$USER_INSTALL" -eq 0 ]; then
   case "$SERVICE_USER" in
@@ -520,37 +497,30 @@ if [ "$USER_INSTALL" -eq 0 ]; then
 fi
 
 # Dependencies are reported, not installed. Install the missing one and re-run.
-if ! have curl && ! have wget; then
-  fail "need 'curl' or 'wget' installed (e.g. 'apt install curl')"
-fi
+have curl || fail "need 'curl' installed (e.g. 'apt install curl')"
 # sha256sum is part of coreutils, Essential on Debian — verify, don't assume.
 have sha256sum || fail "need 'sha256sum' (package 'coreutils') to verify the download"
 
-if have curl; then
-  fetch() { curl -fsSL "$1" -o "$2"; }
-  fetch_stdout() { curl -fsSL "$1"; }
-else
-  fetch() { wget -q -O "$2" "$1"; }
-  fetch_stdout() { wget -q -O - "$1"; }
-fi
+fetch() { curl -fsSL "$1" -o "$2"; }
+fetch_stdout() { curl -fsSL "$1"; }
 
-if [ "$VERSION" = "latest" ]; then
-  TAG="$(fetch_stdout "https://api.github.com/repos/${REPO}/releases/latest" | grep -o '"tag_name": *"[^"]*"' | cut -d'"' -f4 || true)"
-  [ -n "$TAG" ] || fail "could not resolve the latest release (GitHub API rate limit? try --version X.Y.Z)"
-else
-  case "$VERSION" in
-  v*) TAG="$VERSION" ;;
-  *) TAG="v$VERSION" ;;
-  esac
-fi
 ASSET="${BIN_NAME}-${OS}-${ARCH}"
+# Always the latest release, via the /latest/download/ redirect — no
+# GitHub API call (and no 60/hr API rate limit). The tag is resolved
+# from the redirect best-effort, for display only.
+TAG="latest"
+DL_TAG="latest"
+effective_url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/${REPO}/releases/latest/download/${ASSET}" 2>/dev/null || true)"
+case "$effective_url" in
+*/tag/v*) TAG="${effective_url##*/tag/}" ;;
+esac
 log "installing ${BIN_NAME} ${TAG} (${OS}/${ARCH})..."
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-fetch "https://github.com/${REPO}/releases/download/${TAG}/${ASSET}" "${TMP}/${ASSET}" ||
-  fail "download failed for ${ASSET} (check the version and your network)"
-fetch "https://github.com/${REPO}/releases/download/${TAG}/checksums.txt" "${TMP}/checksums.txt" ||
+fetch "https://github.com/${REPO}/releases/download/${DL_TAG}/${ASSET}" "${TMP}/${ASSET}" ||
+  fail "download failed for ${ASSET} (check your network)"
+fetch "https://github.com/${REPO}/releases/download/${DL_TAG}/checksums.txt" "${TMP}/checksums.txt" ||
   fail "download failed for checksums.txt (check the version and your network)"
 # Exact filename match (checksums.txt lines are "<hash>  <name>" or "<hash> *<name>").
 awk -v a="$ASSET" '$2 == a || $2 == "*" a { print; found = 1 } END { exit !found }' \
@@ -563,7 +533,10 @@ awk -v a="$ASSET" '$2 == a || $2 == "*" a { print; found = 1 } END { exit !found
 if [ "$WITH_SERVICE" -eq 0 ]; then
   ensure_config
   install_binary
-  mkdir -p "$DATA_DIR" || fail "cannot create $DATA_DIR"
+  # No state dir creation here: coda creates the DB parent dir itself on
+  # first start, owned by whoever runs it. (ensure_config may already
+  # have created it as a side effect for --user-install, where the config
+  # lives inside it — that is owned by you either way.)
   if [ "$INIT" = "none" ]; then
     log "no systemd found; installed the binary only (this installer supports Debian with systemd for the service mode)."
   else
@@ -597,6 +570,12 @@ if [ -n "$ROOTS" ]; then
     esac
     [ -d "$r" ] || fail "root does not exist: $r (create or mount it first, then re-run)"
   done
+fi
+
+# --user-install needs a reachable user manager; fail early and clearly
+# instead of a confusing systemctl error (common over bare SSH).
+if [ "$USER_INSTALL" -eq 1 ] && [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+  fail "systemctl --user needs a user session (XDG_RUNTIME_DIR is unset): use 'ssh -t', a login shell, or another session — or a system install with sudo"
 fi
 
 # Was the service running before we touch anything? An upgrade restarts
@@ -640,7 +619,14 @@ fi
 
 # The binary goes in only after every check above passed, so an invalid
 # flag or a missing root never leaves a new binary behind with an old
-# service config. The swap itself is atomic (temp + rename).
+# service config. The swap itself is atomic (temp + rename), and the
+# previous binary is kept alongside for rollback if the post-upgrade
+# health check fails.
+PREV_BINARY=""
+if [ -f "$INSTALL_PATH" ]; then
+  PREV_BINARY="${INSTALL_PATH}.prev"
+  cp -p "$INSTALL_PATH" "$PREV_BINARY" || fail "cannot back up current binary to $PREV_BINARY"
+fi
 install_binary
 
 # --- systemd unit ---------------------------------------------------------
@@ -649,6 +635,17 @@ install_binary
 # copy). Without known roots it falls back to full, and the guide shows a
 # drop-in for adding roots later. ProtectHome is only enabled when no
 # root lives under /home (read-only there would break tag writes).
+root_parts=()
+roots_under_home=0
+if [ -n "$ROOTS" ]; then
+  IFS=':' read -ra root_parts <<<"$ROOTS" || true
+  for r in "${root_parts[@]}"; do
+    case "$r" in
+    /home/*) roots_under_home=1 ;;
+    esac
+  done
+fi
+
 log "writing systemd unit..."
 mkdir -p "$(dirname "$UNIT_FILE")" || fail "cannot create $(dirname "$UNIT_FILE")"
 {
@@ -656,6 +653,12 @@ mkdir -p "$(dirname "$UNIT_FILE")" || fail "cannot create $(dirname "$UNIT_FILE"
   printf 'Description=Coda music library manager\n'
   printf 'After=network-online.target\n'
   printf 'Wants=network-online.target\n'
+  for r in "${root_parts[@]}"; do
+    printf 'RequiresMountsFor="%s"\n' "$r"
+  done
+  if [ "$DATA_DIR" != "/var/lib/coda" ]; then
+    printf 'RequiresMountsFor="%s"\n' "$DATA_DIR"
+  fi
   printf '\n[Service]\n'
   if [ "$USER_INSTALL" -eq 0 ]; then
     printf 'User=%s\n' "$SERVICE_USER"
@@ -675,26 +678,26 @@ mkdir -p "$(dirname "$UNIT_FILE")" || fail "cannot create $(dirname "$UNIT_FILE"
   printf 'Restart=on-failure\n'
   printf 'RestartSec=5\n'
   printf 'NoNewPrivileges=true\n'
-  printf 'PrivateTmp=true\n'
-  roots_under_home=0
-  if [ -n "$ROOTS" ]; then
-    IFS=':' read -ra root_parts <<<"$ROOTS" || true
-    for r in "${root_parts[@]}"; do
-      case "$r" in
-      /home/*) roots_under_home=1 ;;
-      esac
-    done
-  fi
-  if [ -n "$ROOTS" ]; then
-    printf 'ProtectSystem=strict\n'
-    for r in "${root_parts[@]}"; do
-      printf 'ReadWritePaths="%s"\n' "$r"
-    done
-  else
-    printf 'ProtectSystem=full\n'
-  fi
-  if [ "$USER_INSTALL" -eq 0 ] && [ "$roots_under_home" -eq 0 ]; then
-    printf 'ProtectHome=true\n'
+  if [ "$USER_INSTALL" -eq 0 ]; then
+    # System installs get the sandbox. --user-install deliberately does
+    # not: strict needs unprivileged user namespaces, and sandboxing your
+    # own user buys little (the data dir also sits under $HOME there).
+    printf 'PrivateTmp=true\n'
+    printf 'UMask=0002\n'
+    if [ -n "$ROOTS" ]; then
+      printf 'ProtectSystem=strict\n'
+      for r in "${root_parts[@]}"; do
+        printf 'ReadWritePaths="%s"\n' "$r"
+      done
+      if [ "$DATA_DIR" != "/var/lib/coda" ]; then
+        printf 'ReadWritePaths="%s"\n' "$DATA_DIR"
+      fi
+    else
+      printf 'ProtectSystem=full\n'
+    fi
+    if [ -n "$ROOTS" ] && [ "$roots_under_home" -eq 0 ]; then
+      printf 'ProtectHome=true\n'
+    fi
   fi
   printf '\n[Install]\n'
   if [ "$USER_INSTALL" -eq 1 ]; then
@@ -718,35 +721,54 @@ else
   FAIL_HINT="see 'journalctl -u ${BIN_NAME} -e'"
   LOG_HINT="journalctl -u ${BIN_NAME} -f"
 fi
+probe_host="127.0.0.1"
 if [ "$START_NOW" -eq 1 ]; then
   if [ "$WAS_ACTIVE" -eq 1 ]; then
     "${SYSTEMCTL[@]}" restart "$BIN_NAME" || fail "failed to restart ${BIN_NAME}; ${FAIL_HINT}"
   else
     "${SYSTEMCTL[@]}" start "$BIN_NAME" || fail "failed to start ${BIN_NAME}; ${FAIL_HINT}"
   fi
+  # Probe the address the config actually binds: with a specific LAN IP
+  # in host:, probing 127.0.0.1 would time out and fail a good upgrade.
+  cfg_host="$(sed_first 's/^host:[[:space:]]*"\([^"]*\)".*/\1/p' "$CONFIG_PATH")"
+  if [ -z "$cfg_host" ]; then
+    cfg_host="$(sed_first 's/^host:[[:space:]]*\([^[:space:]#]*\).*/\1/p' "$CONFIG_PATH")"
+  fi
+  case "$cfg_host" in
+  "" | 0.0.0.0 | "::") probe_host="127.0.0.1" ;;
+  "::1") probe_host="[::1]" ;;
+  *:* ) probe_host="[$cfg_host]" ;;
+  *) probe_host="$cfg_host" ;;
+  esac
   log "waiting for health check..."
   ok=0
   tries=0
   while [ "$tries" -lt 30 ]; do
-    if fetch_stdout "http://127.0.0.1:${PORT}/api/v1/health" 2>/dev/null | grep -q ok; then
-      ok=1
-      break
-    fi
+    # Capture first: piping curl into grep -q races SIGPIPE under pipefail.
+    body="$(fetch_stdout "http://${probe_host}:${PORT}/api/v1/health" 2>/dev/null || true)"
+    case "$body" in
+    *ok*) ok=1; break ;;
+    esac
     tries=$((tries + 1))
     sleep 1
   done
-  [ "$ok" -eq 1 ] || fail "service did not become healthy; ${FAIL_HINT}"
+  if [ "$ok" -ne 1 ]; then
+    if [ "$WAS_ACTIVE" -eq 1 ] && [ -n "$PREV_BINARY" ] && [ -f "$PREV_BINARY" ]; then
+      log "health check failed; rolling back to the previous binary"
+      mv -f "$PREV_BINARY" "$INSTALL_PATH" || fail "health check failed and rollback failed; restore ${INSTALL_PATH}.prev by hand"
+      "${SYSTEMCTL[@]}" restart "$BIN_NAME" || true
+      fail "service did not become healthy after upgrade; rolled back to the previous binary (${FAIL_HINT})"
+    fi
+    fail "service did not become healthy; ${FAIL_HINT}"
+  fi
+  [ -n "$PREV_BINARY" ] && rm -f "$PREV_BINARY"
+else
+  [ -n "$PREV_BINARY" ] && rm -f "$PREV_BINARY"
 fi
 
-# `hostname -I` is a GNU/net-tools extension (absent on busybox); fall back to
-# the source address of the default route, then to localhost.
-IP="$(hostname -I 2>/dev/null | awk '{print $1}')" || IP=""
-if [ -z "$IP" ] && have ip; then
-  IP="$(ip -4 -o route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit }}')" || IP=""
-fi
 log ""
 if [ "$START_NOW" -eq 1 ]; then
-  log "${BIN_NAME} ${TAG} is up: http://${IP:-localhost}:${PORT}"
+  log "${BIN_NAME} ${TAG} is up: http://${probe_host}:${PORT}"
 else
   log "${BIN_NAME} ${TAG} installed (not started yet)."
 fi
@@ -766,10 +788,8 @@ if [ "$START_NOW" -eq 0 ]; then
   log "  2. CODA_CONFIG=${CONFIG_PATH} ${INSTALL_PATH} --check-config"
   log "  3. ${SYSTEMCTL_HINT} start ${BIN_NAME}"
 fi
-if [ "$USER_INSTALL" -eq 1 ] && have loginctl; then
-  if ! loginctl show-user "$(id -un)" -p Linger 2>/dev/null | grep -q '=yes'; then
-    log "note: to start at boot before you log in, enable linger once: loginctl enable-linger $(id -un)"
-  fi
+if [ "$USER_INSTALL" -eq 1 ]; then
+  log "note: to start at boot before you log in, enable linger once: loginctl enable-linger $(id -un)"
 fi
 log ""
 log "created:"
@@ -793,4 +813,7 @@ else
 fi
 log "  logs:     ${LOG_HINT}"
 log "  restart:  ${SYSTEMCTL_HINT} restart ${BIN_NAME}   # after changing ${CONFIG_PATH} or the unit"
-log "upgrade: re-run this script (optionally with --version X.Y.Z)"
+log "upgrade: re-run this script (system installs with sudo); on a failed health check the previous binary is restored"
+}
+
+main "$@"

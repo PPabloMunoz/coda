@@ -23,7 +23,7 @@ There are no prebuilt Windows binaries; build from source instead.
 
 Debian-only (including derivatives that declare `ID_LIKE=debian`, such as
 Ubuntu or Proxmox VE), systemd required for the service mode. Needs
-`curl` or `wget` already on the host (checksum verification uses Debian's
+`curl` already on the host (checksum verification uses Debian's
 `sha256sum`); the script reports what's missing instead of installing it.
 
 System install — run with `sudo` (or as root); the service itself runs as
@@ -61,10 +61,13 @@ a bad flag never leaves a new binary behind with an old service config.
 The script never creates library directories or changes their ownership,
 and never `chown -R`s your music. The service user needs read/write on
 your roots (linking moves files, tag writes need directory write for
-their temp copy): either run as the user/group that owns the library
-(`--user`/`--group`, the group lands in `SupplementaryGroups=`), or give
-the library group write access yourself (`g+rw` on the root dirs) so
-other tools like Navidrome keep working. When roots are passed at install
+their temp copy — and the rewritten file ends up owned by the service
+user): if the library has a real owner, running as that owner
+(`--user <owner>`) is usually the better choice; otherwise give the
+library group write access yourself and make the dirs setgid
+(`chmod g+rw,g+s` on the root dirs) so rewritten files keep your group
+and stay writable by your other tools (Picard, a file manager, Navidrome
+— `--group` lands in `SupplementaryGroups=`). When roots are passed at install
 time the unit is generated hardened (`ProtectSystem=strict` +
 `ReadWritePaths=` per root, `PrivateTmp`, `NoNewPrivileges`); if you add
 roots later by editing the config, either re-run the installer with
@@ -73,15 +76,22 @@ with `ReadWritePaths=` lines for the new roots).
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--version X.Y.Z` | latest | release to install |
 | `--port PORT` | `8687` | port in the written config (1–65535) |
 | `--roots PATHS` | none | music dirs, `:`-separated; written into the config (each must already exist) |
-| `--data-dir DIR` | `/var/lib/coda` (system) / XDG data dir (`--user-install`) | state dir for DB and covers (absolute, never `/`) |
 | `--user USER` | `coda` | system installs: service user to create/run as (never `root`) |
 | `--group GROUP` | — | system installs: existing group added via `SupplementaryGroups=` (e.g. your music group) |
 | `--user-install` | — | install for the invoking user (no root/sudo, `systemctl --user`) |
 | `--start` | — | start the service now (default: enable only) |
-| `--no-systemd` | — | install the binary only (alias: `--no-service`) |
+| `--no-systemd` | — | install the binary only |
+
+The installer always installs the latest release (resolved via the
+download redirect, no GitHub API call) and verifies it against the
+release's `checksums.txt` — that checks integrity (corruption), not
+authenticity (a compromised release signs its own checksums). To pin a
+specific version, use the [manual binary](#manual-binary) install. The
+state dir is fixed (`/var/lib/coda`, or the XDG data dir for
+`--user-install`); an existing DB found via the old unit keeps its
+location across upgrades.
 
 Roots are optional at install time: skip `--roots` and edit them into the
 config before starting, then rescan after starting. Coda has **no
@@ -93,7 +103,9 @@ and put it behind a reverse proxy for anything beyond that (see
 **Upgrade:** re-run the script (with `sudo` for system installs); it
 swaps the binary atomically, keeps the previous port, roots, data dir,
 and user from the installed unit/config, and restarts the service only if
-it was running. Back up first on 0.x ([backups](#backup-and-restore)).
+it was running. If the post-upgrade health check fails, the previous
+binary is restored and restarted. Back up first on 0.x
+([backups](#backup-and-restore)).
 
 **Uninstall:**
 
