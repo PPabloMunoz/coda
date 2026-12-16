@@ -140,6 +140,37 @@ func ClearTags(path string) error {
 	return ClearTagsAndCover(path, false)
 }
 
+// ClearTagsAndCoverInPlace clears LinkKeys by editing path directly, with
+// no temp copy, fsync, chmod, chown, or rename. When withCover is true it
+// also removes the embedded front cover. Experiment to cut NAS round-trips:
+// a crash mid-write can corrupt the audio file itself, unlike the temp-copy
+// mutate path. Callers still serialize on the per-path lock.
+func ClearTagsAndCoverInPlace(path string, withCover bool) error {
+	mu := lockFor(path)
+	mu.Lock()
+	defer mu.Unlock()
+
+	raw, err := readTagsPooled(path)
+	if err != nil {
+		return fmt.Errorf("tags: read %q: %w", path, err)
+	}
+	for _, k := range LinkKeys() {
+		delete(raw, k)
+	}
+	if err := writeTagsPooled(path, raw, uint8(taglib.Clear)); err != nil {
+		return fmt.Errorf("tags: clear %q: %w", path, err)
+	}
+	if err := normalizeMP3TXXX(path); err != nil {
+		return fmt.Errorf("tags: clear %q: %w", path, err)
+	}
+	if withCover {
+		if err := writeImagePooled(path, nil); err != nil {
+			return fmt.Errorf("tags: clear cover %q: %w", path, err)
+		}
+	}
+	return nil
+}
+
 // ClearTagsAndCover clears LinkKeys in a single temp-copy + rename. When
 // withCover is true it also removes the embedded front cover in the same
 // rewrite; when false the cover is preserved and no image pass runs.

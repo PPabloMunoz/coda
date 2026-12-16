@@ -141,9 +141,11 @@ func (h *Handler) link(c *gin.Context) {
 }
 
 // unlink clears a file's link tags (keeping the embedded cover) and removes
-// its DB track link (204). It holds the per-file operation lock so a
-// concurrent link/refresh for the same file serializes instead of
-// interleaving on a stale path.
+// its DB track link (204). The tag clear edits the file in place with no
+// temp copy or fsync (experiment for NAS speed; a crash mid-write can
+// corrupt the file). It holds the per-file operation lock so a concurrent
+// link/refresh for the same file serializes instead of interleaving on a
+// stale path.
 func (h *Handler) unlink(c *gin.Context) {
 	ctx := c.Request.Context()
 
@@ -164,7 +166,7 @@ func (h *Handler) unlink(c *gin.Context) {
 		return
 	}
 
-	if err := tags.ClearTagsAndCover(localFile.Path, false); err != nil {
+	if err := tags.ClearTagsAndCoverInPlace(localFile.Path, false); err != nil {
 		h.writeAppError(c, apperrors.Wrap(
 			apperrors.ErrInternal,
 			fmt.Errorf("unlink file=%d clear tags -> %w", localFileID, err)),
