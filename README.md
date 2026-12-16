@@ -59,9 +59,15 @@ contract is in the [guide](docs/guide.md#library).
 
 Debian server (Debian and Debian-based distros with systemd):
 
+Recommended — system install (needs `sudo`):
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/PPabloMunoz/coda/main/scripts/install.sh | sudo bash
-# no root — installs a user service instead:
+```
+
+No root — installs a user service for your own account instead:
+
+```sh
 curl -fsSL https://raw.githubusercontent.com/PPabloMunoz/coda/main/scripts/install.sh | bash -s -- --user-install --roots /mnt/music
 ```
 
