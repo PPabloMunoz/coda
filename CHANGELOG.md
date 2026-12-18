@@ -9,6 +9,11 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+### Changed
+
+- The release-group on-disk size now renders its value in the same strong
+  style as the release date and track count.
+
 ## [0.6.3] - 2026-12-18
 
 ### Changed
