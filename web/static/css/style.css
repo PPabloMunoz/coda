@@ -2109,6 +2109,9 @@ dialog[open] {
 .dialog__copy {
 	color: var(--muted);
 	font-size: 0.85rem;
+	/* Long unbroken paths/filenames (e.g. the delete confirmation) must
+	   wrap instead of forcing the dialog grid wider than its panel. */
+	overflow-wrap: anywhere;
 }
 
 .dialog__search {
