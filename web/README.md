@@ -24,10 +24,16 @@ the previous design; don't add frontend infrastructure without asking.
 - `/link` — unlinked files and the artist → group → track wizard
 - `/files`, `/file?id=<id>` — scanned files and file details
 
-Shared shell behaviour (health dot, rail counts, rescan, topbar search)
-lives in `js/layout.js` and is loaded by every page. Page logic lives in
-`js/page-*.js`; API helpers in `js/api.js`; DOM/art helpers in `js/ui.js`;
-card builders in `js/cards.js`; formatting in `js/format.js`.
+Shared shell behaviour (health dot, sidebar counts, rescan, sidebar
+search, mobile nav toggle) lives in `js/layout.js` and is loaded by every
+page. The shell is a fixed left sidebar — brand, search, indexed library
+nav (`[01]`–`[06]`) with counts, health + Rescan in the foot — following
+the OpenCode site style: dark neutral greys, square corners, mono
+headings/labels over system sans body text. On narrow screens it collapses
+to a mobile top bar whose menu button opens the sidebar as a sheet over a
+scrim. Page logic lives in `js/page-*.js`; API helpers in `js/api.js`;
+DOM/art helpers in `js/ui.js`; card builders in `js/cards.js`; formatting
+in `js/format.js`.
 
 Cover artwork is served by the API (`GET /api/v1/.../cover`, fetched and
 cached); when an item has no cached art, the browser falls back to a
