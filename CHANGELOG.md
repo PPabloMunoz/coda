@@ -9,6 +9,8 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-18
+
 ### Changed
 
 - On the Unlinked page, clicking anywhere on a file card now opens the
