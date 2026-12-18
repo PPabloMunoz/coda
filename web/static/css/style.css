@@ -2003,6 +2003,10 @@ dialog.file-dialog {
 	width: min(760px, calc(100vw - 2rem));
 }
 
+dialog.confirm-dialog {
+	width: min(440px, calc(100vw - 2rem));
+}
+
 .file-dialog__hero {
 	display: grid;
 	grid-template-columns: 128px minmax(0, 1fr);

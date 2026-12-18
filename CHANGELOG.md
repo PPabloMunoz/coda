@@ -9,6 +9,14 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+### Changed
+
+- Destructive actions (unlink, delete, cached-cover/photo removal) now ask
+  through custom confirmation dialogs instead of native browser confirms.
+  The file popup shows Unlink only (plus Refresh tags) for linked files —
+  the disabled Delete button is gone; Delete appears only for unlinked
+  files.
+
 ## [0.6.0] - 2026-12-18
 
 ### Changed

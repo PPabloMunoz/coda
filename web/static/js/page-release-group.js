@@ -23,6 +23,7 @@ import {
 import {
   byId,
   clear,
+  confirmAction,
   coverTools,
   creditFragment,
   el,
@@ -646,9 +647,12 @@ function initReleaseGroupPage() {
   async function removeCover() {
     if (!currentGroup || !currentRelease || coverInFlight) return;
     if (
-      !window.confirm(
-        `Remove the cached cover for "${currentGroup.title}"? The cached file is deleted and linked files lose their embedded cover in the background. Upload a new cover or refresh to fetch one again.`,
-      )
+      !(await confirmAction({
+        title: 'Remove cached cover?',
+        message: `Remove the cached cover for "${currentGroup.title}"? The cached file is deleted and linked files lose their embedded cover in the background. Upload a new cover or refresh to fetch one again.`,
+        confirmLabel: 'Remove cover',
+        danger: true,
+      }))
     ) {
       return;
     }
