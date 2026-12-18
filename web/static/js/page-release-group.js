@@ -170,6 +170,7 @@ function initReleaseGroupPage() {
   const tracksWrap = byId('tracks-wrap');
   const trackTotal = byId('track-total');
   const releaseSize = byId('release-size');
+  const releaseSizeValue = byId('release-size-value');
   const releaseSizeSep = byId('release-size-sep');
 
   const groupID = new URLSearchParams(location.search).get('id') ?? '';
@@ -1045,7 +1046,7 @@ function initReleaseGroupPage() {
       0,
     );
     if (totalBytes > 0) {
-      releaseSize.textContent = `${formatBytes(totalBytes)} on disk`;
+      releaseSizeValue.textContent = formatBytes(totalBytes);
       releaseSize.hidden = false;
       releaseSizeSep.hidden = false;
     } else {
