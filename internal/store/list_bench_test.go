@@ -21,6 +21,7 @@ func BenchmarkListQueries(b *testing.B) {
 		b.Fatalf("AddRootDirs = %v", err)
 	}
 	prev := syncReadTags
+	stubSyncProperties(b)
 	syncReadTags = func(path string) (*tags.Snapshot, error) { return &tags.Snapshot{}, nil }
 	defer func() { syncReadTags = prev }()
 

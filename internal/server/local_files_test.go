@@ -164,6 +164,40 @@ func syncTaggedWav(t *testing.T, st *store.Store, root, name string, snap tags.S
 	return 0, ""
 }
 
+// TestGetLocalFileIncludesAudioQuality pins the persisted encoding
+// properties on the single-file response the popup renders from: the
+// synced fixture WAV is mono 44.1kHz/16-bit (~705 kbps, 100ms).
+func TestGetLocalFileIncludesAudioQuality(t *testing.T) {
+	root := t.TempDir()
+	env := newTestEnv(t, root)
+	id, _ := syncLinkWav(t, env.st, root, "song.wav")
+
+	w := doRequest(t, env.router, "GET", "/api/v1/files/"+itoa(id), nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET file = %d (body %q)", w.Code, w.Body.String())
+	}
+	var got struct {
+		BitrateKbps int `json:"bitrate_kbps"`
+		SampleRate  int `json:"sample_rate"`
+		Channels    int `json:"channels"`
+		BitDepth    int `json:"bit_depth"`
+		DurationMs  int `json:"duration_ms"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode file = %v", err)
+	}
+	if got.SampleRate != 44100 || got.Channels != 1 || got.BitDepth != 16 {
+		t.Errorf("quality = %d Hz/%d ch/%d-bit, want 44100/1/16",
+			got.SampleRate, got.Channels, got.BitDepth)
+	}
+	if got.BitrateKbps < 700 || got.BitrateKbps > 710 {
+		t.Errorf("bitrate_kbps = %d, want ~705", got.BitrateKbps)
+	}
+	if got.DurationMs < 90 || got.DurationMs > 110 {
+		t.Errorf("duration_ms = %d, want ~100", got.DurationMs)
+	}
+}
+
 // TestLinkConcurrentSameDestination fires two link requests for different
 // files at the same track concurrently: exactly one must win with 204, the
 // other must fail with 409, and no file may be lost.

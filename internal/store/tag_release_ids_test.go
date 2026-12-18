@@ -14,6 +14,7 @@ func TestSyncStoresTagReleaseMBIDs(t *testing.T) {
 	st := newTestStore(t, root)
 
 	prev := syncReadTags
+	stubSyncProperties(t)
 	syncReadTags = func(path string) (*tags.Snapshot, error) {
 		return &tags.Snapshot{
 			MBReleaseTrackID: testTrackID,
@@ -71,6 +72,7 @@ func TestSyncIgnoresInvalidTagReleaseMBIDs(t *testing.T) {
 	st := newTestStore(t, root)
 
 	prev := syncReadTags
+	stubSyncProperties(t)
 	syncReadTags = func(path string) (*tags.Snapshot, error) {
 		return &tags.Snapshot{
 			MBReleaseGroupID: "not-a-uuid",

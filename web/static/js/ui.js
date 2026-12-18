@@ -1,13 +1,8 @@
 // Shared DOM helpers and deterministic placeholder art.
 // Ported verbatim from the Astro `src/lib/ui.ts` — types stripped, runtime identical.
 
-import { api, coverUrl, creditName, mbUrl } from './api.js';
-import {
-  baseName,
-  formatBytes,
-  formatDate,
-  formatDateTime,
-} from './format.js';
+import { api, coverUrl, creditName, fmtDuration, mbUrl } from './api.js';
+import { baseName, formatBytes, formatDateTime } from './format.js';
 
 export function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -897,6 +892,17 @@ export function openDeleteDialog({ title, copy, permanentHint }) {
   });
 }
 
+function qualityLabel(file) {
+  const base = (file.format_hint || 'audio').toUpperCase();
+  return file.bitrate_kbps > 0
+    ? `${base} · ${file.bitrate_kbps.toLocaleString()} kbps`
+    : base;
+}
+
+function sampleRateLabel(hz) {
+  return `${(hz / 1000).toFixed(1).replace(/\.0$/, '')} kHz`;
+}
+
 /**
  * Shared file-details dialog: the standalone /file page's content (cover
  * art, link panel, stats, detail table, and Refresh/Unlink/Delete
@@ -970,13 +976,31 @@ export function openFileDialog(seed, options = {}) {
 
   function renderLinkInfo(file) {
     const info = el('div', 'file-dialog__info');
-    info.append(el('p', 'eyebrow', 'MusicBrainz link'));
 
     const track = file.track;
     if (track) {
       info.append(el('div', 'link-panel__title', track.title));
       const artist = creditName(track.credit);
-      if (artist) info.append(el('p', 'muted', artist));
+      if (artist) {
+        const line = el('p', 'muted');
+        const first = track.credit?.[0];
+        const firstName = first?.credited_name || first?.name || '';
+        if (first?.artist_id && firstName) {
+          line.append(
+            link(
+              `/artist?id=${encodeURIComponent(first.artist_id)}`,
+              firstName,
+            ),
+          );
+          const suffix = artist.startsWith(firstName)
+            ? artist.slice(firstName.length)
+            : '';
+          if (suffix) line.append(document.createTextNode(suffix));
+        } else {
+          line.append(document.createTextNode(artist));
+        }
+        info.append(line);
+      }
       info.append(
         metaRow('Release', el('span', '', track.release?.title || '—')),
       );
@@ -991,14 +1015,8 @@ export function openFileDialog(seed, options = {}) {
           ),
         );
       }
-      const trackId = el('span', 'mono', track.id);
-      trackId.translate = false;
-      info.append(metaRow('Track', trackId));
     } else if (file.track_id) {
       info.append(el('div', 'link-panel__title', 'This file is linked'));
-      const trackId = el('span', 'mono', file.track_id);
-      trackId.translate = false;
-      info.append(metaRow('Track', trackId));
     } else {
       info.append(
         el('div', 'link-panel__title', 'This file isn’t linked yet'),
@@ -1010,15 +1028,6 @@ export function openFileDialog(seed, options = {}) {
       );
     }
     return info;
-  }
-
-  function statCard(label, value, stateClass) {
-    const card = el('div', `stat-card${stateClass ? ` ${stateClass}` : ''}`);
-    card.append(
-      el('span', 'stat-card__label', label),
-      el('span', 'stat-card__value', value),
-    );
-    return card;
   }
 
   function detailRow(label, value, mono = false) {
@@ -1045,25 +1054,30 @@ export function openFileDialog(seed, options = {}) {
     }
     hero.append(art, renderLinkInfo(file));
 
-    const stats = el('div', 'stat-row');
-    stats.append(
-      statCard(
-        'Format',
-        (file.format_hint || 'audio').toUpperCase(),
-      ),
-      statCard('Size', formatBytes(file.size_bytes)),
-      statCard('Scanned', formatDate(file.scanned_at)),
-      statCard(
-        'Link',
-        file.track_id ? 'Linked' : 'Unlinked',
-        file.track_id ? 'is-linked' : 'is-unlinked',
-      ),
-    );
-
     const tbody = el('tbody');
     tbody.append(
       detailRow('Path', file.path, true),
       detailRow('Format hint', file.format_hint || '—'),
+      detailRow('Quality', qualityLabel(file)),
+      detailRow(
+        'Bitrate',
+        file.bitrate_kbps > 0
+          ? `${file.bitrate_kbps.toLocaleString()} kbps`
+          : '—',
+      ),
+      detailRow(
+        'Sample rate',
+        file.sample_rate > 0 ? sampleRateLabel(file.sample_rate) : '—',
+      ),
+      detailRow('Channels', file.channels > 0 ? String(file.channels) : '—'),
+      detailRow(
+        'Bit depth',
+        file.bit_depth > 0 ? `${file.bit_depth}-bit` : '—',
+      ),
+      detailRow(
+        'Duration',
+        file.duration_ms > 0 ? fmtDuration(file.duration_ms) : '—',
+      ),
       detailRow('Size', formatBytes(file.size_bytes)),
       detailRow(
         'Modified',
@@ -1072,6 +1086,7 @@ export function openFileDialog(seed, options = {}) {
           : '—',
       ),
       detailRow('Scanned', formatDateTime(file.scanned_at)),
+      detailRow('Link', file.track_id ? 'Linked' : 'Unlinked'),
       detailRow('Track MBID', file.track_id || '—', true),
     );
     const table = el('table', 'data-table detail-table');
@@ -1083,7 +1098,6 @@ export function openFileDialog(seed, options = {}) {
       buildHead(name),
       el('p', 'file-dialog__path mono', file.path),
       hero,
-      stats,
       tableWrap,
       renderActions(file),
     );

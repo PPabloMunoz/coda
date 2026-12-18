@@ -353,6 +353,62 @@ func readWasmString(m *pooledModule, ptr uint32) string {
 	}
 }
 
+// wasmFileProperties mirrors the guest FileProperties struct returned by
+// taglib_file_read_properties (field offsets follow the pinned fork's
+// decode; the trailing image-metadata pointer is not needed here).
+type wasmFileProperties struct {
+	format        string
+	innerCodec    string
+	lengthMs      uint32
+	channels      uint32
+	sampleRate    uint32
+	bitRate       uint32
+	bitsPerSample uint32
+}
+
+func (f *wasmFileProperties) decode(m *pooledModule, val uint64) {
+	if val == 0 {
+		return
+	}
+	ptr := guestUint32(val)
+	if formatPtr, _ := m.mod.Memory().ReadUint32Le(ptr); formatPtr != 0 {
+		f.format = readWasmString(m, formatPtr)
+	}
+	if codecPtr, _ := m.mod.Memory().ReadUint32Le(ptr + 4); codecPtr != 0 {
+		f.innerCodec = readWasmString(m, codecPtr)
+	}
+	f.lengthMs, _ = m.mod.Memory().ReadUint32Le(ptr + 8)
+	f.channels, _ = m.mod.Memory().ReadUint32Le(ptr + 12)
+	f.sampleRate, _ = m.mod.Memory().ReadUint32Le(ptr + 16)
+	f.bitRate, _ = m.mod.Memory().ReadUint32Le(ptr + 20)
+	f.bitsPerSample, _ = m.mod.Memory().ReadUint32Le(ptr + 24)
+}
+
+// readPropertiesPooled is taglib.ReadProperties on a pooled instance.
+func readPropertiesPooled(path string) (AudioProperties, error) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return AudioProperties{}, fmt.Errorf("make path abs %w", err)
+	}
+	dir := filepath.Dir(path)
+	var raw wasmFileProperties
+	err = withPooledModule(dir, true, false, func(m *pooledModule) error {
+		return m.call("taglib_file_read_properties", &raw, wasmString(wasmPath(path)))
+	})
+	if err != nil {
+		return AudioProperties{}, fmt.Errorf("call: %w", err)
+	}
+	return AudioProperties{
+		Format:     raw.format,
+		InnerCodec: raw.innerCodec,
+		DurationMs: raw.lengthMs,
+		Channels:   raw.channels,
+		SampleRate: raw.sampleRate,
+		BitRate:    raw.bitRate,
+		BitDepth:   raw.bitsPerSample,
+	}, nil
+}
+
 // wasmPath converts a host path to the guest path form WASI uses.
 func wasmPath(p string) string {
 	return filepath.ToSlash(p)

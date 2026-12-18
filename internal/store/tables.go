@@ -104,6 +104,11 @@ type LocalFile struct {
 	SizeBytes        int64        `json:"size_bytes"`
 	MtimeNs          int64        `json:"mtime_ns"`
 	FormatHint       string       `json:"format_hint"`
+	BitrateKbps      int          `json:"bitrate_kbps"`
+	SampleRate       int          `json:"sample_rate"`
+	Channels         int          `json:"channels"`
+	BitDepth         int          `json:"bit_depth"`
+	DurationMs       int          `json:"duration_ms"`
 	ScannedAt        string       `json:"scanned_at"`
 	TrackID          *string      `json:"track_id"`
 	MBReleaseGroupID *string      `json:"mb_release_group_id"`
