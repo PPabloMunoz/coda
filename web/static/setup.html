@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" type="image/png" href="/logo.png" />
+    <meta name="viewport" content="width=device-width" />
+    <meta name="theme-color" content="#14151a" />
+    <meta
+      name="description"
+      content="Coda keeps a local music library linked to MusicBrainz, with tags Navidrome can read."
+    />
+    <title>Setup · Coda</title>
+    <link rel="stylesheet" href="/css/style.css" />
+  </head>
+  <body data-page="setup">
+    <a class="skip-link" href="#main">
+      Skip to content
+    </a>
+
+    <header class="mast" aria-label="Site">
+      <div class="mast__inner">
+        <a class="mast__brand" href="/" aria-label="Coda home">
+          <img
+            src="/logo.png"
+            alt=""
+            width="36"
+            height="36"
+            aria-hidden="true"
+          />
+          <span class="mast__word" translate="no">Coda</span>
+        </a>
+      </div>
+    </header>
+
+    <main class="page lib" id="main" tabindex="-1">
+      <header class="lib-head">
+        <div>
+          <h1>Welcome to Coda</h1>
+          <p class="lib-head__desc">Pick your music folders to get started. You can change everything later in Settings.</p>
+        </div>
+      </header>
+
+      <div class="settings-notices">
+        <p class="notice" id="env-notice" hidden></p>
+        <p class="notice is-error" id="load-error" hidden></p>
+      </div>
+
+      <div class="settings-form" id="setup-wizard">
+        <section class="settings-section" id="setup-step-folders" aria-labelledby="setup-folders-title">
+          <h2 id="setup-folders-title">Choose music folders</h2>
+          <p class="dialog__copy">
+            Browse the folders on this machine and select each music folder.
+            Coda scans them right away; folders cannot overlap.
+          </p>
+
+          <div class="setup-pathbar">
+            <button class="btn btn--secondary btn--sm btn--icon btn--icon-arrow-up" id="setup-up" type="button" disabled aria-label="Up one level" title="Up one level"></button>
+            <span class="settings-path-chip setup-current-chip">
+              <span class="setup-dir-icon btn--icon-folder" aria-hidden="true"></span>
+              <span class="mono" id="setup-current-path">Loading…</span>
+            </span>
+            <button class="btn btn--primary btn--icon btn--icon-folder" id="setup-use-folder" type="button" disabled>
+              Use this folder
+            </button>
+          </div>
+
+          <div class="setup-bookmarks" id="setup-bookmarks"></div>
+
+          <p class="notice is-error" id="setup-browse-error" hidden></p>
+
+          <div class="setup-dir-list" id="setup-dir-list" aria-live="polite"></div>
+          <p class="faint setup-truncated" id="setup-truncated" hidden>
+            Showing the first 500 folders — navigate deeper to narrow it down.
+          </p>
+
+          <div class="setup-selected-wrap">
+            <h3 class="setup-selected-title">Selected folders</h3>
+            <div class="setup-selected" id="setup-selected"></div>
+            <p class="form-status" id="setup-folders-status" role="status"></p>
+          </div>
+
+          <div class="dialog__actions">
+            <button class="btn btn--ghost" id="setup-skip" type="button">
+              Skip for now
+            </button>
+            <button class="btn btn--primary" id="setup-continue" type="button" disabled>
+              Continue
+            </button>
+          </div>
+        </section>
+
+        <section class="settings-section" id="setup-step-details" aria-labelledby="setup-details-title" hidden>
+          <h2 id="setup-details-title">Details</h2>
+          <p class="dialog__copy">
+            These defaults work for most installs — adjust them now or later
+            in Settings. Host and port apply when Coda restarts.
+          </p>
+
+          <ul class="setup-summary" id="setup-summary"></ul>
+
+          <div class="settings-grid">
+            <label class="field">
+              <span>Host</span>
+              <input
+                id="setup-host"
+                name="host"
+                type="text"
+                placeholder="empty = all interfaces"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <span class="settings-hint">Bare hostname or IP, e.g. 127.0.0.1 for loopback only.</span>
+            </label>
+            <label class="field">
+              <span>Port</span>
+              <input
+                id="setup-port"
+                name="port"
+                type="text"
+                inputmode="numeric"
+                pattern="[0-9]+"
+                autocomplete="off"
+                spellcheck="false"
+                required
+              />
+              <span class="settings-hint">TCP port the server listens on (1–65535).</span>
+            </label>
+          </div>
+          <label class="field">
+            <span>Allowed hosts</span>
+            <textarea
+              id="setup-allowed-hosts"
+              name="allowed_hosts"
+              rows="3"
+              placeholder="one hostname per line, e.g. coda.lan"
+              autocomplete="off"
+              spellcheck="false"
+            ></textarea>
+            <span class="settings-hint">Extra names accepted besides localhost, IP addresses, and the host above.</span>
+          </label>
+          <div class="settings-grid">
+            <label class="field">
+              <span>Scan timeout</span>
+              <input
+                id="setup-scan-timeout"
+                name="scan_timeout"
+                type="text"
+                placeholder="10m"
+                autocomplete="off"
+                spellcheck="false"
+                required
+              />
+              <span class="settings-hint">Go duration like 10m, 90s, or 1h30m.</span>
+            </label>
+            <label class="field">
+              <span>Auto-link workers (1–8)</span>
+              <input
+                id="setup-autolink-workers"
+                name="autolink_workers"
+                type="text"
+                inputmode="numeric"
+                pattern="[0-9]+"
+                autocomplete="off"
+                spellcheck="false"
+                required
+              />
+              <span class="settings-hint">Files rewritten in parallel during scans. 1 is fully serial.</span>
+            </label>
+          </div>
+
+          <p class="form-status" id="setup-status" role="status"></p>
+
+          <div class="dialog__actions">
+            <button class="btn btn--ghost" id="setup-back" type="button">
+              Back
+            </button>
+            <button class="btn btn--primary" id="setup-finish" type="button">
+              Finish setup
+            </button>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="/js/layout.js"></script>
+    <script type="module" src="/js/page-setup.js"></script>
+  </body>
+</html>

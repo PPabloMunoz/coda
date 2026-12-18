@@ -239,6 +239,9 @@ func NewHandler(l utils.Logger, st *store.Store, mb musicBrainz, q taskQueue,
 	if handler.settingsApplier != nil && handler.settingsPath != "" {
 		v1.GET("/settings", handler.getSettings)
 		v1.PUT("/settings", handler.putSettings)
+		// The wizard's folder picker; gated with settings because it
+		// exposes directory names (see directories.go).
+		v1.GET("/fs/browse", handler.browseFolders)
 	}
 	v1.POST("/scan", handler.postScan)
 	v1.GET("/scan/status", handler.getScanStatus)

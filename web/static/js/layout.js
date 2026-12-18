@@ -66,6 +66,39 @@ function initLayout() {
   for (const input of document.querySelectorAll('input[type="search"]')) {
     attachSearchClear(input);
   }
+
+  void maybeRedirectToSetup();
+}
+
+// First-run setup: a fresh install (no effective roots and an empty
+// library) lands in the wizard. Dismissing it with "Skip for now" sets a
+// session flag so navigation stays free for that browser session; any
+// fetch failure (settings unwired, offline) simply never redirects.
+async function maybeRedirectToSetup() {
+  const path = location.pathname.replace(/\/+$/, '') || '/';
+  if (path === '/setup' || path === '/settings') return;
+  try {
+    if (window.sessionStorage.getItem('coda-setup-dismissed') === '1') {
+      return;
+    }
+  } catch {
+    /* storage unavailable: treat as not dismissed */
+  }
+  try {
+    const [settings, stats] = await Promise.all([
+      api.getSettings(),
+      api.getStats(),
+    ]);
+    if (!settings || !stats) return;
+    const roots = settings.effective?.roots ?? [];
+    const isEmptyLibrary =
+      (stats.files?.total ?? 0) === 0 && (stats.artists ?? 0) === 0;
+    if (roots.length === 0 && isEmptyLibrary) {
+      window.location.replace('/setup');
+    }
+  } catch {
+    /* setup detection is best-effort */
+  }
 }
 
 // startRescan enqueues a scan, then polls /scan/status until it reaches a

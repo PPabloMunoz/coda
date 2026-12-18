@@ -174,11 +174,18 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for development setup.
 ### First run
 
 Coda creates `config.yaml` on first start (per-OS path in
-[Data locations](#data-locations)). Point `roots` at your library,
-validate with `coda --check-config`, open `http://localhost:8687`, add
-artists by MusicBrainz ID (each import queues a background discography
-import), then open **Link** to attach unlinked files to release tracks —
-linking writes standard tags, embeds the cover, and moves the file into
+[Data locations](#data-locations)). When no roots are configured and the
+library is still empty, the web UI opens a **setup wizard** instead: browse
+this machine's folders to pick your music directories, review the remaining
+settings, and finish — the first scan queues itself. **Skip for now** parks
+the wizard for that browser session; it returns on the next visit until
+folders are configured. (Installer installs that pass `--roots`, and
+`CODA_ROOTS` deployments, skip the wizard entirely.) You can also hand-edit
+`roots` in the file, validate with `coda --check-config`, and reopen the
+wizard anytime from **Settings → Run setup wizard**. Then add artists by
+MusicBrainz ID (each import queues a background discography import), and
+open **Link** to attach unlinked files to release tracks — linking writes
+standard tags, embeds the cover, and moves the file into
 `<root>/<Artist>/<Album>/` (see [Library](#library)).
 
 ## Configure

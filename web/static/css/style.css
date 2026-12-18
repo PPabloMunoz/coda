@@ -2187,6 +2187,29 @@ dialog[open] {
 	display: grid;
 	gap: 2rem;
 	max-width: 780px;
+	--control-h: 2.25rem;
+}
+
+/* Uniform control heights across the settings and setup forms: buttons,
+   inputs, icon buttons, directory rows, and the path chip all share one
+   height (textareas excluded — they size by rows). */
+.settings-form .btn {
+	min-height: var(--control-h);
+}
+
+.settings-form input,
+.settings-form select {
+	height: var(--control-h);
+}
+
+.settings-form .icon-btn {
+	width: var(--control-h);
+	height: var(--control-h);
+}
+
+.settings-form .setup-dir-row,
+.settings-form .setup-current-chip {
+	min-height: var(--control-h);
 }
 
 .settings-section {
@@ -2227,6 +2250,124 @@ dialog[open] {
 	font-weight: 400;
 	letter-spacing: 0;
 	line-height: 1.45;
+}
+
+/* ---------- setup wizard ---------- */
+
+.setup-pathbar {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+}
+
+.setup-current-chip {
+	flex: 1;
+	min-width: 0;
+	margin-top: 0;
+}
+
+.setup-bookmarks {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+
+.setup-dir-list {
+	display: grid;
+	gap: 0.35rem;
+	max-height: 320px;
+	overflow-y: auto;
+	padding: 0.45rem;
+	border: 1px solid var(--line-soft);
+	border-radius: 10px;
+	background: var(--panel);
+}
+
+.setup-dir-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	width: 100%;
+	padding: 0.5rem 0.7rem;
+	border: 1px solid transparent;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--text);
+	font: inherit;
+	font-size: 0.86rem;
+	text-align: left;
+	cursor: pointer;
+	transition:
+		border-color 150ms var(--ease-out),
+		background-color 150ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.setup-dir-row:hover {
+		border-color: var(--line);
+		background: var(--panel-2);
+	}
+}
+
+.setup-dir-row:active {
+	transform: scale(0.99);
+}
+
+.setup-dir-arrow {
+	color: var(--faint);
+	font-size: 1.05rem;
+	line-height: 1;
+}
+
+.setup-truncated {
+	margin: 0;
+}
+
+.setup-dir-main {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.55rem;
+	min-width: 0;
+}
+
+.setup-dir-icon {
+	width: 1.15em;
+	height: 1.15em;
+	flex: none;
+	background: currentColor;
+	-webkit-mask: var(--btn-icon) center / contain no-repeat;
+	mask: var(--btn-icon) center / contain no-repeat;
+}
+
+.setup-dir-row .setup-dir-icon {
+	color: var(--accent-2);
+}
+
+.setup-selected-wrap {
+	display: grid;
+	gap: 0.55rem;
+}
+
+.setup-selected-title {
+	margin: 0;
+}
+
+.setup-selected {
+	display: grid;
+	gap: 0.5rem;
+}
+
+.setup-selected .settings-path-chip {
+	margin-top: 0;
+}
+
+.setup-summary {
+	display: grid;
+	gap: 0.3rem;
+	margin: 0;
+	padding-left: 1.2rem;
+	color: var(--muted);
 }
 
 
@@ -3304,6 +3445,26 @@ dialog[open] {
 
 .btn--icon-copy {
 	--btn-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='13' height='13' rx='2' ry='2'/%3E%3Cpath d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/%3E%3C/svg%3E");
+}
+
+.btn--icon-folder {
+	--btn-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z'/%3E%3C/svg%3E");
+}
+
+.btn--icon-home {
+	--btn-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/%3E%3Cpolyline points='9 22 9 12 15 12 15 22'/%3E%3C/svg%3E");
+}
+
+.btn--icon-music {
+	--btn-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 18V5l12-2v13'/%3E%3Ccircle cx='6' cy='18' r='3'/%3E%3Ccircle cx='18' cy='16' r='3'/%3E%3C/svg%3E");
+}
+
+.btn--icon-root {
+	--btn-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='22' y1='12' x2='2' y2='12'/%3E%3Cpath d='M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z'/%3E%3C/svg%3E");
+}
+
+.btn--icon-arrow-up {
+	--btn-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='12' y1='19' x2='12' y2='5'/%3E%3Cpolyline points='5 12 12 5 19 12'/%3E%3C/svg%3E");
 }
 
 /* Bookmark toggle shared by cards and the detail page: filled while the

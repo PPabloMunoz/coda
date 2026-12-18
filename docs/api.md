@@ -237,6 +237,37 @@ curl -X PUT localhost:8687/api/v1/settings -H 'Content-Type: application/json' \
   -d '{"host":"","port":8687,"roots":["/music"],"allowed_hosts":[],"scan_timeout":"15m","autolink_workers":2}'
 ```
 
+## Filesystem browse
+
+| Method | Path          | Purpose                              |
+|--------|---------------|--------------------------------------|
+| GET    | `/fs/browse`  | List subdirectories for the wizard   |
+
+Backs the first-run setup wizard's folder picker (registered alongside
+`/settings`, same gating — directory names are only exposed where settings
+edits are already possible). `?path=` is an absolute directory; omitted
+means the server user's home. The path is symlink-resolved before
+listing; a relative, missing, or non-directory path answers
+`400 INVALID_INPUT` with the specific reason.
+
+```json
+{
+  "path": "/Users/you/Music",
+  "parent": "/Users/you",
+  "truncated": false,
+  "bookmarks": [{"label": "Home", "path": "/Users/you"},
+                {"label": "Music", "path": "/Users/you/Music"},
+                {"label": "Filesystem root", "path": "/"}],
+  "entries": [{"name": "Rock", "path": "/Users/you/Music/Rock"}]
+}
+```
+
+Entries are directories only — symlinked and hidden (dot) directories are
+skipped, mirroring the scanner — sorted case-insensitively and capped at
+500 (`truncated: true` when capped). `parent` is empty at the filesystem
+root. Bookmarks list only directories that exist (Home, Music, `/music`
+in Docker, filesystem root).
+
 ## Files
 
 | Method | Path                     | Purpose                               |
