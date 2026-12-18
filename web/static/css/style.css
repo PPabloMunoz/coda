@@ -1736,6 +1736,11 @@ select {
 	white-space: nowrap;
 }
 
+.track-link:hover {
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+
 .track-file {
 	display: inline-flex;
 	align-items: center;
