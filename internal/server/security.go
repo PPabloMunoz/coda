@@ -31,6 +31,16 @@ type Options struct {
 	AllowedHosts []string
 	// ListenHost is the concrete configured listen host (may be empty).
 	ListenHost string
+	// ListenPort is the port the process started listening on. Settings
+	// edits to host/port only apply on restart, so the handlers compare
+	// against this running value. Zero means unknown (never flagged).
+	ListenPort int
+	// ConfigPath is the resolved config.yaml path the settings endpoint
+	// reads and rewrites. Empty disables the settings routes.
+	ConfigPath string
+	// SettingsApplier applies effective settings live. Nil disables the
+	// settings routes (existing NewHandler callers/tests are unaffected).
+	SettingsApplier settingsApplier
 }
 
 // securityHeaders sets cheap insurance headers on every response,
@@ -124,6 +134,8 @@ func (h *Handler) hostAllowed(host string) bool {
 	if h.listenHost != "" && cand == h.listenHost {
 		return true
 	}
+	h.hostsMu.RLock()
+	defer h.hostsMu.RUnlock()
 	_, ok := h.allowedHosts[cand]
 	return ok
 }

@@ -26,6 +26,28 @@ import (
 	"github.com/ppablomunoz/coda/internal/utils"
 )
 
+// settingsApplier adapts the store, runner, and queue to the server's
+// settings-apply surface: live root swaps (with DB upsert/deactivate),
+// scan timeout/worker updates, and scan enqueues after a roots change.
+type settingsApplier struct {
+	st     *store.Store
+	runner *tasks.Runner
+	queue  *tasks.Queue
+}
+
+func (a *settingsApplier) RootPaths() []string { return a.st.RootPaths() }
+
+func (a *settingsApplier) SetRoots(ctx context.Context, roots []string) error {
+	a.st.SetRootPaths(roots)
+	return a.st.AddRootDirs(ctx)
+}
+
+func (a *settingsApplier) SetScanTimeout(d time.Duration) { a.runner.SetScanTimeout(d) }
+
+func (a *settingsApplier) SetAutolinkWorkers(n int) { a.runner.SetAutolinkWorkers(n) }
+
+func (a *settingsApplier) EnqueueScan(force bool) { a.queue.EnqueueScan(force) }
+
 // version is stamped at release time via:
 // go build -ldflags "-X main.version=0.1.0" ./cmd/coda
 // Local builds report "dev".
@@ -121,8 +143,14 @@ func main() {
 	// (SQLite/WASM sides are outside it); tune after measuring.
 	debug.SetMemoryLimit(512 << 20)
 
-	// Read cfg
-	cfg, err := config.GetConfig(log, *configPath)
+	// Read cfg: the file layer and its path feed the settings endpoint;
+	// the effective layer (env overrides applied) drives startup.
+	fileCfg, cfgPath, err := config.LoadFileConfig(log, *configPath)
+	if err != nil {
+		log.Error(err.Error())
+		os.Exit(1)
+	}
+	cfg, err := config.EffectiveConfig(fileCfg)
 	if err != nil {
 		log.Error(err.Error())
 		os.Exit(1)
@@ -228,8 +256,11 @@ func main() {
 		gin.SetMode(gin.ReleaseMode)
 	}
 	router := server.NewHandler(log, st, mb, queue, art, coverDir, server.Options{
-		AllowedHosts: cfg.AllowedHosts,
-		ListenHost:   cfg.Host,
+		AllowedHosts:    cfg.AllowedHosts,
+		ListenHost:      cfg.Host,
+		ListenPort:      cfg.Port,
+		ConfigPath:      cfgPath,
+		SettingsApplier: &settingsApplier{st: st, runner: runner, queue: queue},
 	})
 	srv := &http.Server{
 		Addr:              addr,

@@ -106,17 +106,89 @@ func (c Config) ListenAddr() string {
 	return net.JoinHostPort(strings.TrimSpace(c.Host), strconv.Itoa(c.Port))
 }
 
-// GetConfig loads config.yaml (creating it with defaults on first run),
-// applies CODA_* env overrides, validates host, roots and port, and
-// returns the effective config. A non-empty explicitPath (the --config
-// flag) wins over CODA_CONFIG and the per-OS default location.
-func GetConfig(log utils.Logger, explicitPath string) (*Config, error) {
+// GetConfigPath returns the config file path for an explicit override
+// (the --config flag), falling back to CODA_CONFIG and the per-OS default.
+func GetConfigPath(explicitPath string) (string, error) {
+	return getConfigPath(explicitPath)
+}
+
+// ValidateConfig normalizes conf in place (defaults, trimmed host, cleaned
+// and symlink-resolved roots, canonical allowed hosts) and rejects invalid
+// values. It is the single validation entry point shared by startup and
+// the settings endpoint, so live edits cannot smuggle values startup would
+// refuse.
+func ValidateConfig(conf *Config) error {
+	return validateConfig(conf)
+}
+
+// ApplyEnvOverrides lets CODA_* variables replace fields on conf in place.
+func ApplyEnvOverrides(conf *Config) error {
+	return applyEnvOverrides(conf)
+}
+
+// Clone returns a deep copy of the config (slice fields are copied).
+func (c Config) Clone() Config {
+	out := c
+	out.Roots = append([]string(nil), c.Roots...)
+	out.AllowedHosts = append([]string(nil), c.AllowedHosts...)
+	return out
+}
+
+// EffectiveConfig returns a validated copy of fileCfg with CODA_* env
+// overrides applied. The input is not mutated.
+func EffectiveConfig(fileCfg *Config) (*Config, error) {
+	if fileCfg == nil {
+		return nil, fmt.Errorf("config: cannot compute effective config from nil")
+	}
+	conf := fileCfg.Clone()
+	if err := applyEnvOverrides(&conf); err != nil {
+		return nil, err
+	}
+	if err := validateConfig(&conf); err != nil {
+		return nil, fmt.Errorf("config: config file invalid: %w", err)
+	}
+	return &conf, nil
+}
+
+// EnvOverrides reports which config keys are currently overridden by a
+// CODA_* environment variable, mapping the yaml key to the variable name.
+// The matching rules mirror applyEnvOverrides exactly (empty/blank values
+// never override), so the settings UI can warn honestly.
+func EnvOverrides() map[string]string {
+	out := map[string]string{}
+	if strings.TrimSpace(os.Getenv("CODA_HOST")) != "" {
+		out["host"] = "CODA_HOST"
+	}
+	if strings.TrimSpace(os.Getenv("CODA_PORT")) != "" {
+		out["port"] = "CODA_PORT"
+	}
+	if strings.TrimSpace(os.Getenv("CODA_ROOTS")) != "" {
+		out["roots"] = "CODA_ROOTS"
+	}
+	if raw, ok := os.LookupEnv("CODA_ALLOWED_HOSTS"); ok && strings.TrimSpace(raw) != "" {
+		out["allowed_hosts"] = "CODA_ALLOWED_HOSTS"
+	}
+	if strings.TrimSpace(os.Getenv("CODA_SCAN_TIMEOUT")) != "" {
+		out["scan_timeout"] = "CODA_SCAN_TIMEOUT"
+	}
+	if strings.TrimSpace(os.Getenv("CODA_AUTOLINK_WORKERS")) != "" {
+		out["autolink_workers"] = "CODA_AUTOLINK_WORKERS"
+	}
+	return out
+}
+
+// LoadFileConfig loads config.yaml alone (creating it with defaults on
+// first run), strictly decodes it, and validates/normalizes the result
+// without applying CODA_* env overrides. It returns the resolved path
+// alongside the config so callers (the settings endpoint) can read and
+// rewrite the same file.
+func LoadFileConfig(log utils.Logger, explicitPath string) (*Config, string, error) {
 	log = utils.OrNoop(log)
 	var conf Config
 
 	path, err := getConfigPath(explicitPath)
 	if err != nil {
-		return nil, fmt.Errorf("config: cannot get config path: %w", err)
+		return nil, "", fmt.Errorf("config: cannot get config path: %w", err)
 	}
 
 	data, err := os.ReadFile(path)
@@ -130,24 +202,24 @@ func GetConfig(log utils.Logger, explicitPath string) (*Config, error) {
 
 			dir := filepath.Dir(path)
 			if err := os.MkdirAll(dir, 0o755); err != nil {
-				return nil, fmt.Errorf("config: create dir %q: %w", path, err)
+				return nil, path, fmt.Errorf("config: create dir %q: %w", path, err)
 			}
 
 			f, err := os.Create(path)
 			if err != nil {
-				return nil, fmt.Errorf("config: create config file %q: %w", path, err)
+				return nil, path, fmt.Errorf("config: create config file %q: %w", path, err)
 			}
 			defer func() { _ = f.Close() }()
 
 			data = []byte(defaultConfigTemplate)
 
 			if _, err := f.Write(data); err != nil {
-				return nil, fmt.Errorf("config: write default config: %w", err)
+				return nil, path, fmt.Errorf("config: write default config: %w", err)
 			}
 
 		} else {
 			// Config file exists but cannot read it
-			return nil, fmt.Errorf("config: read config file: %w", err)
+			return nil, path, fmt.Errorf("config: read config file: %w", err)
 		}
 	}
 
@@ -156,18 +228,33 @@ func GetConfig(log utils.Logger, explicitPath string) (*Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&conf); err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("config: parse config file: %w", err)
-	}
-
-	if err := applyEnvOverrides(&conf); err != nil {
-		return nil, err
+		return nil, path, fmt.Errorf("config: parse config file: %w", err)
 	}
 
 	if err := validateConfig(&conf); err != nil {
-		return nil, fmt.Errorf("config: config file invalid: %w", err)
+		return nil, path, fmt.Errorf("config: config file invalid: %w", err)
 	}
 
-	return &conf, nil
+	return &conf, path, nil
+}
+
+// GetConfig loads config.yaml (creating it with defaults on first run),
+// applies CODA_* env overrides, validates host, roots and port, and
+// returns the effective config. A non-empty explicitPath (the --config
+// flag) wins over CODA_CONFIG and the per-OS default location.
+func GetConfig(log utils.Logger, explicitPath string) (*Config, error) {
+	log = utils.OrNoop(log)
+	conf, _, err := LoadFileConfig(log, explicitPath)
+	if err != nil {
+		return nil, err
+	}
+	if err := applyEnvOverrides(conf); err != nil {
+		return nil, err
+	}
+	if err := validateConfig(conf); err != nil {
+		return nil, fmt.Errorf("config: config file invalid: %w", err)
+	}
+	return conf, nil
 }
 
 // applyEnvOverrides lets CODA_HOST, CODA_PORT, CODA_ROOTS,

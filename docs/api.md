@@ -190,6 +190,53 @@ is capped at 50.
 `GET /files/stats` returns the `files` object above on its own. Counts only
 include files under currently configured roots.
 
+## Settings
+
+| Method | Path         | Purpose                              |
+|--------|--------------|--------------------------------------|
+| GET    | `/settings`  | Read file + effective configuration  |
+| PUT    | `/settings`  | Replace, persist, and live-apply     |
+
+Both return the same snapshot shape:
+
+```json
+{
+  "path": "/home/you/.config/coda/config.yaml",
+  "file": {"host": "", "port": 8687, "roots": ["/music"],
+           "allowed_hosts": [], "scan_timeout": "10m0s",
+           "autolink_workers": 2},
+  "effective": {"host": "", "port": 8687, "roots": ["/music"],
+                "allowed_hosts": [], "scan_timeout": "10m0s",
+                "autolink_workers": 2},
+  "env_overrides": {},
+  "restart_required": []
+}
+```
+
+`file` is the `config.yaml` layer exactly as written; `effective` applies
+`CODA_*` env overrides on top (keys listed in `env_overrides`, mapping the
+yaml key to the variable name, e.g. `{"roots": "CODA_ROOTS"}`).
+`restart_required` lists `host`/`port` when the effective values differ
+from the listener the process started with. `scan_timeout` is a Go
+duration string (`"15m"`) in both layers.
+
+`PUT /settings` takes a full replacement in the `file` shape (unknown
+fields rejected). It runs startup validation — the same rules as
+`--check-config`, including existing absolute non-nested roots — then
+rewrites `config.yaml` atomically with comments preserved, then applies
+the effective subset live: roots (queueing a scan when they changed),
+`allowed_hosts`, `scan_timeout`, and `autolink_workers`. `host` and `port`
+are persisted but never rebound live; they apply on restart. Invalid
+values answer `400 INVALID_INPUT` with the specific reason as the
+message and leave the file untouched. Responses are `200` with the new
+snapshot.
+
+```sh
+curl localhost:8687/api/v1/settings
+curl -X PUT localhost:8687/api/v1/settings -H 'Content-Type: application/json' \
+  -d '{"host":"","port":8687,"roots":["/music"],"allowed_hosts":[],"scan_timeout":"15m","autolink_workers":2}'
+```
+
 ## Files
 
 | Method | Path                     | Purpose                               |

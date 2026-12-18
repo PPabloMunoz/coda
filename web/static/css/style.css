@@ -2107,6 +2107,129 @@ dialog[open] {
 	color: var(--ok);
 }
 
+/* ---------- settings page ---------- */
+
+.field textarea {
+	width: 100%;
+	padding: 0.56rem 0.7rem;
+	border: 1px solid var(--line-strong);
+	border-radius: 10px;
+	background: var(--bg-soft);
+	color: var(--text);
+	font-family: var(--font-mono);
+	font-size: 0.82rem;
+	font-weight: 400;
+	resize: vertical;
+}
+
+.field textarea::placeholder {
+	color: var(--faint);
+}
+
+.field textarea:focus {
+	border-color: var(--accent);
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+	background: var(--bg-soft);
+}
+
+/* The subtitle spans the full page width instead of the usual 62ch cap;
+   the path chip sits on its own line below "Saved to". */
+.settings-subtitle {
+	max-width: none;
+}
+
+.settings-head-text {
+	flex: 1;
+	min-width: 0;
+}
+
+.settings-savedto-label {
+	white-space: nowrap;
+}
+
+/* The copied value reads as one chip: darker inset background, path
+   first, copy icon at the end. */
+.settings-path-chip {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	width: 100%;
+	min-width: 0;
+	margin-top: 0.45rem;
+	padding: 0.22rem 0.35rem 0.22rem 0.6rem;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--bg-soft);
+}
+
+.settings-path-chip .mono {
+	flex: 1;
+	min-width: 0;
+}
+
+.settings-copy-btn {
+	flex: none;
+	padding: 0.28rem 0.45rem;
+}
+
+.settings-notices {
+	display: grid;
+	gap: 0.6rem;
+	margin-bottom: 1.4rem;
+}
+
+.settings-notices .notice {
+	margin: 0;
+}
+
+.settings-form {
+	display: grid;
+	gap: 2rem;
+	max-width: 780px;
+}
+
+.settings-section {
+	display: grid;
+	gap: 0.9rem;
+	align-content: start;
+}
+
+.settings-section h2 {
+	margin: 0;
+}
+
+.settings-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+	gap: 1rem;
+}
+
+.settings-roots {
+	display: grid;
+	gap: 0.6rem;
+}
+
+.settings-root-row {
+	display: flex;
+	gap: 0.5rem;
+	align-items: end;
+}
+
+.settings-root-row .field {
+	flex: 1;
+	min-width: 0;
+}
+
+.settings-hint {
+	color: var(--faint);
+	font-size: 0.72rem;
+	font-weight: 400;
+	letter-spacing: 0;
+	line-height: 1.45;
+}
+
+
 .delete-dialog__permanent {
 	display: flex;
 	gap: 0.6rem;
@@ -3177,6 +3300,10 @@ dialog[open] {
 
 .btn--icon-link {
 	--btn-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E");
+}
+
+.btn--icon-copy {
+	--btn-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='13' height='13' rx='2' ry='2'/%3E%3Cpath d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/%3E%3C/svg%3E");
 }
 
 /* Bookmark toggle shared by cards and the detail page: filled while the

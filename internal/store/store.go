@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/pressly/goose/v3"
 	_ "modernc.org/sqlite"
@@ -22,7 +23,10 @@ import (
 var migrationsFS embed.FS
 
 type Store struct {
-	db        *sql.DB
+	db *sql.DB
+	// rootMu guards rootPaths: scans read it on the queue goroutine while
+	// the settings endpoint can replace it from an HTTP handler.
+	rootMu    sync.RWMutex
 	rootPaths []string
 	log       utils.Logger
 }
@@ -35,12 +39,21 @@ func NewStore(dsn string, rootPaths []string, log utils.Logger) (*Store, error) 
 	if err != nil {
 		return nil, err
 	}
-	return &Store{db: db, rootPaths: rootPaths, log: log}, nil
+	return &Store{db: db, rootPaths: append([]string(nil), rootPaths...), log: log}, nil
+}
+
+// SetRootPaths replaces the configured library roots (thread-safe). Pair
+// with AddRootDirs to upsert/deactivate rows in the DB.
+func (st *Store) SetRootPaths(rootPaths []string) {
+	st.rootMu.Lock()
+	defer st.rootMu.Unlock()
+	st.rootPaths = append([]string(nil), rootPaths...)
 }
 
 // AddRootDirs upserts configured roots as active and soft-deactivates roots
 // removed from config (rows and links are kept for a future re-add).
 func (st *Store) AddRootDirs(ctx context.Context) error {
+	roots := st.RootPaths()
 	tx, err := st.db.BeginTx(ctx, nil)
 	if err != nil {
 		return apperrors.Wrap(
@@ -50,7 +63,7 @@ func (st *Store) AddRootDirs(ctx context.Context) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	for _, r := range st.rootPaths {
+	for _, r := range roots {
 		_, execErr := tx.ExecContext(ctx, `
 			INSERT INTO roots(path, active, created_at)
 			VALUES (?, 1, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
@@ -65,7 +78,7 @@ func (st *Store) AddRootDirs(ctx context.Context) error {
 		}
 	}
 
-	if len(st.rootPaths) == 0 {
+	if len(roots) == 0 {
 		_, err := tx.ExecContext(ctx, `UPDATE roots SET active=0 WHERE active=1`)
 		if err != nil {
 			return apperrors.Wrap(
@@ -74,9 +87,9 @@ func (st *Store) AddRootDirs(ctx context.Context) error {
 			)
 		}
 	} else {
-		ph := placeholders(len(st.rootPaths))
-		args := make([]any, len(st.rootPaths))
-		for i, r := range st.rootPaths {
+		ph := placeholders(len(roots))
+		args := make([]any, len(roots))
+		for i, r := range roots {
 			args[i] = r
 		}
 		_, err := tx.ExecContext(ctx,
@@ -108,6 +121,8 @@ func (st *Store) Close() {
 
 // RootPaths returns a copy of the configured library roots.
 func (st *Store) RootPaths() []string {
+	st.rootMu.RLock()
+	defer st.rootMu.RUnlock()
 	return append([]string(nil), st.rootPaths...)
 }
 

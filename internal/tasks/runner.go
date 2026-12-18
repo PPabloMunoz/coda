@@ -28,6 +28,9 @@ type Runner struct {
 	mb       musicBrainz  // same instance as server, don't make two (rate limiter is per-client)
 	art      coverFetcher // nil disables cover prefetch
 	coverDir string
+	// mu guards scanTimeout/autolinkWorkers: read on the queue goroutine,
+	// written at startup and by the settings endpoint.
+	mu sync.RWMutex
 	// scanTimeout bounds the whole scan (walk + sync + auto-link + prune).
 	scanTimeout time.Duration
 	// autolinkWorkers bounds parallel file rewrites in the auto-link pass,
@@ -63,9 +66,12 @@ func NewRunner(st *store.Store, mb musicBrainz, l utils.Logger, q *Queue,
 
 // SetScanTimeout overrides the scan bound; non-positive values keep the default.
 func (r *Runner) SetScanTimeout(d time.Duration) {
-	if d > 0 {
-		r.scanTimeout = d
+	if d <= 0 {
+		return
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.scanTimeout = d
 }
 
 // SetAutolinkWorkers overrides the auto-link parallelism; out-of-range
@@ -80,12 +86,16 @@ func (r *Runner) SetAutolinkWorkers(n int) {
 	if n > config.MaxAutolinkWorkers {
 		n = config.MaxAutolinkWorkers
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.autolinkWorkers = n
 }
 
 // autolinkWorkersOrDefault returns the configured auto-link parallelism or
 // the default, clamped to the supported range.
 func (r *Runner) autolinkWorkersOrDefault() int {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	if r.autolinkWorkers <= 0 {
 		return config.DefaultAutolinkWorkers
 	}
@@ -97,6 +107,8 @@ func (r *Runner) autolinkWorkersOrDefault() int {
 
 // scanTimeoutOrDefault returns the configured scan bound or the default.
 func (r *Runner) scanTimeoutOrDefault() time.Duration {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	if r.scanTimeout > 0 {
 		return r.scanTimeout
 	}

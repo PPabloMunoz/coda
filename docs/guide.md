@@ -214,6 +214,27 @@ nested roots rejected, symlinks resolved. `allowed_hosts` entries must be
 bare hostnames/IPs (lowercased, trailing dots stripped, duplicates
 collapsed); empty entries, `*`, URLs, paths, and `host:port` are rejected.
 
+### Settings page
+
+The **Settings** tab edits the same file values without a terminal. Saving
+rewrites `config.yaml` atomically (comments and key order preserved) after
+running the exact startup validation above — invalid values are rejected
+with the reason and the file is left untouched.
+
+Most changes apply live, no restart needed: `roots` (a scan is queued when
+they change; removed roots hide their files immediately), `allowed_hosts`,
+`scan_timeout`, and `autolink_workers`. `host` and `port` are saved but
+only take effect on restart — the page flags them as restart-required
+until then, since the listener is never rebound under a running server.
+
+Where a `CODA_*` environment variable overrides a key, the page shows both
+the file value and the effective value and warns that the environment wins
+— including after a restart. This matters most in Docker, where the image
+sets `CODA_ROOTS` and `CODA_PORT`: edit those in your compose file instead
+of expecting the page (or the file) to win. Like the rest of Coda there is
+no authentication; run it on trusted networks only (see
+[Host allowlist](#host-allowlist)).
+
 ### Host allowlist
 
 Coda has no authentication, so it checks the `Host` header as

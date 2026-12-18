@@ -418,4 +418,12 @@ export const api = {
     fetch(`/api/v1/ignored/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
+
+  getSettings: () => request('/api/v1/settings'),
+  updateSettings: (settings) =>
+    request('/api/v1/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings),
+    }),
 };
