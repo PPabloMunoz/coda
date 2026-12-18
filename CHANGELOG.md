@@ -9,14 +9,22 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-18
+
 ### Changed
 
 - The web UI now follows the OpenCode site style: a dark neutral grey
   scale, square corners, mono headings/labels with system sans body text,
-  and a fixed left sidebar (indexed library nav with counts, library
-  search, health, and Rescan) that collapses to a top bar with a menu
-  sheet on narrow screens. All pages, dialogs, and actions are unchanged;
-  this is a visual recreation only.
+  and a fixed left sidebar (library nav with counts, library search,
+  health, and Rescan) that collapses to a top bar with a menu sheet on
+  narrow screens. The main column is fluid full-width beside the sidebar.
+  The file popup drops its separate MusicBrainz button and its duplicated
+  path line, linking the Recording MBID in the detail table instead.
+
+### Fixed
+
+- The file popup's info column aligns to the top of the hero instead of
+  stretching to the cover's height.
 
 ## [0.5.0] - 2026-12-18
 
