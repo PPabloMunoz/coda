@@ -10,6 +10,7 @@ import {
 } from './format.js';
 import {
   byId,
+  confirmAction,
   el,
   link,
   mbLogoLink,
@@ -119,9 +120,12 @@ function initFilePage() {
   async function unlinkFile(button) {
     if (!current) return;
     const name = baseName(current.path);
-    const confirmed = window.confirm(
-      `Remove the MusicBrainz link and clear tags from “${name}”?`,
-    );
+    const confirmed = await confirmAction({
+      title: 'Unlink file?',
+      message: `Remove the MusicBrainz link and clear tags from “${name}”?`,
+      confirmLabel: 'Unlink',
+      danger: true,
+    });
     if (!confirmed) return;
 
     setBusy(button, true, 'Unlinking…');
@@ -151,9 +155,12 @@ function initFilePage() {
   async function deleteFile(button) {
     if (!current) return;
     const name = baseName(current.path);
-    const confirmed = window.confirm(
-      `Permanently delete “${name}” at ${current.path}? This cannot be undone.`,
-    );
+    const confirmed = await confirmAction({
+      title: 'Delete file?',
+      message: `Permanently delete “${name}” at ${current.path}? This cannot be undone.`,
+      confirmLabel: 'Delete file',
+      danger: true,
+    });
     if (!confirmed) return;
 
     setBusy(button, true, 'Deleting…');

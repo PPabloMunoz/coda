@@ -112,6 +112,81 @@ export function mbLogoLink(href, className, label = 'MusicBrainz', text) {
   return anchor;
 }
 
+/**
+ * Custom replacement for `window.confirm`. Resolves `true` only when the
+ * confirm button is clicked; Cancel, the close button, a backdrop click,
+ * and Esc (the native `cancel` event) all resolve `false`. Focus starts on
+ * Cancel so a destructive default can never fire from an stray Enter.
+ * Safe to call while another modal dialog is open: the confirm dialog
+ * stacks above it in the top layer.
+ */
+export function confirmAction({
+  title,
+  message,
+  confirmLabel = 'Confirm',
+  danger = false,
+}) {
+  return new Promise((resolve) => {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'confirm-dialog';
+    dialog.setAttribute('aria-label', title);
+
+    const form = el('form', 'dialog__panel');
+    form.method = 'dialog';
+
+    const head = el('div', 'dialog__head');
+    const headText = el('div');
+    headText.append(el('h2', '', title));
+    const close = el('button', 'icon-btn', '×');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Close');
+    head.append(headText, close);
+
+    const copy = el('p', 'dialog__copy', message);
+
+    const actions = el('div', 'dialog__actions');
+    const cancel = el('button', 'btn btn--ghost', 'Cancel');
+    cancel.type = 'button';
+    const confirm = el(
+      'button',
+      danger ? 'btn btn--danger' : 'btn btn--primary',
+      confirmLabel,
+    );
+    confirm.type = 'button';
+    actions.append(cancel, confirm);
+
+    form.append(head, copy, actions);
+    dialog.append(form);
+    document.body.append(dialog);
+
+    let settled = false;
+    const settle = (value) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    const finish = (value) => {
+      settle(value);
+      if (dialog.open) dialog.close();
+      dialog.remove();
+    };
+
+    close.addEventListener('click', () => finish(false));
+    cancel.addEventListener('click', () => finish(false));
+    confirm.addEventListener('click', () => finish(true));
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog) finish(false);
+    });
+    dialog.addEventListener('cancel', () => {
+      settle(false);
+      dialog.remove();
+    });
+
+    dialog.showModal();
+    cancel.focus();
+  });
+}
+
 export function normalize(value) {
   return (value ?? '')
     .normalize('NFD')
@@ -1135,14 +1210,6 @@ export function openFileDialog(seed, options = {}) {
           unlinkFile,
         ),
       );
-      const headerDelete = actionButton(
-        'Delete file',
-        'btn btn--danger btn--icon btn--icon-trash',
-        deleteFile,
-      );
-      headerDelete.disabled = true;
-      headerDelete.title = 'Unlink this file before deleting it.';
-      actions.append(headerDelete);
     } else {
       // A plain <a> inside a modal <dialog> gets its navigation eaten in
       // some engines (the dialog closes and the click goes nowhere), so
@@ -1200,9 +1267,12 @@ export function openFileDialog(seed, options = {}) {
   async function unlinkFile(button) {
     if (!current || actionBusy) return;
     const name = baseName(current.path);
-    const confirmed = window.confirm(
-      `Remove the MusicBrainz link and clear tags from “${name}”?`,
-    );
+    const confirmed = await confirmAction({
+      title: 'Unlink file?',
+      message: `Remove the MusicBrainz link and clear tags from “${name}”?`,
+      confirmLabel: 'Unlink',
+      danger: true,
+    });
     if (!confirmed) return;
     actionBusy = true;
     setBusy(button, true, 'Unlinking…');
@@ -1231,9 +1301,12 @@ export function openFileDialog(seed, options = {}) {
   async function deleteFile(button) {
     if (!current || actionBusy) return;
     const name = baseName(current.path);
-    const confirmed = window.confirm(
-      `Permanently delete “${name}” at ${current.path}? This cannot be undone.`,
-    );
+    const confirmed = await confirmAction({
+      title: 'Delete file?',
+      message: `Permanently delete “${name}” at ${current.path}? This cannot be undone.`,
+      confirmLabel: 'Delete file',
+      danger: true,
+    });
     if (!confirmed) return;
     actionBusy = true;
     setBusy(button, true, 'Deleting…');

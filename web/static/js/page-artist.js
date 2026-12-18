@@ -18,6 +18,7 @@ import {
 import {
   byId,
   clear,
+  confirmAction,
   coverTools,
   el,
   emptyState,
@@ -585,9 +586,12 @@ function initArtistPage() {
   async function removeArtistPhoto() {
     if (!artist || coverInFlight) return;
     if (
-      !window.confirm(
-        `Remove the artist photo for ${artist.name}? The cached file is deleted. Upload a new photo or refresh to fetch one again.`,
-      )
+      !(await confirmAction({
+        title: 'Remove artist photo?',
+        message: `Remove the artist photo for ${artist.name}? The cached file is deleted. Upload a new photo or refresh to fetch one again.`,
+        confirmLabel: 'Remove photo',
+        danger: true,
+      }))
     ) {
       return;
     }
