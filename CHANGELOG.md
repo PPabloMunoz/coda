@@ -9,6 +9,8 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-18
+
 ### Added
 
 - Settings page (Settings tab, `GET`/`PUT /api/v1/settings`): edit
