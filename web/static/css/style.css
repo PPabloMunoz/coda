@@ -2004,7 +2004,7 @@ dialog.file-dialog {
 	display: grid;
 	grid-template-columns: 128px minmax(0, 1fr);
 	gap: 1rem;
-	align-items: start;
+	align-items: stretch;
 }
 
 .file-dialog__art {
@@ -2024,9 +2024,10 @@ dialog.file-dialog {
 
 .file-dialog__info {
 	display: grid;
-	align-content: start;
+	align-content: space-between;
 	gap: 0.35rem;
 	min-width: 0;
+	height: 100%;
 }
 
 @media (max-width: 560px) {

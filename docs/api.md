@@ -304,6 +304,11 @@ File objects:
   "size_bytes": 8123456,
   "mtime_ns": 1732000000000000000,
   "format_hint": "mp3",
+  "bitrate_kbps": 256,
+  "sample_rate": 44100,
+  "channels": 2,
+  "bit_depth": 0,
+  "duration_ms": 213000,
   "scanned_at": "2026-01-01T10:00:00Z",
   "track_id": "b10b5e0a-...",
   "mb_release_group_id": "f1a2...",
@@ -314,7 +319,11 @@ File objects:
 ```
 
 `track_id` is `null` while unlinked; `track` appears only with
-`include=track`. Missing id (or file under a removed root) → 404.
+`include=track`. The audio-quality fields (`bitrate_kbps` average,
+`sample_rate` Hz, `channels`, `bit_depth`, `duration_ms`) are persisted
+at scan time from TagLib's audio properties; `0` means unknown or not
+yet read (the first scan after upgrading to the release that introduced
+them backfills them). Missing id (or file under a removed root) → 404.
 `mb_release_group_id`/`mb_release_id` echo the file's
 `MUSICBRAINZ_RELEASEGROUPID`/`MUSICBRAINZ_ALBUMID` tags (`null` when
 absent) — tag evidence, not a link. `mtime_ns` is Unix nanoseconds.

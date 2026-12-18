@@ -13,6 +13,25 @@ import (
 
 var errTestRead = errors.New("test tag read failure")
 
+// stubSyncProperties makes the properties pass return usable quality so
+// settled-file assertions behave as they did pre-quality (a real read on
+// the tests' dummy files would report zeros and never settle).
+func stubSyncProperties(t testing.TB) {
+	t.Helper()
+	prev := syncReadProperties
+	syncReadProperties = func(string) (tags.AudioProperties, error) {
+		return tags.AudioProperties{
+			Format:     "mpeg",
+			BitRate:    256,
+			SampleRate: 44100,
+			Channels:   2,
+			BitDepth:   16,
+			DurationMs: 1234,
+		}, nil
+	}
+	t.Cleanup(func() { syncReadProperties = prev })
+}
+
 func itoa(i int) string { return strconv.Itoa(i) }
 
 func testBenchLog() utils.Logger { return utils.NewWithWriter(io.Discard) }
@@ -26,6 +45,7 @@ func TestSyncIncrementalSkipsTagReads(t *testing.T) {
 
 	calls := atomic.Int32{}
 	prev := syncReadTags
+	stubSyncProperties(t)
 	syncReadTags = func(path string) (*tags.Snapshot, error) {
 		calls.Add(1)
 		return &tags.Snapshot{MBReleaseTrackID: testTrackID}, nil
@@ -82,6 +102,7 @@ func TestSyncFailedReadRetries(t *testing.T) {
 	st := newTestStore(t, root)
 
 	prev := syncReadTags
+	stubSyncProperties(t)
 	defer func() { syncReadTags = prev }()
 	syncReadTags = func(path string) (*tags.Snapshot, error) {
 		return nil, errTestRead
@@ -113,6 +134,7 @@ func TestAutoLinkCandidatesAfterImport(t *testing.T) {
 	st := newTestStore(t, root)
 
 	prev := syncReadTags
+	stubSyncProperties(t)
 	syncReadTags = func(path string) (*tags.Snapshot, error) {
 		return &tags.Snapshot{MBReleaseTrackID: testTrackID}, nil
 	}
@@ -152,6 +174,7 @@ func TestSyncBatchedUpsert(t *testing.T) {
 	st := newTestStore(t, root)
 
 	prev := syncReadTags
+	stubSyncProperties(t)
 	syncReadTags = func(path string) (*tags.Snapshot, error) {
 		return &tags.Snapshot{}, nil
 	}
@@ -195,6 +218,7 @@ func BenchmarkSyncSettled(b *testing.B) {
 		b.Fatalf("AddRootDirs = %v", err)
 	}
 	prev := syncReadTags
+	stubSyncProperties(b)
 	syncReadTags = func(path string) (*tags.Snapshot, error) {
 		return &tags.Snapshot{}, nil
 	}
@@ -217,5 +241,72 @@ func BenchmarkSyncSettled(b *testing.B) {
 		if _, err := st.SyncLocalFiles(ctx(), files, "2024-06-02 00:00:00", SyncOptions{}); err != nil {
 			b.Fatalf("SyncLocalFiles = %v", err)
 		}
+	}
+}
+
+// TestSyncStoresAudioQuality covers the persisted encoding properties:
+// a read-OK sync stores them on the row, and a row whose quality was
+// zeroed (as every row is before the audio_quality migration) re-reads
+// once to backfill even though its tags are settled.
+func TestSyncStoresAudioQuality(t *testing.T) {
+	root := t.TempDir()
+	st := newTestStore(t, root)
+
+	calls := atomic.Int32{}
+	prev := syncReadTags
+	syncReadTags = func(path string) (*tags.Snapshot, error) {
+		calls.Add(1)
+		return &tags.Snapshot{}, nil
+	}
+	defer func() { syncReadTags = prev }()
+	stubSyncProperties(t)
+
+	f := ScannedFile{LibraryRoot: root, Path: root + "/song.mp3", SizeBytes: 100, MtimeNs: 1000, FormatHint: "mp3"}
+	if _, err := st.SyncLocalFiles(ctx(), []ScannedFile{f}, "2024-06-01 00:00:00", SyncOptions{}); err != nil {
+		t.Fatalf("SyncLocalFiles = %v", err)
+	}
+	files, _, err := st.ListFiles(ctx(), FileListOptions{PageOptions: PageOptions{Limit: 20}})
+	if err != nil {
+		t.Fatalf("ListFiles = %v", err)
+	}
+	if len(files) != 1 {
+		t.Fatalf("files = %d, want 1", len(files))
+	}
+	got := files[0]
+	if got.BitrateKbps != 256 || got.SampleRate != 44100 || got.Channels != 2 || got.BitDepth != 16 || got.DurationMs != 1234 {
+		t.Errorf("quality = %d kbps/%d Hz/ch%d/depth%d/%d ms, want stubbed 256/44100/2/16/1234",
+			got.BitrateKbps, got.SampleRate, got.Channels, got.BitDepth, got.DurationMs)
+	}
+
+	// Simulate a pre-migration row: settled tags, zeroed quality. The
+	// next sync must re-read (not settle) and backfill.
+	if _, err := st.db.Exec(`UPDATE local_files SET bitrate_kbps=0, sample_rate=0, channels=0, bit_depth=0, duration_ms=0`); err != nil {
+		t.Fatalf("zero quality = %v", err)
+	}
+	calls.Store(0)
+	stats, err := st.SyncLocalFiles(ctx(), []ScannedFile{f}, "2024-06-02 00:00:00", SyncOptions{})
+	if err != nil {
+		t.Fatalf("backfill SyncLocalFiles = %v", err)
+	}
+	if calls.Load() != 1 || stats.TagReads != 1 {
+		t.Errorf("backfill reads = %d/%d, want 1/1 (missing quality must not settle)", calls.Load(), stats.TagReads)
+	}
+	reloaded, err := st.GetFile(ctx(), got.ID, false)
+	if err != nil {
+		t.Fatalf("GetFile = %v", err)
+	}
+	if reloaded.BitrateKbps != 256 || reloaded.SampleRate != 44100 || reloaded.DurationMs != 1234 {
+		t.Errorf("backfilled quality = %d/%d/%d, want 256/44100/1234",
+			reloaded.BitrateKbps, reloaded.SampleRate, reloaded.DurationMs)
+	}
+
+	// Settled again now that quality is present.
+	calls.Store(0)
+	stats, err = st.SyncLocalFiles(ctx(), []ScannedFile{f}, "2024-06-03 00:00:00", SyncOptions{})
+	if err != nil {
+		t.Fatalf("settled SyncLocalFiles = %v", err)
+	}
+	if calls.Load() != 0 || stats.Unchanged != 1 {
+		t.Errorf("settled reads=%d unchanged=%d, want 0/1", calls.Load(), stats.Unchanged)
 	}
 }

@@ -89,7 +89,8 @@ func (st *Store) ListFiles(
 	queryArgs := append(append([]any{}, args...), opts.Limit, opts.Offset)
 	rows, err := st.db.QueryContext(ctx, `
 		SELECT id, root_id, path, size_bytes, mtime_ns, format_hint, scanned_at,
-			track_id, mb_release_group_id, mb_release_id
+			track_id, mb_release_group_id, mb_release_id,
+			bitrate_kbps, sample_rate, channels, bit_depth, duration_ms
 		FROM local_files`+where+`
 		ORDER BY `+order+`
 		LIMIT ? OFFSET ?`,
@@ -119,6 +120,11 @@ func (st *Store) ListFiles(
 			&f.TrackID,
 			&f.MBReleaseGroupID,
 			&f.MBReleaseID,
+			&f.BitrateKbps,
+			&f.SampleRate,
+			&f.Channels,
+			&f.BitDepth,
+			&f.DurationMs,
 		); err != nil {
 			return nil, 0, apperrors.Wrap(
 				apperrors.ErrInternal,
@@ -151,7 +157,8 @@ func (st *Store) GetFile(ctx context.Context, id int64, includeTrack bool) (*Loc
 
 	if err := st.db.QueryRowContext(ctx, `
 		SELECT id, root_id, path, size_bytes, mtime_ns, format_hint, scanned_at,
-			track_id, mb_release_group_id, mb_release_id
+			track_id, mb_release_group_id, mb_release_id,
+			bitrate_kbps, sample_rate, channels, bit_depth, duration_ms
 		FROM local_files
 		WHERE id = ? AND `+activeRootCond,
 		id,
@@ -166,6 +173,11 @@ func (st *Store) GetFile(ctx context.Context, id int64, includeTrack bool) (*Loc
 		&f.TrackID,
 		&f.MBReleaseGroupID,
 		&f.MBReleaseID,
+		&f.BitrateKbps,
+		&f.SampleRate,
+		&f.Channels,
+		&f.BitDepth,
+		&f.DurationMs,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, apperrors.ErrNotFound
@@ -455,6 +467,10 @@ type SyncStats struct {
 // count reads without real audio files.
 var syncReadTags = tags.Read
 
+// syncReadProperties is the audio-properties seam for SyncFileChunk,
+// called right after a successful tag read in the same worker.
+var syncReadProperties = tags.ReadAudioProperties
+
 // AutoLinkCandidate is a file whose stored tag MBID resolves to a known
 // track but whose link differs (unlinked or changed). The auto-link pass
 // pages these by id instead of re-reading every file's tags.
@@ -572,6 +588,11 @@ type knownFile struct {
 	mtime      int64
 	size       int64
 	tagsReadAt *string
+	// hasQuality reports whether audio properties were ever persisted
+	// (any of bitrate/sample-rate/duration > 0). Rows predating the
+	// audio_quality migration have tags but no quality, so they must
+	// re-read once to backfill instead of settling as unchanged.
+	hasQuality bool
 }
 
 // chunkRow is one file classified for the batched upsert.
@@ -584,6 +605,12 @@ type chunkRow struct {
 	mb        string // validated release-track MBID or "" (NULL)
 	mbGroup   string // validated release-group MBID or "" (NULL)
 	mbRelease string // validated release MBID or "" (NULL)
+	// Audio quality from the properties pass (0 = unknown).
+	bitrateKbps int
+	sampleRate  int
+	channels    int
+	bitDepth    int
+	durationMs  int
 }
 
 // tagMBID returns a trimmed, validated MBID or "" for NULL storage.
@@ -708,7 +735,7 @@ func (st *Store) queryKnownChunk(ctx context.Context, paths []string) (map[strin
 		args[i] = p
 	}
 	rows, err := st.db.QueryContext(ctx,
-		"SELECT path, mtime_ns, size_bytes, tags_read_at FROM local_files WHERE path IN ("+ph+")",
+		"SELECT path, mtime_ns, size_bytes, tags_read_at, bitrate_kbps, sample_rate, duration_ms FROM local_files WHERE path IN ("+ph+")",
 		args...,
 	)
 	if err != nil {
@@ -722,13 +749,18 @@ func (st *Store) queryKnownChunk(ctx context.Context, paths []string) (map[strin
 		var path string
 		var mtime, size int64
 		var tagsReadAt sql.NullString
-		if err := rows.Scan(&path, &mtime, &size, &tagsReadAt); err != nil {
+		var bitrate, sampleRate, durationMs int
+		if err := rows.Scan(&path, &mtime, &size, &tagsReadAt, &bitrate, &sampleRate, &durationMs); err != nil {
 			return nil, apperrors.Wrap(
 				apperrors.ErrInternal,
 				fmt.Errorf("scan known local files: %w", err),
 			)
 		}
-		k := knownFile{mtime: mtime, size: size}
+		k := knownFile{
+			mtime:      mtime,
+			size:       size,
+			hasQuality: bitrate > 0 || sampleRate > 0 || durationMs > 0,
+		}
 		if tagsReadAt.Valid {
 			s := tagsReadAt.String
 			k.tagsReadAt = &s
@@ -794,7 +826,7 @@ func (st *Store) SyncFileChunk(ctx context.Context, files []ScannedFile, scanSta
 		id := rootIDs[f.LibraryRoot]
 		base := chunkRow{rootID: id, path: f.Path, size: f.SizeBytes, mtime: f.MtimeNs, hint: f.FormatHint}
 		bases[i] = base
-		if prev, ok := known[f.Path]; ok && prev.mtime == f.MtimeNs && prev.size == f.SizeBytes && prev.tagsReadAt != nil {
+		if prev, ok := known[f.Path]; ok && prev.mtime == f.MtimeNs && prev.size == f.SizeBytes && prev.tagsReadAt != nil && prev.hasQuality {
 			unchanged = append(unchanged, base)
 			stats.Unchanged++
 			continue
@@ -810,6 +842,8 @@ func (st *Store) SyncFileChunk(ctx context.Context, files []ScannedFile, scanSta
 		mbGroup   string
 		mbRelease string
 		err       error
+		props     tags.AudioProperties
+		propsErr  error
 		durMs     int64
 	}
 	outs := make([]tagReadOut, len(files))
@@ -835,6 +869,10 @@ func (st *Store) SyncFileChunk(ctx context.Context, files []ScannedFile, scanSta
 					outs[idx].mb = tagMBID(snap.MBReleaseTrackID)
 					outs[idx].mbGroup = tagMBID(snap.MBReleaseGroupID)
 					outs[idx].mbRelease = tagMBID(snap.MBAlbumID)
+					// Audio quality rides along with the tag read (same
+					// worker pass); a props failure only zeroes quality.
+					outs[idx].props, outs[idx].propsErr = syncReadProperties(files[idx].Path)
+					outs[idx].durMs = time.Since(t0).Milliseconds()
 				}
 			}()
 		}
@@ -865,6 +903,14 @@ func (st *Store) SyncFileChunk(ctx context.Context, files []ScannedFile, scanSta
 			base.mb = out.mb
 			base.mbGroup = out.mbGroup
 			base.mbRelease = out.mbRelease
+			if out.propsErr != nil {
+				st.log.Warnf("scan sync file=%q read audio properties: %v", files[idx].Path, out.propsErr)
+			}
+			base.bitrateKbps = int(out.props.BitRate)
+			base.sampleRate = int(out.props.SampleRate)
+			base.channels = int(out.props.Channels)
+			base.bitDepth = int(out.props.BitDepth)
+			base.durationMs = int(out.props.DurationMs)
 			readOK = append(readOK, base)
 		}
 	}
@@ -921,7 +967,7 @@ func (st *Store) upsertChunkTx(ctx context.Context, scanStart string, unchanged,
 // Unchanged rows already match the stored row on every other column (same
 // path, size, and mtime — that is what "unchanged" means), so unlike the
 // full upsert below this binds only the timestamp plus one path per row
-// instead of the whole 11-column VALUES list. Rows deleted concurrently
+// instead of the whole 16-column VALUES list. Rows deleted concurrently
 // between the known-files query and this update are simply not touched;
 // prune then has nothing to delete.
 func execBumpScannedAt(ctx context.Context, tx *sql.Tx, scanStart string, rows []chunkRow) error {
@@ -947,15 +993,15 @@ func execBumpScannedAt(ctx context.Context, tx *sql.Tx, scanStart string, rows [
 // from the new read; clearTags sets tags_read_at=NULL to force a retry
 // (failed reads) while keeping the old evidence.
 func execUpsert(ctx context.Context, tx *sql.Tx, scanStart string, rows []chunkRow, overwriteMB, clearTags bool) error {
-	const cols = "(root_id, path, size_bytes, mtime_ns, format_hint, scanned_at, track_id, mb_track_id, mb_release_group_id, mb_release_id, tags_read_at)"
+	const cols = "(root_id, path, size_bytes, mtime_ns, format_hint, scanned_at, track_id, mb_track_id, mb_release_group_id, mb_release_id, tags_read_at, bitrate_kbps, sample_rate, channels, bit_depth, duration_ms)"
 	var sb strings.Builder
 	sb.WriteString("INSERT INTO local_files" + cols + " VALUES ")
-	args := make([]any, 0, len(rows)*11)
+	args := make([]any, 0, len(rows)*16)
 	for i, r := range rows {
 		if i > 0 {
 			sb.WriteString(",")
 		}
-		sb.WriteString("(?,?,?,?,?,?,?,?,?,?,?)")
+		sb.WriteString("(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
 		args = append(args, r.rootID, r.path, r.size, r.mtime, r.hint, scanStart, nil)
 		if overwriteMB {
 			args = append(args,
@@ -963,9 +1009,14 @@ func execUpsert(ctx context.Context, tx *sql.Tx, scanStart string, rows []chunkR
 				utils.NullIfEmpty(r.mbGroup),
 				utils.NullIfEmpty(r.mbRelease),
 				scanStart,
+				r.bitrateKbps,
+				r.sampleRate,
+				r.channels,
+				r.bitDepth,
+				r.durationMs,
 			)
 		} else {
-			args = append(args, nil, nil, nil, nil)
+			args = append(args, nil, nil, nil, nil, 0, 0, 0, 0, 0)
 		}
 	}
 	sb.WriteString(` ON CONFLICT(path) DO UPDATE SET
@@ -978,7 +1029,12 @@ func execUpsert(ctx context.Context, tx *sql.Tx, scanStart string, rows []chunkR
 		sb.WriteString(`, mb_track_id=excluded.mb_track_id,
 		mb_release_group_id=excluded.mb_release_group_id,
 		mb_release_id=excluded.mb_release_id,
-		tags_read_at=excluded.tags_read_at`)
+		tags_read_at=excluded.tags_read_at,
+		bitrate_kbps=excluded.bitrate_kbps,
+		sample_rate=excluded.sample_rate,
+		channels=excluded.channels,
+		bit_depth=excluded.bit_depth,
+		duration_ms=excluded.duration_ms`)
 	} else if clearTags {
 		sb.WriteString(`, tags_read_at=NULL`)
 	}

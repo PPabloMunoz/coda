@@ -72,6 +72,32 @@ func Read(path string) (*Snapshot, error) {
 	return fromMap(raw), nil
 }
 
+// AudioProperties is the encoding-level read view of a file, from
+// TagLib's audio-properties pass. Zero fields mean "unknown" (TagLib
+// reports 0 for properties a format does not carry, e.g. bit depth on
+// lossy codecs). BitRate is the average in kbit/s, sample-based for
+// lossless formats.
+type AudioProperties struct {
+	Format     string // container/format name ("flac", "mpeg", "mp4", …)
+	InnerCodec string // codec inside containers ("aac", "alac", …), may be ""
+	DurationMs uint32
+	Channels   uint32
+	SampleRate uint32 // Hz
+	BitRate    uint32 // kbit/s
+	BitDepth   uint32 // bits per sample, 0 when unknown/lossy
+}
+
+// ReadAudioProperties reads path's audio properties on a pooled TagLib
+// WASM instance. A file TagLib cannot parse yields zero properties and
+// no error unless the call itself fails.
+func ReadAudioProperties(path string) (AudioProperties, error) {
+	props, err := readPropertiesPooled(path)
+	if err != nil {
+		return AudioProperties{}, fmt.Errorf("tags: read audio properties %q: %w", path, err)
+	}
+	return props, nil
+}
+
 // fromMap builds a Snapshot from an already-read taglib map.
 // ARTISTS comes only from ARTISTS, never by splitting ARTIST, so a
 // single "A & B" string stays ambiguous instead of becoming false data.

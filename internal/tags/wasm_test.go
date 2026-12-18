@@ -86,3 +86,29 @@ func TestPooledConcurrentReads(t *testing.T) {
 		}
 	}
 }
+
+// TestReadAudioProperties pins the pooled properties decode against a
+// known WAV (mono, 44.1kHz, 16-bit, 100ms): every reported field must
+// land in the right slot of the guest struct.
+func TestReadAudioProperties(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "song.wav")
+	writeWav(t, path)
+
+	props, err := ReadAudioProperties(path)
+	if err != nil {
+		t.Fatalf("ReadAudioProperties = %v", err)
+	}
+	if props.Format != "wav" || props.InnerCodec != "pcm" {
+		t.Errorf("format/codec = %q/%q, want wav/pcm", props.Format, props.InnerCodec)
+	}
+	if props.SampleRate != 44100 || props.Channels != 1 || props.BitDepth != 16 {
+		t.Errorf("sample/channels/depth = %d/%d/%d, want 44100/1/16",
+			props.SampleRate, props.Channels, props.BitDepth)
+	}
+	if props.DurationMs < 90 || props.DurationMs > 110 {
+		t.Errorf("duration = %dms, want ~100ms", props.DurationMs)
+	}
+	if props.BitRate < 700 || props.BitRate > 710 {
+		t.Errorf("bitrate = %d kbps, want ~705 (44100*16/1000)", props.BitRate)
+	}
+}
