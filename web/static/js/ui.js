@@ -25,6 +25,42 @@ export function pathIs(...paths) {
   return paths.includes(path);
 }
 
+// Per-page list-filter persistence (release groups, unlinked, all files,
+// permanently deleted). Values live under a versioned prefix so a future
+// shape change can ignore stale entries; every operation is best-effort —
+// unavailable storage (private mode, quota) degrades to in-memory defaults.
+const FILTER_STORAGE_PREFIX = 'coda-filters:v1:';
+
+export function loadStoredFilters(key) {
+  try {
+    const raw = window.localStorage.getItem(FILTER_STORAGE_PREFIX + key);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveStoredFilters(key, value) {
+  try {
+    window.localStorage.setItem(
+      FILTER_STORAGE_PREFIX + key,
+      JSON.stringify(value),
+    );
+  } catch {
+    /* storage unavailable: filters simply won't persist */
+  }
+}
+
+export function clearStoredFilters(key) {
+  try {
+    window.localStorage.removeItem(FILTER_STORAGE_PREFIX + key);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 export function link(href, text, className) {
   const anchor = el('a', className, text);
   anchor.href = href;

@@ -4,7 +4,17 @@
 
 import { api, mbUrl, pageParams } from './api.js';
 import { formatDate, plural } from './format.js';
-import { byId, clear, el, emptyState, externalLink, toast } from './ui.js';
+import {
+  byId,
+  clear,
+  clearStoredFilters,
+  el,
+  emptyState,
+  externalLink,
+  loadStoredFilters,
+  saveStoredFilters,
+  toast,
+} from './ui.js';
 
 function typeLabel(value) {
   return value === 'artist' ? 'Artist' : 'Release group';
@@ -26,19 +36,38 @@ function initRemovedPage() {
   const limitSelect = byId('limit');
   const prev = byId('prev');
   const next = byId('next');
+  const resetFiltersButton = byId('reset-filters');
 
+  // View state layers, per field: URL param > stored filters > default.
+  const FILTER_KEY = 'removed';
+  const stored = loadStoredFilters(FILTER_KEY);
+  const initialParams = new URLSearchParams(location.search);
   const initial = pageParams(50);
-  let limit = initial.limit;
-  let offset = initial.offset;
+  const storedLimitValue = Number(stored.limit);
+  let limit = initialParams.has('limit')
+    ? initial.limit
+    : [...limitSelect.options].some(
+        (option) => option.value === String(storedLimitValue),
+      )
+      ? storedLimitValue
+      : 50;
+  const storedOffsetValue = Number(stored.offset);
+  let offset = initialParams.has('offset')
+    ? initial.offset
+    : Number.isInteger(storedOffsetValue) && storedOffsetValue >= 0
+      ? storedOffsetValue
+      : 0;
   let total = 0;
   let items = [];
   let loadToken = 0;
   let searchTimer;
 
   limitSelect.value = String(limit);
-  const initialParams = new URLSearchParams(location.search);
-  filter.value = initialParams.get('q') ?? '';
-  const initialType = initialParams.get('type') ?? '';
+  filter.value =
+    initialParams.get('q') ?? (typeof stored.q === 'string' ? stored.q : '');
+  const initialType =
+    initialParams.get('type') ??
+    (typeof stored.type === 'string' ? stored.type : '');
   if ([...typeSelect.options].some((option) => option.value === initialType)) {
     typeSelect.value = initialType;
   }
@@ -140,6 +169,7 @@ function initRemovedPage() {
       items = result.items;
       total = result.total;
       render();
+      saveStoredFilters(FILTER_KEY, { q: query, type, limit, offset });
     } catch (error) {
       if (token !== loadToken) return;
       clear(list);
@@ -204,6 +234,15 @@ function initRemovedPage() {
   });
   limitSelect.addEventListener('change', () => {
     limit = Number(limitSelect.value) || 50;
+    offset = 0;
+    void load();
+  });
+  resetFiltersButton.addEventListener('click', () => {
+    clearStoredFilters(FILTER_KEY);
+    filter.value = '';
+    typeSelect.value = '';
+    limit = 50;
+    limitSelect.value = '50';
     offset = 0;
     void load();
   });

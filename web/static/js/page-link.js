@@ -22,9 +22,12 @@ import {
 import {
   byId,
   clear,
+  clearStoredFilters,
   el,
   emptyState,
   link,
+  loadStoredFilters,
+  saveStoredFilters,
   setBusy,
   setFormStatus,
   coverArt,
@@ -50,13 +53,31 @@ function initLinkPage() {
   const prev = byId('prev');
   const next = byId('next');
   const refresh = byId('refresh');
+  const resetFiltersButton = byId('reset-filters');
   const rescanUnlinked = byId('rescan-unlinked');
   const statUnlinked = byId('stat-unlinked');
   const statLinked = byId('stat-linked');
 
+  // View state layers, per field: URL param > stored filters > default.
+  // The ?file= wizard deep link is independent of this list state.
+  const FILTER_KEY = 'unlinked';
+  const stored = loadStoredFilters(FILTER_KEY);
+  const initialParams = new URLSearchParams(location.search);
   const initial = pageParams(50);
-  let limit = initial.limit;
-  let offset = initial.offset;
+  const storedLimitValue = Number(stored.limit);
+  let limit = initialParams.has('limit')
+    ? initial.limit
+    : [...limitSelect.options].some(
+        (option) => option.value === String(storedLimitValue),
+      )
+      ? storedLimitValue
+      : 50;
+  const storedOffsetValue = Number(stored.offset);
+  let offset = initialParams.has('offset')
+    ? initial.offset
+    : Number.isInteger(storedOffsetValue) && storedOffsetValue >= 0
+      ? storedOffsetValue
+      : 0;
   let total = 0;
   let files = [];
   let loadToken = 0;
@@ -64,10 +85,8 @@ function initLinkPage() {
   let deepLinkHandled = false;
   limitSelect.value = String(limit);
 
-  // Deep-linkable view state: limit/offset come from pageParams, the rest
-  // is restored here so shared URLs reopen the same filtered view.
-  const initialParams = new URLSearchParams(location.search);
-  filter.value = initialParams.get('q') ?? '';
+  filter.value =
+    initialParams.get('q') ?? (typeof stored.q === 'string' ? stored.q : '');
 
   const dialog = byId('wizard');
   const wizardFileFormat = byId('wizard-file-format');
@@ -351,6 +370,7 @@ function initLinkPage() {
     });
     if (query) urlParams.set('q', query);
     history.replaceState(history.state, '', `?${urlParams.toString()}`);
+    saveStoredFilters(FILTER_KEY, { q: query, limit, offset });
   }
 
   function takeDeepLinkParam() {
@@ -1180,6 +1200,14 @@ function initLinkPage() {
   });
   limitSelect.addEventListener('change', () => {
     limit = Number(limitSelect.value) || 50;
+    offset = 0;
+    void loadFiles();
+  });
+  resetFiltersButton.addEventListener('click', () => {
+    clearStoredFilters(FILTER_KEY);
+    filter.value = '';
+    limit = 50;
+    limitSelect.value = '50';
     offset = 0;
     void loadFiles();
   });

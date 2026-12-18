@@ -462,6 +462,13 @@ display-only and never embedded into audio files.
   (`active=0`) keeps its rows but excludes it from linked/total counts.
 - The Release groups page lists groups most-recently-added first
   (`created_at` set on insert, never bumped by re-imports/switches).
+- The Release groups, Unlinked, All files, and Permanently deleted pages
+  remember their filters (search, type, sort, per-page size) and page
+  position in the browser's local storage, so revisiting a page restores
+  the last view. URL parameters still win when present (shared links keep
+  working); **Reset filters** in each toolbar clears the saved view back
+  to defaults. Storage is per browser — clear site data to forget it
+  everywhere.
 - Background jobs: daily prune of trackless collaboration-only artists,
   weekly purge of soft-deleted artists with no credits, Friday 03:00
   discography refresh (one import per library artist).
