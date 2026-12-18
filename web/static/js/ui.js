@@ -1037,7 +1037,10 @@ export function openFileDialog(seed, options = {}) {
     const row = el('tr');
     const head = el('th', '', label);
     head.scope = 'row';
-    row.append(head, el('td', mono ? 'mono' : '', value));
+    const cell = el('td', mono ? 'mono' : '');
+    if (typeof value === 'string') cell.textContent = value;
+    else cell.append(value);
+    row.append(head, cell);
     return row;
   }
 
@@ -1056,6 +1059,15 @@ export function openFileDialog(seed, options = {}) {
       art.append(discArt(file.path));
     }
     hero.append(art, renderLinkInfo(file));
+
+    const recordingID = file.track?.recording_id || '';
+    const recordingNode = recordingID
+      ? externalLink(
+          mbUrl.recording(recordingID),
+          recordingID,
+          'track-link',
+        )
+      : '—';
 
     const tbody = el('tbody');
     tbody.append(
@@ -1090,7 +1102,7 @@ export function openFileDialog(seed, options = {}) {
       ),
       detailRow('Scanned', formatDateTime(file.scanned_at)),
       detailRow('Link', file.track_id ? 'Linked' : 'Unlinked'),
-      detailRow('Track MBID', file.track_id || '—', true),
+      detailRow('Recording MBID', recordingNode, true),
     );
     const table = el('table', 'data-table detail-table');
     table.append(tbody);
@@ -1111,23 +1123,6 @@ export function openFileDialog(seed, options = {}) {
   function renderActions(file) {
     const actions = el('div', 'dialog__actions file-dialog__actions');
     if (file.track_id) {
-      if (file.track) {
-        actions.append(
-          mbLogoLink(
-            mbUrl.recording(file.track.recording_id),
-            'btn btn--secondary',
-            `Open ${file.track.title} on MusicBrainz`,
-          ),
-        );
-      } else {
-        actions.append(
-          mbLogoLink(
-            mbUrl.track(file.track_id),
-            'btn btn--secondary',
-            'Open track on MusicBrainz',
-          ),
-        );
-      }
       actions.append(
         actionButton(
           'Refresh tags',
