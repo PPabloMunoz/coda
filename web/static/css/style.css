@@ -2557,11 +2557,24 @@ dialog[open] {
 	background: var(--panel-2);
 }
 
-.wizard__file .file-row__format {
+.wizard__file-art {
 	width: 2.35rem;
 	height: 2.35rem;
-	border-radius: 0;
-	font-size: 0.52rem;
+	flex: none;
+	overflow: hidden;
+	border: 1px solid var(--line);
+	background: var(--panel-2);
+}
+
+.wizard__file-art .cover-img,
+.wizard__file-art .disc {
+	width: 100%;
+	height: 100%;
+}
+
+.wizard__file-artists {
+	margin-top: 0.12rem;
+	font-size: 0.78rem;
 }
 
 .wizard__file-name {

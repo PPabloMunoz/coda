@@ -191,8 +191,9 @@ function initReleaseGroupPage() {
   const switchUseMbid = byId('switch-use-mbid');
 
   const linkDialog = byId('link-dialog');
-  const linkTrackFormat = byId('link-track-format');
+  const linkTrackArt = byId('link-track-art');
   const linkTrackTitle = byId('link-track-title');
+  const linkTrackArtists = byId('link-track-artists');
   const linkTrackMeta = byId('link-track-meta');
   const linkSearch = byId('link-search');
   const linkList = byId('link-list');
@@ -226,10 +227,13 @@ function initReleaseGroupPage() {
     linkSelectedID = null;
     linkSubmit.disabled = true;
     linkSubmit.textContent = 'Link file';
-    linkTrackFormat.textContent = String(
-      track.number || track.position || 'TRK',
+    linkTrackArt.replaceChildren(
+      currentGroup?.id
+        ? coverArt('group', currentGroup.id, `${currentGroup.title} cover`)
+        : discArt(currentGroup?.title || track.title),
     );
     linkTrackTitle.textContent = track.title;
+    linkTrackArtists.replaceChildren(creditFragment(track.credit));
     linkTrackMeta.textContent = `Disc ${track.disc} · Track ${track.number || track.position}`;
     linkSearch.value = '';
     setFormStatus(linkStatus, '');

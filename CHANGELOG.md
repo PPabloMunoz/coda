@@ -16,6 +16,8 @@ before upgrading and back up your database (see
   The file popup shows Unlink only (plus Refresh tags) for linked files —
   the disabled Delete button is gone; Delete appears only for unlinked
   files.
+- The Link file dialog on a release group now shows the release-group
+  cover, the track's artists, and its disc/track numbers at the top.
 
 ## [0.6.0] - 2026-12-18
 
