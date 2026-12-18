@@ -9,10 +9,17 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-18
+
 ### Changed
 
 - The release-group page hero now shows the total on-disk size of the
   release's linked files next to the track count.
+
+### Fixed
+
+- Dialogs (such as the delete confirmation) no longer overflow when the
+  file name or path is very long; the text wraps inside the panel.
 
 ## [0.6.1] - 2026-12-18
 
