@@ -26,8 +26,8 @@ the previous design; don't add frontend infrastructure without asking.
 
 Shared shell behaviour (health dot, sidebar counts, rescan, sidebar
 search, mobile nav toggle) lives in `js/layout.js` and is loaded by every
-page. The shell is a fixed left sidebar — brand, search, indexed library
-nav (`[01]`–`[06]`) with counts, health + Rescan in the foot — following
+page. The shell is a fixed left sidebar — brand, search, library
+nav with counts, health + Rescan in the foot — following
 the OpenCode site style: dark neutral greys, square corners, mono
 headings/labels over system sans body text. On narrow screens it collapses
 to a mobile top bar whose menu button opens the sidebar as a sheet over a

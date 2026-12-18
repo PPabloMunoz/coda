@@ -296,7 +296,6 @@ button {
 
 .page {
 	width: auto;
-	max-width: 1480px;
 	margin-left: var(--sidebar-w);
 	padding: 2.2rem clamp(1.15rem, 3vw, 3rem) 5rem;
 }
@@ -3147,14 +3146,7 @@ dialog[open] {
 	background: var(--panel-2);
 }
 
-.sidebar__index {
-	color: var(--faint);
-	font-size: 0.72rem;
-}
 
-.sidebar__nav a[aria-current='page'] .sidebar__index {
-	color: var(--heading);
-}
 
 .sidebar__count {
 	margin-left: auto;
@@ -3339,9 +3331,6 @@ dialog[open] {
 
 /* ---------- home library ---------- */
 
-.lib {
-	max-width: 1120px;
-}
 
 .lib-head {
 	display: flex;
@@ -3428,15 +3417,6 @@ dialog[open] {
 
 /* ---------- artist page ---------- */
 
-[data-page='artist'] .page,
-[data-page='artists'] .page,
-[data-page='release-group'] .page,
-[data-page='release-groups'] .page,
-[data-page='link'] .page,
-[data-page='files'] .page,
-[data-page='file'] .page {
-	max-width: 1120px;
-}
 
 [data-page='artist'] .avatar {
 	background: #1a1a1a;
