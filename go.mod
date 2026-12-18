@@ -6,12 +6,12 @@ require (
 	github.com/bogem/id3v2/v2 v2.1.4
 	github.com/gin-gonic/gin v1.12.0
 	github.com/pressly/goose/v3 v3.30.2
-	github.com/tetratelabs/wazero v1.11.1-0.20260428013916-2bbd517b7633
+	github.com/tetratelabs/wazero v1.12.0
 	go.senan.xyz/taglib v0.15.1
 	go.yaml.in/yaml/v4 v4.0.0
-	golang.org/x/image v0.48.0
+	golang.org/x/image v0.49.0
 	golang.org/x/sys v0.51.0
-	golang.org/x/text v0.44.0
+	golang.org/x/text v0.45.0
 	golang.org/x/time v0.16.0
 	modernc.org/sqlite v1.64.0
 )
