@@ -24,6 +24,7 @@ var pageRoutes = map[string]string{
 	"/files":          "files.html",
 	"/file":           "file.html",
 	"/removed":        "removed.html",
+	"/settings":       "settings.html",
 }
 
 // mountWeb serves the embedded vanilla UI (web/static).

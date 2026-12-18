@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" type="image/png" href="/logo.png" />
+    <meta name="viewport" content="width=device-width" />
+    <meta name="theme-color" content="#14151a" />
+    <meta
+      name="description"
+      content="Coda keeps a local music library linked to MusicBrainz, with tags Navidrome can read."
+    />
+    <title>Settings · Coda</title>
+    <link rel="stylesheet" href="/css/style.css" />
+  </head>
+  <body data-page="settings">
+    <a class="skip-link" href="#main">
+      Skip to content
+    </a>
+
+    <header class="mast" aria-label="Site">
+      <div class="mast__inner">
+        <a class="mast__brand" href="/" aria-label="Coda home">
+          <img
+            src="/logo.png"
+            alt=""
+            width="36"
+            height="36"
+            aria-hidden="true"
+          />
+          <span class="mast__word" translate="no">Coda</span>
+        </a>
+
+        <div class="mast__search" id="topbar-search">
+          <label class="search">
+            <input
+              id="artist-search"
+              name="artist-search"
+              type="search"
+              placeholder="Search your library…"
+              autocomplete="off"
+              aria-label="Search artists in your library"
+              role="combobox"
+              aria-expanded="false"
+              aria-controls="artist-search-results"
+              aria-autocomplete="list"
+            />
+          </label>
+          <div
+            class="mast__results topbar__results"
+            id="artist-search-results"
+            role="listbox"
+            aria-label="Matching artists in your library"
+            hidden
+          ></div>
+          <kbd class="mast__kbd topbar__kbd" aria-hidden="true">
+            ⌘&nbsp;K
+          </kbd>
+        </div>
+
+        <button
+          class="btn btn--secondary btn--sm mast__rescan"
+          id="rescan"
+          type="button"
+          title="Scan root folders for new or removed files"
+        >
+          Rescan
+        </button>
+      </div>
+      <div class="mast__tabs">
+        <nav class="mast__tabs-inner" aria-label="Library sections">
+          <a href="/">
+            Artists<span class="mast__tabs-count" data-stat="artists"></span>
+          </a>
+          <a href="/release-groups">
+            Release groups<span class="mast__tabs-count" data-stat="release_groups"></span>
+          </a>
+          <a href="/link">
+            Unlinked<span class="mast__tabs-count" data-stat="unlinked_files"></span>
+          </a>
+          <a href="/files">
+            All files<span class="mast__tabs-count" data-stat="total_files"></span>
+          </a>
+          <a href="/removed">
+            Permanently deleted<span class="mast__tabs-count" data-stat="ignored"></span>
+          </a>
+          <a href="/settings" aria-current="page">
+            Settings
+          </a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="page lib" id="main" tabindex="-1">
+      <header class="lib-head">
+        <div class="settings-head-text">
+          <h1>Settings</h1>
+          <p class="lib-head__desc settings-subtitle"><span class="settings-savedto-label">Saved to</span>
+            <span class="settings-path-chip">
+              <span class="mono" id="config-path">config.yaml</span>
+              <button class="btn btn--ghost btn--sm btn--icon btn--icon-copy settings-copy-btn" id="copy-config-path" type="button" disabled aria-label="Copy config file path" title="Copy config file path"></button>
+            </span>
+          </p>
+        </div>
+      </header>
+
+      <div class="settings-notices">
+        <p class="notice" id="env-notice" hidden></p>
+        <p class="notice" id="restart-notice" hidden></p>
+        <p class="notice is-error" id="load-error" hidden></p>
+      </div>
+
+      <form id="settings-form" class="settings-form" novalidate>
+        <section class="settings-section" aria-labelledby="roots-title">
+          <h2 id="roots-title">Music folders</h2>
+          <p class="dialog__copy">
+            Absolute paths to existing music directories. Removing a folder
+            hides its files without deleting them; adding one scans it right
+            away. Folders cannot overlap.
+          </p>
+          <div id="roots-list" class="settings-roots"></div>
+          <button class="btn btn--secondary btn--sm" id="add-root" type="button">
+            Add folder path
+          </button>
+        </section>
+
+        <section class="settings-section" aria-labelledby="network-title">
+          <h2 id="network-title">Network</h2>
+          <div class="settings-grid">
+            <label class="field">
+              <span>Host (restart required)</span>
+              <input
+                id="host"
+                name="host"
+                type="text"
+                placeholder="empty = all interfaces"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <span class="settings-hint">Bare hostname or IP, e.g. 127.0.0.1 for loopback only.</span>
+            </label>
+            <label class="field">
+              <span>Port (restart required)</span>
+              <input
+                id="port"
+                name="port"
+                type="text"
+                inputmode="numeric"
+                pattern="[0-9]+"
+                autocomplete="off"
+                spellcheck="false"
+                required
+              />
+              <span class="settings-hint">TCP port the server listens on (1–65535).</span>
+            </label>
+          </div>
+          <label class="field">
+            <span>Allowed hosts</span>
+            <textarea
+              id="allowed-hosts"
+              name="allowed_hosts"
+              rows="3"
+              placeholder="one hostname per line, e.g. coda.lan"
+              autocomplete="off"
+              spellcheck="false"
+            ></textarea>
+            <span class="settings-hint">Extra names accepted besides localhost, IP addresses, and the host above — for reverse proxies or mDNS names.</span>
+          </label>
+        </section>
+
+        <section class="settings-section" aria-labelledby="scanning-title">
+          <h2 id="scanning-title">Scanning</h2>
+          <div class="settings-grid">
+            <label class="field">
+              <span>Scan timeout</span>
+              <input
+                id="scan-timeout"
+                name="scan_timeout"
+                type="text"
+                placeholder="10m"
+                autocomplete="off"
+                spellcheck="false"
+                required
+              />
+              <span class="settings-hint">Go duration like 10m, 90s, or 1h30m. Bounds one whole library scan.</span>
+            </label>
+            <label class="field">
+              <span>Auto-link workers (1–8)</span>
+              <input
+                id="autolink-workers"
+                name="autolink_workers"
+                type="text"
+                inputmode="numeric"
+                pattern="[0-9]+"
+                autocomplete="off"
+                spellcheck="false"
+                required
+              />
+              <span class="settings-hint">Files rewritten in parallel during scans. 1 is fully serial.</span>
+            </label>
+          </div>
+        </section>
+
+        <p class="form-status" id="settings-status" role="status"></p>
+
+        <div class="dialog__actions">
+          <button class="btn btn--primary" id="save-settings" type="submit">
+            Save settings
+          </button>
+        </div>
+      </form>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="/js/layout.js"></script>
+    <script type="module" src="/js/page-settings.js"></script>
+  </body>
+</html>

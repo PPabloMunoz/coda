@@ -598,12 +598,13 @@ func tagMBID(raw string) string {
 // loadRootIDs resolves configured root paths to their DB ids.
 func (st *Store) loadRootIDs(ctx context.Context) (map[string]int64, error) {
 	rootIDs := map[string]int64{}
-	if len(st.rootPaths) == 0 {
+	roots := st.RootPaths()
+	if len(roots) == 0 {
 		return rootIDs, nil
 	}
-	ph := placeholders(len(st.rootPaths))
-	args := make([]any, len(st.rootPaths))
-	for i, r := range st.rootPaths {
+	ph := placeholders(len(roots))
+	args := make([]any, len(roots))
+	for i, r := range roots {
 		args[i] = r
 	}
 	rows, err := st.db.QueryContext(ctx,
@@ -1056,7 +1057,7 @@ func (st *Store) PruneScanned(ctx context.Context, rootIDs map[string]int64, exi
 func (st *Store) SyncLocalFiles(ctx context.Context,
 	files []ScannedFile, scanStart string, opts SyncOptions,
 ) (SyncStats, error) {
-	if len(st.rootPaths) == 0 {
+	if len(st.RootPaths()) == 0 {
 		return SyncStats{}, nil
 	}
 	if strings.TrimSpace(scanStart) == "" {

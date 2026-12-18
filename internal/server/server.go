@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -168,11 +169,22 @@ type Handler struct {
 	queue    taskQueue
 	art      artworkFetcher // nil disables cover lazy-fetch (cache still serves)
 	coverDir string
+	// hostsMu guards allowedHosts, which the settings endpoint swaps live
+	// while hostAllowlist reads it on every request.
+	hostsMu sync.RWMutex
 	// allowedHosts holds extra Host-allowlist names in canonical form.
 	allowedHosts map[string]struct{}
 	// listenHost is the configured listen host in canonical form (""
 	// when unset or a wildcard bind, which adds nothing).
 	listenHost string
+	// settingsMu serializes settings PUTs (validate/write/apply is one
+	// critical section) and guards the running listen snapshot reads.
+	settingsMu   sync.Mutex
+	settingsPath string
+	// runningPort is the port bound at startup; settings edits to port
+	// apply on restart only, so handlers compare against this value.
+	runningPort     int
+	settingsApplier settingsApplier
 }
 
 // NewHandler builds the Gin engine with /api/v1 routes and the embedded UI fallback.
@@ -205,6 +217,11 @@ func NewHandler(l utils.Logger, st *store.Store, mb musicBrainz, q taskQueue,
 		coverDir:     coverDir,
 		allowedHosts: allowed,
 		listenHost:   listen,
+		settingsPath: opts.ConfigPath,
+		runningPort:  opts.ListenPort,
+		// Settings routes register only with a wired applier and a path;
+		// otherwise /api/v1/settings falls through to the JSON 404.
+		settingsApplier: opts.SettingsApplier,
 	}
 
 	router := gin.New()
@@ -219,6 +236,10 @@ func NewHandler(l utils.Logger, st *store.Store, mb musicBrainz, q taskQueue,
 
 	v1.GET("/health", handler.health)
 	v1.GET("/stats", handler.libraryStats)
+	if handler.settingsApplier != nil && handler.settingsPath != "" {
+		v1.GET("/settings", handler.getSettings)
+		v1.PUT("/settings", handler.putSettings)
+	}
 	v1.POST("/scan", handler.postScan)
 	v1.GET("/scan/status", handler.getScanStatus)
 	v1.POST("/scan/unlinked", handler.postScanUnlinked)

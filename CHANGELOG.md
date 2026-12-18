@@ -7,6 +7,18 @@ changes are expected between releases, so read the **Breaking** notes
 before upgrading and back up your database (see
 [docs/guide.md](docs/guide.md#backup-and-restore)).
 
+## [Unreleased]
+
+### Added
+
+- Settings page (Settings tab, `GET`/`PUT /api/v1/settings`): edit
+  `config.yaml` values from the UI instead of by hand. Saves are validated
+  with the startup rules and written atomically with comments preserved;
+  roots, allowed hosts, scan timeout, and auto-link workers apply live
+  (a roots change queues a scan), while host/port are saved as
+  restart-required. Keys overridden by `CODA_*` environment variables are
+  shown with their effective values and a warning.
+
 ## [0.3.6] - 2026-12-16
 
 ### Added
