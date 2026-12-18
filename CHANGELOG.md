@@ -9,6 +9,8 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-18
+
 ### Changed
 
 - Destructive actions (unlink, delete, cached-cover/photo removal) now ask
