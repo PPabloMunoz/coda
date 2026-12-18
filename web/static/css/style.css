@@ -2123,6 +2123,15 @@ dialog[open] {
 	flex: none;
 }
 
+/* The button beside a dialog search field must match the input height
+   exactly; both are pinned so font/padding metrics can't drift apart. */
+.dialog__search .field input,
+.dialog__search .btn {
+	height: 2.5rem;
+	padding-top: 0;
+	padding-bottom: 0;
+}
+
 .dialog__divider {
 	display: flex;
 	align-items: center;
