@@ -3338,6 +3338,25 @@ dialog[open] {
 	height: 14px;
 }
 
+/* Icon-only MusicBrainz links: the logo lifts and scales a touch on
+   hover/focus. Labeled links (logo + word) are excluded via the
+   .mb-logo-link hook added in mbLogoLink. */
+.mb-logo-link .mb-logo {
+	transition: transform 180ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+	.mb-logo-link:hover .mb-logo {
+		transform: translateY(-1px) scale(1.18);
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.mb-logo-link:focus-visible .mb-logo {
+		transform: translateY(-1px) scale(1.18);
+	}
+}
+
 /* ---------- home library ---------- */
 
 

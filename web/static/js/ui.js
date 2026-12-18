@@ -94,6 +94,9 @@ export function externalLink(href, text, className, iconURL) {
  */
 export function mbLogoLink(href, className, label = 'MusicBrainz', text) {
   const anchor = link(href, '', className);
+  // Icon-only links get a hook so CSS can animate the logo on hover/focus;
+  // labeled links (logo + word) stay static.
+  if (!text) anchor.classList.add('mb-logo-link');
   anchor.target = '_blank';
   anchor.rel = 'noreferrer noopener';
   anchor.setAttribute('aria-label', label);
