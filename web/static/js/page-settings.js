@@ -31,7 +31,17 @@ function rootRow(value) {
   input.autocomplete = 'off';
   input.spellcheck = false;
   input.setAttribute('aria-label', 'Music folder path');
-  field.append(el('span', '', 'Music folder'), input);
+  field.append(
+    el('span', '', 'Music folder'),
+    input,
+    el(
+      'span',
+      'settings-hint',
+      'Absolute paths to existing music directories. Removing a folder ' +
+        'hides its files without deleting them; adding one scans it right ' +
+        'away. Folders cannot overlap.',
+    ),
+  );
   const remove = el('button', 'icon-btn', '×');
   remove.type = 'button';
   remove.title = 'Remove this folder';

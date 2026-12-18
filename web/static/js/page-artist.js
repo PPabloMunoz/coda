@@ -71,7 +71,6 @@ function initArtistPage() {
   const artistName = byId('artist-name');
   const artistMb = byId('artist-mb');
   const artistMbRow = byId('artist-mb-row');
-  const artistMeta = byId('artist-meta');
   const artistActions = byId('artist-actions');
   const importStatusNode = byId('import-status');
   const trackTotal = byId('track-total');
@@ -177,13 +176,6 @@ function initArtistPage() {
     );
     artistName.textContent = collab.name;
     renderArtistLinks(collab, false);
-
-    const meta = ['Not in your library yet'];
-    if (collab.disambiguation) meta.push(collab.disambiguation);
-    if (collab['sort-name'] && collab['sort-name'] !== collab.name) {
-      meta.push(`Sort name: ${collab['sort-name']}`);
-    }
-    artistMeta.textContent = meta.join(' · ');
 
     const addButton = el(
       'button',
@@ -1052,13 +1044,6 @@ function initArtistPage() {
       });
       renderHeroPhoto();
       artistName.textContent = artist.name;
-
-      const meta = [];
-      if (artist.disambiguation) meta.push(artist.disambiguation);
-      if (artist['sort-name'] && artist['sort-name'] !== artist.name) {
-        meta.push(`Sort name: ${artist['sort-name']}`);
-      }
-      artistMeta.textContent = meta.join(' · ') || 'MusicBrainz artist';
 
       renderArtistLinks(artist, true);
       const refreshButton = el(
