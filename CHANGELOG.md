@@ -18,6 +18,14 @@ before upgrading and back up your database (see
   (a roots change queues a scan), while host/port are saved as
   restart-required. Keys overridden by `CODA_*` environment variables are
   shown with their effective values and a warning.
+- First-run setup wizard (`/setup`, `GET /api/v1/fs/browse`): a fresh
+  install (no roots, empty library) opens the wizard on first visit. Pick
+  music folders by browsing the server machine's directory tree
+  (bookmarks, up-navigation; symlinked and hidden folders skipped),
+  optionally adjust host/port/allowed hosts/scan settings, and finish —
+  settings save through the settings endpoint and the first scan queues
+  itself. “Skip for now” dismisses it for the browser session; Settings
+  relaunches it via **Run setup wizard**.
 
 ## [0.3.6] - 2026-12-16
 

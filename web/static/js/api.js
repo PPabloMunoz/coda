@@ -419,6 +419,10 @@ export const api = {
       method: 'DELETE',
     }),
 
+  browseFolders: (path) =>
+    request(
+      `/api/v1/fs/browse${path ? `?path=${encodeURIComponent(path)}` : ''}`,
+    ),
   getSettings: () => request('/api/v1/settings'),
   updateSettings: (settings) =>
     request('/api/v1/settings', {
