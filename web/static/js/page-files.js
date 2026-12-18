@@ -18,12 +18,13 @@ import {
   byId,
   clear,
   clearStoredFilters,
+  coverArt,
+  discArt,
   el,
   emptyState,
-  link,
   loadStoredFilters,
+  openFileDialog,
   saveStoredFilters,
-  toast,
 } from './ui.js';
 
 function initFilesPage() {
@@ -77,80 +78,56 @@ function initFilesPage() {
   }
 
   function fileRow(file) {
+    // The whole card is a button opening the file dialog; there are no
+    // per-card actions anymore (they live in the dialog).
     const row = el(
-      'article',
-      `file-row ${file.track_id ? 'is-linked' : 'is-unlinked'}`,
+      'button',
+      `file-row file-card ${file.track_id ? 'is-linked' : 'is-unlinked'}`,
     );
+    row.type = 'button';
+    row.title = file.path;
+    row.setAttribute('aria-label', `View details for ${baseName(file.path)}`);
 
-    const format = el(
-      'div',
-      'file-row__format',
-      (file.format_hint || extension(file.path)).toUpperCase(),
-    );
+    const art = el('span', 'file-card__art');
+    if (file.track?.group?.id) {
+      art.append(coverArt('group', file.track.group.id));
+    } else {
+      art.append(discArt(file.path));
+    }
 
-    const main = el('div', 'file-row__main');
+    const main = el('span', 'file-row__main');
     main.append(
-      el('h3', 'file-row__name', baseName(file.path)),
-      el('p', 'file-row__path', dirName(file.path)),
+      el('span', 'file-row__name', baseName(file.path)),
+      el('span', 'file-row__path', dirName(file.path)),
     );
 
     if (file.track) {
-      const trackLine = el('p', 'file-row__track');
-      trackLine.append(
-        link(
-          `/release-group?id=${encodeURIComponent(file.track.group.id)}`,
-          file.track.title,
+      const artist = creditName(file.track.credit);
+      main.append(
+        el(
+          'span',
+          'file-row__track',
+          artist ? `${file.track.title} — ${artist}` : file.track.title,
         ),
       );
-      const artist = creditName(file.track.credit);
-      if (artist) trackLine.append(document.createTextNode(` — ${artist}`));
-      main.append(trackLine);
     }
 
-    const meta = el('div', 'file-row__meta');
+    const meta = el('span', 'file-row__meta');
     meta.append(
+      el(
+        'span',
+        '',
+        (file.format_hint || extension(file.path)).toUpperCase(),
+      ),
       el('span', '', formatBytes(file.size_bytes)),
       el('span', '', `Scanned ${formatDate(file.scanned_at)}`),
     );
     main.append(meta);
 
-    const actions = el('div', 'file-row__actions');
-    if (file.track_id) {
-      const refresh = el(
-        'button',
-        'btn btn--sm btn--secondary btn--icon btn--icon-refresh',
-        'Refresh',
-      );
-      refresh.type = 'button';
-      refresh.title = 'Rewrite tags from the linked track';
-      refresh.addEventListener('click', () => refreshFile(file, refresh));
-      actions.append(refresh);
-      const unlink = el(
-        'button',
-        'btn btn--sm btn--danger btn--icon btn--icon-trash',
-        'Unlink',
-      );
-      unlink.type = 'button';
-      unlink.addEventListener('click', () => unlinkFile(file, unlink));
-      actions.append(unlink);
-    } else {
-      actions.append(
-        link(
-          `/link?file=${file.id}`,
-          'Link to track',
-          'btn btn--sm btn--primary btn--icon btn--icon-link',
-        ),
-      );
-    }
-    actions.append(
-      link(
-        `/file?id=${file.id}`,
-        'Details',
-        'btn btn--sm btn--icon btn--icon-info',
-      ),
+    row.append(art, main);
+    row.addEventListener('click', () =>
+      openFileDialog(file, { onChanged: () => void load() }),
     );
-
-    row.append(format, main, actions);
     return row;
   }
 
@@ -204,68 +181,6 @@ function initFilesPage() {
 
     prev.disabled = offset <= 0;
     next.disabled = offset + limit >= total;
-  }
-
-  async function unlinkFile(file, button) {
-    const name = baseName(file.path);
-    const confirmed = window.confirm(
-      `Remove the MusicBrainz link and clear tags from “${name}”?`,
-    );
-    if (!confirmed) return;
-
-    button.disabled = true;
-    button.textContent = 'Unlinking…';
-    try {
-      const response = await api.unlink(file.id);
-      if (!response.ok) {
-        let message = response.statusText;
-        try {
-          message = (await response.json()).error ?? message;
-        } catch {
-          /* keep status text */
-        }
-        toast(`Could not unlink: ${message}`, 'error');
-        return;
-      }
-      toast(`${name} unlinked.`, 'ok');
-      await load();
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : String(error);
-      toast(`Could not unlink: ${message}`, 'error');
-    } finally {
-      button.disabled = false;
-      button.textContent = 'Unlink';
-    }
-  }
-
-  async function refreshFile(file, button) {
-    const name = baseName(file.path);
-
-    button.disabled = true;
-    button.textContent = 'Refreshing…';
-    try {
-      const response = await api.refreshFile(file.id);
-      if (!response.ok) {
-        let message = response.statusText;
-        try {
-          message = (await response.json()).error ?? message;
-        } catch {
-          /* keep status text */
-        }
-        toast(`Could not refresh tags: ${message}`, 'error');
-        return;
-      }
-      toast(`Tags refreshed for ${name}.`, 'ok');
-      await load();
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : String(error);
-      toast(`Could not refresh tags: ${message}`, 'error');
-    } finally {
-      button.disabled = false;
-      button.textContent = 'Refresh';
-    }
   }
 
   async function load() {

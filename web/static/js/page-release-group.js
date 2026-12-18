@@ -32,6 +32,7 @@ import {
   mbLogoLink,
   normalize,
   openDeleteDialog,
+  openFileDialog,
   picker,
   setBusy,
   setFormStatus,
@@ -46,7 +47,7 @@ function formatKey(file) {
   return (file.format_hint || extension(file.path)).toUpperCase();
 }
 
-function renderFileCell(track, onLink) {
+function renderFileCell(track, onLink, onFileOpen) {
   const cell = el('td');
   const files = track.files || [];
   if (files.length === 0) {
@@ -63,7 +64,10 @@ function renderFileCell(track, onLink) {
   }
 
   const first = files[0];
-  const anchor = link(`/file?id=${first.id}`, '', 'track-file');
+  const anchor = el('button', 'track-file');
+  anchor.type = 'button';
+  anchor.setAttribute('aria-label', `View details for ${baseName(first.path)}`);
+  anchor.addEventListener('click', () => onFileOpen?.(first));
   const fileName = el('span', 'track-file__name', baseName(first.path));
   const fileArrow = el('span', 'track-file__arrow', '↗');
   fileArrow.setAttribute('aria-hidden', 'true');
@@ -76,7 +80,7 @@ function renderFileCell(track, onLink) {
   return cell;
 }
 
-function renderTrack(track, onLink, options = {}) {
+function renderTrack(track, onLink, options = {}, onFileOpen) {
   const row = el('tr');
 
   const disc = el('td', 'num', String(track.disc));
@@ -106,12 +110,12 @@ function renderTrack(track, onLink, options = {}) {
     creditCell,
     length,
     mbCell,
-    renderFileCell(track, onLink),
+    renderFileCell(track, onLink, onFileOpen),
   );
   return row;
 }
 
-function renderTrackTable(tracks, showDisc, onLink) {
+function renderTrackTable(tracks, showDisc, onLink, onFileOpen) {
   const tableWrap = el('div', 'table-wrap');
   const table = el('table', 'data-table');
   const thead = el('thead');
@@ -136,8 +140,8 @@ function renderTrackTable(tracks, showDisc, onLink) {
     for (const track of tracks) {
       fragment.append(
         showDisc
-          ? renderTrack(track, onLink)
-          : renderTrack(track, onLink, { hideDisc: true }),
+          ? renderTrack(track, onLink, {}, onFileOpen)
+          : renderTrack(track, onLink, { hideDisc: true }, onFileOpen),
       );
     }
     tbody.append(fragment);
@@ -1052,13 +1056,19 @@ function initReleaseGroupPage() {
             tracks.filter((track) => track.disc === disc),
             false,
             openLinkDialog,
+            (file) =>
+              openFileDialog(file, { onChanged: () => void load() }),
           ),
         );
         fragment.append(section);
       }
       tracksWrap.append(fragment);
     } else {
-      tracksWrap.append(renderTrackTable(tracks, false, openLinkDialog));
+      tracksWrap.append(
+        renderTrackTable(tracks, false, openLinkDialog, (file) =>
+          openFileDialog(file, { onChanged: () => void load() }),
+        ),
+      );
     }
   }
 

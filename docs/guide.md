@@ -469,6 +469,11 @@ display-only and never embedded into audio files.
   working); **Reset filters** in each toolbar clears the saved view back
   to defaults. Storage is per browser — clear site data to forget it
   everywhere.
+- Clicking a file card on **All files** opens its details in a popup —
+  release-group cover art, link/track info, stats, and the Refresh tags /
+  Unlink / Delete actions — instead of navigating to a separate page. The
+  same popup opens from Unlinked filenames and from a file on the
+  release-group page; the standalone file page remains for direct links.
 - Background jobs: daily prune of trackless collaboration-only artists,
   weekly purge of soft-deleted artists with no credits, Friday 03:00
   discography refresh (one import per library artist).

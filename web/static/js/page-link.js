@@ -31,6 +31,7 @@ import {
   setBusy,
   setFormStatus,
   coverArt,
+  openFileDialog,
   picker,
   toast,
 } from './ui.js';
@@ -131,8 +132,22 @@ function initLinkPage() {
     const format = el('div', 'file-row__format', formatKey(file));
 
     const main = el('div', 'file-row__main');
+    const nameButton = el(
+      'button',
+      'file-row__name file-name-button',
+      baseName(file.path),
+    );
+    nameButton.type = 'button';
+    nameButton.title = file.path;
+    nameButton.setAttribute(
+      'aria-label',
+      `View details for ${baseName(file.path)}`,
+    );
+    nameButton.addEventListener('click', () =>
+      openFileDialog(file, { onChanged: () => void loadFiles() }),
+    );
     main.append(
-      el('h3', 'file-row__name', baseName(file.path)),
+      nameButton,
       el('p', 'file-row__path', dirName(file.path)),
     );
 
@@ -174,14 +189,6 @@ function initLinkPage() {
       );
       actions.append(switchButton);
     }
-
-    actions.append(
-      link(
-        `/file?id=${file.id}`,
-        'Details',
-        'btn btn--sm btn--icon btn--icon-info',
-      ),
-    );
 
     row.append(format, main, actions);
     return row;

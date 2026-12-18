@@ -9,6 +9,16 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+### Added
+
+- File details now open in a popup instead of navigating away: clicking a
+  file card on All files (the whole card is the button, now led by the
+  release-group cover — or a disc placeholder for unlinked files) shows
+  the cover, link/track info, stats, detail table, and Refresh tags /
+  Unlink / Delete actions in a dialog. The same dialog opens from
+  Unlinked filenames and from files on the release-group page; the
+  standalone file page remains for direct links.
+
 ## [0.4.0] - 2026-12-18
 
 ### Added

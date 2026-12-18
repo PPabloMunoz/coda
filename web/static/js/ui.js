@@ -1,7 +1,13 @@
 // Shared DOM helpers and deterministic placeholder art.
 // Ported verbatim from the Astro `src/lib/ui.ts` — types stripped, runtime identical.
 
-import { coverUrl } from './api.js';
+import { api, coverUrl, creditName, mbUrl } from './api.js';
+import {
+  baseName,
+  formatBytes,
+  formatDate,
+  formatDateTime,
+} from './format.js';
 
 export function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -889,4 +895,403 @@ export function openDeleteDialog({ title, copy, permanentHint }) {
 
     dialog.showModal();
   });
+}
+
+/**
+ * Shared file-details dialog: the standalone /file page's content (cover
+ * art, link panel, stats, detail table, and Refresh/Unlink/Delete
+ * actions) in a modal, so list pages can show a file in place instead of
+ * navigating away. `seed` is a file object from a list response (used for
+ * the instant heading) or a bare id; the dialog always re-fetches the
+ * fresh record. `options.onChanged` runs after a successful Refresh,
+ * Unlink, or Delete so the host page can reload its list. Unlink
+ * re-renders the dialog in its unlinked state; Delete closes it.
+ */
+export function openFileDialog(seed, options = {}) {
+  const onChanged = options.onChanged ?? (() => {});
+  const fileID =
+    seed && typeof seed === 'object' ? seed.id : seed;
+  const seedName =
+    seed && typeof seed === 'object' && seed.path
+      ? baseName(seed.path)
+      : 'File';
+
+  const dialog = document.createElement('dialog');
+  dialog.className = 'file-dialog';
+  dialog.setAttribute('aria-labelledby', 'file-dialog-title');
+  const panel = el('div', 'dialog__panel');
+  dialog.append(panel);
+  document.body.append(dialog);
+
+  let current = null;
+  let actionBusy = false;
+
+  function closeDialog() {
+    if (actionBusy || !dialog.open) return;
+    dialog.close();
+  }
+  dialog.addEventListener('close', () => dialog.remove());
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog) closeDialog();
+  });
+  dialog.addEventListener('cancel', (event) => {
+    if (actionBusy) event.preventDefault();
+  });
+
+  function buildHead(titleText) {
+    const head = el('div', 'dialog__head');
+    const headText = el('div');
+    const title = el('h2', '', titleText);
+    title.id = 'file-dialog-title';
+    headText.append(el('p', 'eyebrow', 'File'), title);
+    const close = el('button', 'icon-btn', '×');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Close');
+    close.addEventListener('click', closeDialog);
+    head.append(headText, close);
+    return head;
+  }
+
+  async function responseMessage(response) {
+    let message = response.statusText;
+    try {
+      message = (await response.json()).error ?? message;
+    } catch {
+      /* keep status text */
+    }
+    return message;
+  }
+
+  function metaRow(label, valueNode) {
+    const row = el('div', 'link-panel__meta');
+    row.append(el('span', '', label), valueNode);
+    return row;
+  }
+
+  function renderLinkInfo(file) {
+    const info = el('div', 'file-dialog__info');
+    info.append(el('p', 'eyebrow', 'MusicBrainz link'));
+
+    const track = file.track;
+    if (track) {
+      info.append(el('div', 'link-panel__title', track.title));
+      const artist = creditName(track.credit);
+      if (artist) info.append(el('p', 'muted', artist));
+      info.append(
+        metaRow('Release', el('span', '', track.release?.title || '—')),
+      );
+      if (track.group?.id) {
+        info.append(
+          metaRow(
+            'Group',
+            link(
+              `/release-group?id=${encodeURIComponent(track.group.id)}`,
+              track.group.title,
+            ),
+          ),
+        );
+      }
+      const trackId = el('span', 'mono', track.id);
+      trackId.translate = false;
+      info.append(metaRow('Track', trackId));
+    } else if (file.track_id) {
+      info.append(el('div', 'link-panel__title', 'This file is linked'));
+      const trackId = el('span', 'mono', file.track_id);
+      trackId.translate = false;
+      info.append(metaRow('Track', trackId));
+    } else {
+      info.append(
+        el('div', 'link-panel__title', 'This file isn’t linked yet'),
+        el(
+          'p',
+          'muted',
+          'Choose an artist, release group, release, and track to write MusicBrainz tags.',
+        ),
+      );
+    }
+    return info;
+  }
+
+  function statCard(label, value, stateClass) {
+    const card = el('div', `stat-card${stateClass ? ` ${stateClass}` : ''}`);
+    card.append(
+      el('span', 'stat-card__label', label),
+      el('span', 'stat-card__value', value),
+    );
+    return card;
+  }
+
+  function detailRow(label, value, mono = false) {
+    const row = el('tr');
+    const head = el('th', '', label);
+    head.scope = 'row';
+    row.append(head, el('td', mono ? 'mono' : '', value));
+    return row;
+  }
+
+  function render(file) {
+    current = file;
+    const name = baseName(file.path);
+    panel.replaceChildren();
+
+    const hero = el('div', 'file-dialog__hero');
+    const art = el('div', 'file-dialog__art');
+    if (file.track?.group?.id) {
+      art.append(
+        coverArt('group', file.track.group.id, `${file.track.group.title} cover`),
+      );
+    } else {
+      art.append(discArt(file.path));
+    }
+    hero.append(art, renderLinkInfo(file));
+
+    const stats = el('div', 'stat-row');
+    stats.append(
+      statCard(
+        'Format',
+        (file.format_hint || 'audio').toUpperCase(),
+      ),
+      statCard('Size', formatBytes(file.size_bytes)),
+      statCard('Scanned', formatDate(file.scanned_at)),
+      statCard(
+        'Link',
+        file.track_id ? 'Linked' : 'Unlinked',
+        file.track_id ? 'is-linked' : 'is-unlinked',
+      ),
+    );
+
+    const tbody = el('tbody');
+    tbody.append(
+      detailRow('Path', file.path, true),
+      detailRow('Format hint', file.format_hint || '—'),
+      detailRow('Size', formatBytes(file.size_bytes)),
+      detailRow(
+        'Modified',
+        file.mtime_ns > 0
+          ? formatDateTime(new Date(file.mtime_ns / 1_000_000).toISOString())
+          : '—',
+      ),
+      detailRow('Scanned', formatDateTime(file.scanned_at)),
+      detailRow('Track MBID', file.track_id || '—', true),
+    );
+    const table = el('table', 'data-table detail-table');
+    table.append(tbody);
+    const tableWrap = el('div', 'table-wrap');
+    tableWrap.append(table);
+
+    panel.append(
+      buildHead(name),
+      el('p', 'file-dialog__path mono', file.path),
+      hero,
+      stats,
+      tableWrap,
+      renderActions(file),
+    );
+  }
+
+  function actionButton(label, className, onClick, title) {
+    const button = el('button', className, label);
+    button.type = 'button';
+    if (title) button.title = title;
+    button.addEventListener('click', () => void onClick(button));
+    return button;
+  }
+
+  function renderActions(file) {
+    const actions = el('div', 'dialog__actions file-dialog__actions');
+    if (file.track_id) {
+      if (file.track) {
+        actions.append(
+          mbLogoLink(
+            mbUrl.recording(file.track.recording_id),
+            'btn btn--secondary',
+            `Open ${file.track.title} on MusicBrainz`,
+          ),
+        );
+      } else {
+        actions.append(
+          mbLogoLink(
+            mbUrl.track(file.track_id),
+            'btn btn--secondary',
+            'Open track on MusicBrainz',
+          ),
+        );
+      }
+      actions.append(
+        actionButton(
+          'Refresh tags',
+          'btn btn--secondary btn--icon btn--icon-refresh',
+          refreshFile,
+        ),
+        actionButton(
+          'Unlink',
+          'btn btn--danger btn--icon btn--icon-trash',
+          unlinkFile,
+        ),
+      );
+      const headerDelete = actionButton(
+        'Delete file',
+        'btn btn--danger btn--icon btn--icon-trash',
+        deleteFile,
+      );
+      headerDelete.disabled = true;
+      headerDelete.title = 'Unlink this file before deleting it.';
+      actions.append(headerDelete);
+    } else {
+      // A plain <a> inside a modal <dialog> gets its navigation eaten in
+      // some engines (the dialog closes and the click goes nowhere), so
+      // close explicitly and navigate from code instead.
+      const linkButton = el(
+        'button',
+        'btn btn--primary btn--icon btn--icon-link',
+        'Link this file',
+      );
+      linkButton.type = 'button';
+      linkButton.addEventListener('click', () => {
+        const href = `/link?file=${file.id}`;
+        dialog.close();
+        window.location.assign(href);
+      });
+      actions.append(
+        linkButton,
+        actionButton(
+          'Delete file',
+          'btn btn--danger btn--icon btn--icon-trash',
+          deleteFile,
+        ),
+      );
+    }
+    return actions;
+  }
+
+  async function refreshFile(button) {
+    if (!current || actionBusy) return;
+    const name = baseName(current.path);
+    actionBusy = true;
+    setBusy(button, true, 'Refreshing…');
+    try {
+      const response = await api.refreshFile(current.id);
+      if (!response.ok) {
+        toast(
+          `Could not refresh tags: ${await responseMessage(response)}`,
+          'error',
+        );
+        return;
+      }
+      toast(`Tags refreshed for ${name}.`, 'ok');
+      onChanged();
+      await load();
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error);
+      toast(`Could not refresh tags: ${message}`, 'error');
+    } finally {
+      actionBusy = false;
+      setBusy(button, false);
+    }
+  }
+
+  async function unlinkFile(button) {
+    if (!current || actionBusy) return;
+    const name = baseName(current.path);
+    const confirmed = window.confirm(
+      `Remove the MusicBrainz link and clear tags from “${name}”?`,
+    );
+    if (!confirmed) return;
+    actionBusy = true;
+    setBusy(button, true, 'Unlinking…');
+    try {
+      const response = await api.unlink(current.id);
+      if (!response.ok) {
+        toast(
+          `Could not unlink: ${await responseMessage(response)}`,
+          'error',
+        );
+        return;
+      }
+      toast(`${name} unlinked.`, 'ok');
+      onChanged();
+      await load();
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error);
+      toast(`Could not unlink: ${message}`, 'error');
+    } finally {
+      actionBusy = false;
+      setBusy(button, false);
+    }
+  }
+
+  async function deleteFile(button) {
+    if (!current || actionBusy) return;
+    const name = baseName(current.path);
+    const confirmed = window.confirm(
+      `Permanently delete “${name}” at ${current.path}? This cannot be undone.`,
+    );
+    if (!confirmed) return;
+    actionBusy = true;
+    setBusy(button, true, 'Deleting…');
+    try {
+      const response = await api.deleteFile(current.id);
+      if (response.status === 409) {
+        toast('Unlink this file before deleting it.', 'error');
+        await load();
+        return;
+      }
+      if (!response.ok) {
+        toast(
+          `Could not delete: ${await responseMessage(response)}`,
+          'error',
+        );
+        return;
+      }
+      toast(`${name} deleted.`, 'ok');
+      actionBusy = false;
+      dialog.close();
+      onChanged();
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error);
+      toast(`Could not delete: ${message}`, 'error');
+    } finally {
+      actionBusy = false;
+      setBusy(button, false);
+    }
+  }
+
+  function renderError(message) {
+    const notice = el('div', 'notice is-error', message);
+    const actions = el('div', 'dialog__actions');
+    const close = el('button', 'btn btn--secondary', 'Close');
+    close.type = 'button';
+    close.addEventListener('click', closeDialog);
+    actions.append(close);
+    panel.replaceChildren(buildHead(seedName), notice, actions);
+  }
+
+  async function load() {
+    if (!fileID) {
+      renderError('Missing file id.');
+      return;
+    }
+    try {
+      const file = await api.getFile(fileID, true);
+      if (!file) {
+        renderError('File not found.');
+        return;
+      }
+      render(file);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error);
+      renderError(`Could not load file: ${message}`);
+    }
+  }
+
+  panel.append(
+    buildHead(seedName),
+    el('p', 'notice', 'Loading file…'),
+  );
+  dialog.showModal();
+  void load();
 }
