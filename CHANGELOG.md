@@ -9,6 +9,11 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+### Changed
+
+- On the Unlinked page, clicking anywhere on a file card now opens the
+  file popup (the action buttons keep their own behavior).
+
 ## [0.6.2] - 2026-12-18
 
 ### Changed

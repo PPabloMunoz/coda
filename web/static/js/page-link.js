@@ -128,6 +128,15 @@ function initLinkPage() {
 
   function fileRow(file) {
     const row = el('article', 'file-row is-unlinked');
+    const openPopup = () =>
+      openFileDialog(file, { onChanged: () => void loadFiles() });
+    // The whole card opens the file popup; clicks on the action buttons
+    // inside it keep their own behavior (the name button still handles
+    // keyboard activation, so the card itself stays a plain article).
+    row.addEventListener('click', (event) => {
+      if (event.target.closest('button')) return;
+      openPopup();
+    });
 
     const format = el('div', 'file-row__format', formatKey(file));
 
@@ -143,9 +152,7 @@ function initLinkPage() {
       'aria-label',
       `View details for ${baseName(file.path)}`,
     );
-    nameButton.addEventListener('click', () =>
-      openFileDialog(file, { onChanged: () => void loadFiles() }),
-    );
+    nameButton.addEventListener('click', openPopup);
     main.append(
       nameButton,
       el('p', 'file-row__path', dirName(file.path)),
