@@ -9,6 +9,15 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+### Changed
+
+- The web UI now follows the OpenCode site style: a dark neutral grey
+  scale, square corners, mono headings/labels with system sans body text,
+  and a fixed left sidebar (indexed library nav with counts, library
+  search, health, and Rescan) that collapses to a top bar with a menu
+  sheet on narrow screens. All pages, dialogs, and actions are unchanged;
+  this is a visual recreation only.
+
 ## [0.5.0] - 2026-12-18
 
 ### Added

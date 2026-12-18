@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <link rel="icon" type="image/png" href="/logo.png" />
     <meta name="viewport" content="width=device-width" />
-    <meta name="theme-color" content="#14151a" />
+    <meta name="theme-color" content="#0c0c0c" />
     <meta
       name="description"
       content="Coda keeps a local music library linked to MusicBrainz, with tags Navidrome can read."
@@ -17,48 +17,83 @@
       Skip to content
     </a>
 
-    <header class="mast" aria-label="Site">
-      <div class="mast__inner">
-        <a class="mast__brand" href="/" aria-label="Coda home">
-          <img
-            src="/logo.png"
-            alt=""
-            width="36"
-            height="36"
-            aria-hidden="true"
+    <div class="mobilebar">
+      <button
+        class="mobilebar__toggle"
+        id="nav-toggle"
+        type="button"
+        aria-label="Open navigation"
+        aria-expanded="false"
+        aria-controls="site-sidebar"
+      >
+        <span aria-hidden="true"></span>
+        <span aria-hidden="true"></span>
+      </button>
+      <a class="mobilebar__brand" href="/" aria-label="Coda home">
+        <img src="/logo.png" alt="" width="24" height="24" aria-hidden="true" />
+        <span translate="no">Coda</span>
+      </a>
+    </div>
+
+    <div class="sidebar-scrim" id="sidebar-scrim" aria-hidden="true"></div>
+
+    <aside class="sidebar" id="site-sidebar" aria-label="Site">
+      <a class="sidebar__brand" href="/" aria-label="Coda home">
+        <img
+          src="/logo.png"
+          alt=""
+          width="28"
+          height="28"
+          aria-hidden="true"
+        />
+        <span class="sidebar__word" translate="no">Coda</span>
+      </a>
+
+      <div class="sidebar__search" id="topbar-search">
+        <label class="search">
+          <input
+            id="artist-search"
+            name="artist-search"
+            type="search"
+            placeholder="Search your library…"
+            autocomplete="off"
+            aria-label="Search artists in your library"
+            role="combobox"
+            aria-expanded="false"
+            aria-controls="artist-search-results"
+            aria-autocomplete="list"
           />
-          <span class="mast__word" translate="no">Coda</span>
-        </a>
+        </label>
+        <div
+          class="sidebar__results topbar__results"
+          id="artist-search-results"
+          role="listbox"
+          aria-label="Matching artists in your library"
+          hidden
+        ></div>
+        <kbd class="sidebar__kbd topbar__kbd" aria-hidden="true">
+          ⌘&nbsp;K
+        </kbd>
+      </div>
 
-        <div class="mast__search" id="topbar-search">
-          <label class="search">
-            <input
-              id="artist-search"
-              name="artist-search"
-              type="search"
-              placeholder="Search your library…"
-              autocomplete="off"
-              aria-label="Search artists in your library"
-              role="combobox"
-              aria-expanded="false"
-              aria-controls="artist-search-results"
-              aria-autocomplete="list"
-            />
-          </label>
-          <div
-            class="mast__results topbar__results"
-            id="artist-search-results"
-            role="listbox"
-            aria-label="Matching artists in your library"
-            hidden
-          ></div>
-          <kbd class="mast__kbd topbar__kbd" aria-hidden="true">
-            ⌘&nbsp;K
-          </kbd>
-        </div>
+      <nav class="sidebar__nav" aria-label="Library sections">
+        <ul>
+          <li><a href="/"><span>Artists</span><span class="sidebar__count" data-stat="artists"></span></a></li>
+          <li><a href="/release-groups" aria-current="page"><span>Release groups</span><span class="sidebar__count" data-stat="release_groups"></span></a></li>
+          <li><a href="/link"><span>Unlinked</span><span class="sidebar__count" data-stat="unlinked_files"></span></a></li>
+          <li><a href="/files"><span>All files</span><span class="sidebar__count" data-stat="total_files"></span></a></li>
+          <li><a href="/removed"><span>Permanently deleted</span><span class="sidebar__count" data-stat="ignored"></span></a></li>
+          <li><a href="/settings"><span>Settings</span></a></li>
+        </ul>
+      </nav>
 
+      <div class="sidebar__foot">
+        <p class="health" id="health">
+          <span class="health__dot" aria-hidden="true"></span>
+          <span class="health__label">Library</span>
+        </p>
         <button
-          class="btn btn--secondary btn--sm mast__rescan"
+          class="btn btn--secondary btn--sm sidebar__rescan"
           id="rescan"
           type="button"
           title="Scan root folders for new or removed files"
@@ -66,29 +101,7 @@
           Rescan
         </button>
       </div>
-      <div class="mast__tabs">
-        <nav class="mast__tabs-inner" aria-label="Library sections">
-          <a href="/">
-            Artists<span class="mast__tabs-count" data-stat="artists"></span>
-          </a>
-          <a href="/release-groups" aria-current="page">
-            Release groups<span class="mast__tabs-count" data-stat="release_groups"></span>
-          </a>
-          <a href="/link">
-            Unlinked<span class="mast__tabs-count" data-stat="unlinked_files"></span>
-          </a>
-          <a href="/files">
-            All files<span class="mast__tabs-count" data-stat="total_files"></span>
-          </a>
-          <a href="/removed">
-            Permanently deleted<span class="mast__tabs-count" data-stat="ignored"></span>
-          </a>
-          <a href="/settings">
-            Settings
-          </a>
-        </nav>
-      </div>
-    </header>
+    </aside>
 
     <main class="page" id="main" tabindex="-1">
       <nav class="crumbs" aria-label="Breadcrumb">

@@ -62,6 +62,7 @@ function initLayout() {
       /* status is optional */
     });
 
+  initSidebarNav();
   initTopbarSearch();
   for (const input of document.querySelectorAll('input[type="search"]')) {
     attachSearchClear(input);
@@ -195,6 +196,45 @@ function watchScan(button) {
       setBusy(button, false);
     }
   }, 1500);
+}
+
+// Mobile navigation: the sidebar collapses off-canvas under the mobile
+// topbar. Toggling `nav-open` on <body> drives the panel, scrim, and the
+// hamburger-to-X morph (all CSS); this only keeps aria state in sync.
+function initSidebarNav() {
+  const toggle = document.getElementById('nav-toggle');
+  if (!toggle) return;
+
+  function setOpen(open) {
+    document.body.classList.toggle('nav-open', open);
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    toggle.setAttribute(
+      'aria-label',
+      open ? 'Close navigation' : 'Open navigation',
+    );
+  }
+
+  toggle.addEventListener('click', () => {
+    setOpen(!document.body.classList.contains('nav-open'));
+  });
+
+  document
+    .getElementById('sidebar-scrim')
+    ?.addEventListener('click', () => setOpen(false));
+
+  document.addEventListener('keydown', (event) => {
+    if (
+      event.key === 'Escape' &&
+      document.body.classList.contains('nav-open')
+    ) {
+      setOpen(false);
+      toggle.focus();
+    }
+  });
+
+  for (const link of document.querySelectorAll('#site-sidebar a')) {
+    link.addEventListener('click', () => setOpen(false));
+  }
 }
 
 function initTopbarSearch() {
