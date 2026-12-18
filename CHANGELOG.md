@@ -9,6 +9,17 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-18
+
+### Added
+
+- The file popup shows audio quality in its detail table: a Quality row
+  (`FLAC · 1,100 kbps`, `MP3 · 256 kbps`) plus bitrate, sample rate,
+  channels, bit depth, and duration rows. Quality is read from TagLib's
+  audio properties during scans and persisted per file (migration
+  `0019`); the first scan after upgrading re-reads each file once to
+  backfill it.
+
 ## [0.4.1] - 2026-12-18
 
 ### Added
@@ -20,11 +31,6 @@ before upgrading and back up your database (see
   Unlink / Delete actions in a dialog. The same dialog opens from
   Unlinked filenames and from files on the release-group page; the
   standalone file page remains for direct links.
-- The file popup shows audio quality: a Quality stat (`FLAC · 1,100 kbps`,
-  `MP3 · 256 kbps`) plus bitrate, sample rate, channels, bit depth, and
-  duration rows. Quality is read from TagLib's audio properties during
-  scans and persisted per file (migration `0019`); the first scan after
-  upgrading re-reads each file once to backfill it.
 
 ## [0.4.0] - 2026-12-18
 
