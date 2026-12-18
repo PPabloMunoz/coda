@@ -169,6 +169,8 @@ function initReleaseGroupPage() {
   const tracksMeta = byId('tracks-meta');
   const tracksWrap = byId('tracks-wrap');
   const trackTotal = byId('track-total');
+  const releaseSize = byId('release-size');
+  const releaseSizeSep = byId('release-size-sep');
 
   const groupID = new URLSearchParams(location.search).get('id') ?? '';
   // Same-hue tile shown instantly; replaced with the named release on load.
@@ -1013,6 +1015,8 @@ function initReleaseGroupPage() {
     if (!release) {
       releaseDate.textContent = '—';
       trackTotal.textContent = '—';
+      releaseSize.hidden = true;
+      releaseSizeSep.hidden = true;
       tracksSection.hidden = true;
       noRelease.replaceChildren(
         emptyState(
@@ -1034,6 +1038,20 @@ function initReleaseGroupPage() {
     ).length;
     trackTotal.textContent =
       tracks.length > 0 ? `${linked} / ${tracks.length}` : '—';
+    const totalBytes = tracks.reduce(
+      (sum, track) =>
+        sum +
+        (track.files ?? []).reduce((s, f) => s + (f.size_bytes || 0), 0),
+      0,
+    );
+    if (totalBytes > 0) {
+      releaseSize.textContent = `${formatBytes(totalBytes)} on disk`;
+      releaseSize.hidden = false;
+      releaseSizeSep.hidden = false;
+    } else {
+      releaseSize.hidden = true;
+      releaseSizeSep.hidden = true;
+    }
     tracksMeta.textContent =
       tracks.length > 0 ? plural(tracks.length, 'track') : '';
     tracksSection.hidden = false;

@@ -9,6 +9,11 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+### Changed
+
+- The release-group page hero now shows the total on-disk size of the
+  release's linked files next to the track count.
+
 ## [0.6.1] - 2026-12-18
 
 ### Changed
