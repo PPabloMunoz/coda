@@ -1881,6 +1881,11 @@ select {
 	background: var(--warning);
 }
 
+/* Unlinked-page cards open the file popup on any click (see page-link.js). */
+[data-page='link'] .file-row {
+	cursor: pointer;
+}
+
 @media (hover: hover) and (pointer: fine) {
 	.file-row:hover {
 		border-color: var(--line-strong);
