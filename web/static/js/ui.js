@@ -1097,13 +1097,7 @@ export function openFileDialog(seed, options = {}) {
     const tableWrap = el('div', 'table-wrap');
     tableWrap.append(table);
 
-    panel.append(
-      buildHead(name),
-      el('p', 'file-dialog__path mono', file.path),
-      hero,
-      tableWrap,
-      renderActions(file),
-    );
+    panel.append(buildHead(name), hero, tableWrap, renderActions(file));
   }
 
   function actionButton(label, className, onClick, title) {
