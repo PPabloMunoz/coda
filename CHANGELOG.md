@@ -26,6 +26,11 @@ before upgrading and back up your database (see
   settings save through the settings endpoint and the first scan queues
   itself. “Skip for now” dismisses it for the browser session; Settings
   relaunches it via **Run setup wizard**.
+- List filters now persist per page in browser local storage: the Release
+  groups, Unlinked, All files, and Permanently deleted pages restore
+  their search, type, sort, per-page size, and page position on revisit
+  (URL parameters still win per-field for shared links). Each toolbar
+  gains a **Reset filters** button that clears the saved view to defaults.
 
 ## [0.3.6] - 2026-12-16
 

@@ -17,9 +17,12 @@ import {
 import {
   byId,
   clear,
+  clearStoredFilters,
   el,
   emptyState,
   link,
+  loadStoredFilters,
+  saveStoredFilters,
   toast,
 } from './ui.js';
 
@@ -33,21 +36,42 @@ function initFilesPage() {
   const limitSelect = byId('limit');
   const prev = byId('prev');
   const next = byId('next');
+  const resetFiltersButton = byId('reset-filters');
 
+  // View state layers, per field: URL param > stored filters > default.
+  const FILTER_KEY = 'files';
+  const stored = loadStoredFilters(FILTER_KEY);
+  const initialParams = new URLSearchParams(location.search);
   const initial = pageParams(50);
-  let limit = initial.limit;
-  let offset = initial.offset;
+  const storedLimitValue = Number(stored.limit);
+  let limit = initialParams.has('limit')
+    ? initial.limit
+    : [...limitSelect.options].some(
+        (option) => option.value === String(storedLimitValue),
+      )
+      ? storedLimitValue
+      : 50;
+  const storedOffsetValue = Number(stored.offset);
+  let offset = initialParams.has('offset')
+    ? initial.offset
+    : Number.isInteger(storedOffsetValue) && storedOffsetValue >= 0
+      ? storedOffsetValue
+      : 0;
   let total = 0;
   let files = [];
   let loadToken = 0;
   let searchTimer;
   limitSelect.value = String(limit);
 
-  // Deep-linkable view state: limit/offset come from pageParams, the rest
-  // is restored here so shared URLs reopen the same filtered view.
-  const initialParams = new URLSearchParams(location.search);
-  filter.value = initialParams.get('q') ?? '';
-  const initialSort = `${initialParams.get('sort') ?? 'path'}:${initialParams.get('order') ?? 'asc'}`;
+  filter.value =
+    initialParams.get('q') ?? (typeof stored.q === 'string' ? stored.q : '');
+  const initialSortField =
+    initialParams.get('sort') ??
+    (typeof stored.sort === 'string' ? stored.sort : null);
+  const initialSortOrder =
+    initialParams.get('order') ??
+    (typeof stored.order === 'string' ? stored.order : null);
+  const initialSort = `${initialSortField ?? 'path'}:${initialSortOrder ?? 'asc'}`;
   if ([...sortSelect.options].some((option) => option.value === initialSort)) {
     sortSelect.value = initialSort;
   }
@@ -157,6 +181,11 @@ function initFilesPage() {
           'The library changed since this page was loaded.',
           { href: '/files', label: 'Start over' },
         );
+        state
+          .querySelector('a')
+          ?.addEventListener('click', () =>
+            clearStoredFilters(FILTER_KEY),
+          );
       }
       empty.replaceChildren(state);
     } else {
@@ -278,6 +307,13 @@ function initFilesPage() {
         urlParams.set('order', sortOrder);
       }
       history.replaceState(history.state, '', `?${urlParams.toString()}`);
+      saveStoredFilters(FILTER_KEY, {
+        q: query,
+        sort: sortField,
+        order: sortOrder,
+        limit,
+        offset,
+      });
     } catch (error) {
       if (token !== loadToken) return;
       clear(list);
@@ -302,6 +338,15 @@ function initFilesPage() {
   });
   limitSelect.addEventListener('change', () => {
     limit = Number(limitSelect.value) || 50;
+    offset = 0;
+    void load();
+  });
+  resetFiltersButton.addEventListener('click', () => {
+    clearStoredFilters(FILTER_KEY);
+    filter.value = '';
+    sortSelect.value = 'path:asc';
+    limit = 50;
+    limitSelect.value = '50';
     offset = 0;
     void load();
   });
