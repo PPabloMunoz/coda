@@ -9,6 +9,8 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-18
+
 ### Added
 
 - File details now open in a popup instead of navigating away: clicking a
