@@ -9,6 +9,8 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-19
+
 ### Changed
 
 - The release-group on-disk size now renders its value in the same strong
