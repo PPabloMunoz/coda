@@ -163,7 +163,7 @@ func (f *Fetcher) fetchDeezer(ctx context.Context, artist, album string) (*Resul
 		}
 		return nil, err
 	}
-	return f.normalizeResult(SourceDeezer, coverURL, body)
+	return f.normalizeResult(ctx, SourceDeezer, coverURL, body)
 }
 
 // deezerArtistSearch is the subset of /search/artist we read.
@@ -267,5 +267,5 @@ func (f *Fetcher) fetchDeezerArtist(ctx context.Context, name string) (*Result, 
 		}
 		return nil, err
 	}
-	return f.normalizeResult(SourceDeezer, pictureURL, body)
+	return f.normalizeResult(ctx, SourceDeezer, pictureURL, body)
 }

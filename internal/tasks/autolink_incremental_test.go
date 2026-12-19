@@ -21,7 +21,7 @@ func TestAutoLinkPicksUpNewImport(t *testing.T) {
 	trackID := "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
 	path := filepath.Join(root, "song.wav")
 	writeTestWav(t, path)
-	if err := tags.WriteTags(path, tags.ToMap(&tags.Snapshot{
+	if err := tags.WriteTags(context.Background(), path, tags.ToMap(&tags.Snapshot{
 		Title: "New Song", Album: "New Release", ArtistRaw: "New Artist",
 		TrackNumber: 1, DiscNumber: 1, MBReleaseTrackID: trackID,
 	})); err != nil {

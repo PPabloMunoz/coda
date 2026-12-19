@@ -1,6 +1,7 @@
 package tags
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"sync"
@@ -54,7 +55,7 @@ func TestPooledModuleReuse(t *testing.T) {
 func TestPooledConcurrentReads(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "song.wav")
 	writeWav(t, path)
-	if err := WriteTags(path, map[string][]string{"TITLE": {"Pooled"}, "ARTIST": {"Poolers"}}); err != nil {
+	if err := WriteTags(context.Background(), path, map[string][]string{"TITLE": {"Pooled"}, "ARTIST": {"Poolers"}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -66,7 +67,7 @@ func TestPooledConcurrentReads(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for range 10 {
-				snap, err := Read(path)
+				snap, err := Read(context.Background(), path)
 				if err != nil {
 					errs <- err
 					return
@@ -94,7 +95,7 @@ func TestReadAudioProperties(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "song.wav")
 	writeWav(t, path)
 
-	props, err := ReadAudioProperties(path)
+	props, err := ReadAudioProperties(context.Background(), path)
 	if err != nil {
 		t.Fatalf("ReadAudioProperties = %v", err)
 	}

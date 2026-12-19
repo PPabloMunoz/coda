@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"io"
 	"strconv"
@@ -19,7 +20,7 @@ var errTestRead = errors.New("test tag read failure")
 func stubSyncProperties(t testing.TB) {
 	t.Helper()
 	prev := syncReadProperties
-	syncReadProperties = func(string) (tags.AudioProperties, error) {
+	syncReadProperties = func(context.Context, string) (tags.AudioProperties, error) {
 		return tags.AudioProperties{
 			Format:     "mpeg",
 			BitRate:    256,
@@ -46,7 +47,7 @@ func TestSyncIncrementalSkipsTagReads(t *testing.T) {
 	calls := atomic.Int32{}
 	prev := syncReadTags
 	stubSyncProperties(t)
-	syncReadTags = func(path string) (*tags.Snapshot, error) {
+	syncReadTags = func(_ context.Context, path string) (*tags.Snapshot, error) {
 		calls.Add(1)
 		return &tags.Snapshot{MBReleaseTrackID: testTrackID}, nil
 	}
@@ -104,7 +105,7 @@ func TestSyncFailedReadRetries(t *testing.T) {
 	prev := syncReadTags
 	stubSyncProperties(t)
 	defer func() { syncReadTags = prev }()
-	syncReadTags = func(path string) (*tags.Snapshot, error) {
+	syncReadTags = func(_ context.Context, path string) (*tags.Snapshot, error) {
 		return nil, errTestRead
 	}
 
@@ -135,7 +136,7 @@ func TestAutoLinkCandidatesAfterImport(t *testing.T) {
 
 	prev := syncReadTags
 	stubSyncProperties(t)
-	syncReadTags = func(path string) (*tags.Snapshot, error) {
+	syncReadTags = func(_ context.Context, path string) (*tags.Snapshot, error) {
 		return &tags.Snapshot{MBReleaseTrackID: testTrackID}, nil
 	}
 	defer func() { syncReadTags = prev }()
@@ -175,7 +176,7 @@ func TestSyncBatchedUpsert(t *testing.T) {
 
 	prev := syncReadTags
 	stubSyncProperties(t)
-	syncReadTags = func(path string) (*tags.Snapshot, error) {
+	syncReadTags = func(_ context.Context, path string) (*tags.Snapshot, error) {
 		return &tags.Snapshot{}, nil
 	}
 	defer func() { syncReadTags = prev }()
@@ -219,7 +220,7 @@ func BenchmarkSyncSettled(b *testing.B) {
 	}
 	prev := syncReadTags
 	stubSyncProperties(b)
-	syncReadTags = func(path string) (*tags.Snapshot, error) {
+	syncReadTags = func(_ context.Context, path string) (*tags.Snapshot, error) {
 		return &tags.Snapshot{}, nil
 	}
 	defer func() { syncReadTags = prev }()
@@ -254,7 +255,7 @@ func TestSyncStoresAudioQuality(t *testing.T) {
 
 	calls := atomic.Int32{}
 	prev := syncReadTags
-	syncReadTags = func(path string) (*tags.Snapshot, error) {
+	syncReadTags = func(_ context.Context, path string) (*tags.Snapshot, error) {
 		calls.Add(1)
 		return &tags.Snapshot{}, nil
 	}

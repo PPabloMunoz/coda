@@ -1,6 +1,7 @@
 package tags
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -22,7 +23,7 @@ func TestMutateContinuesWhenOwnershipCopyFails(t *testing.T) {
 	}
 	defer func() { preserveOwnership = prev }()
 
-	if err := mutate(path, func(tmp string) error {
+	if err := mutate(context.Background(), path, func(_ context.Context, tmp string) error {
 		return os.WriteFile(tmp, []byte("rewritten"), 0o644)
 	}); err != nil {
 		t.Fatalf("mutate with failed chown: %v", err)

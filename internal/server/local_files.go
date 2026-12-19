@@ -157,7 +157,11 @@ func (h *Handler) unlink(c *gin.Context) {
 
 	start := time.Now()
 
-	unlock := tasks.LockFileOp(localFileID)
+	unlock, err := tasks.LockFileOp(ctx, localFileID)
+	if err != nil {
+		h.writeAppError(c, err)
+		return
+	}
 	defer unlock()
 
 	localFile, err := h.files.GetFile(ctx, localFileID, false)
@@ -166,7 +170,7 @@ func (h *Handler) unlink(c *gin.Context) {
 		return
 	}
 
-	if err := tags.ClearTagsAndCoverInPlace(localFile.Path, true); err != nil {
+	if err := tags.ClearTagsAndCoverInPlace(ctx, localFile.Path, true); err != nil {
 		h.writeAppError(c, apperrors.Wrap(
 			apperrors.ErrInternal,
 			fmt.Errorf("unlink file=%d clear tags -> %w", localFileID, err)),
@@ -202,7 +206,11 @@ func (h *Handler) deleteLocalFile(c *gin.Context) {
 
 	start := time.Now()
 
-	unlock := tasks.LockFileOp(localFileID)
+	unlock, err := tasks.LockFileOp(ctx, localFileID)
+	if err != nil {
+		h.writeAppError(c, err)
+		return
+	}
 	defer unlock()
 
 	localFile, err := h.files.GetFile(ctx, localFileID, false)
@@ -330,7 +338,11 @@ func (h *Handler) switchFileRelease(c *gin.Context) {
 
 	// Serialize with link/unlink/refresh for this file: another request must
 	// not change its tags or link state between the read below and the switch.
-	unlock := tasks.LockFileOp(localFileID)
+	unlock, err := tasks.LockFileOp(ctx, localFileID)
+	if err != nil {
+		h.writeAppError(c, err)
+		return
+	}
 	defer unlock()
 
 	file, err := h.files.GetFile(ctx, localFileID, false)
@@ -346,7 +358,7 @@ func (h *Handler) switchFileRelease(c *gin.Context) {
 		return
 	}
 
-	snap, err := tags.Read(file.Path)
+	snap, err := tags.Read(ctx, file.Path)
 	if err != nil {
 		h.writeAppError(c, apperrors.Wrap(
 			apperrors.ErrInternal,
@@ -490,7 +502,7 @@ func (h *Handler) getFileSuggestions(c *gin.Context) {
 		return
 	}
 
-	snap, err := tags.Read(file.Path)
+	snap, err := tags.Read(ctx, file.Path)
 	if err != nil {
 		h.log.Errorf("suggest file=%d read tags -> %v", localFileID, err)
 		c.JSON(http.StatusOK, store.SuggestionResult{

@@ -40,7 +40,7 @@ func decodeDims(t *testing.T, data []byte) (format string, w, h int) {
 }
 
 func TestNormalizeDownscalesLargePNGToJPEG(t *testing.T) {
-	out, mime, err := Normalize(encodeTestPNG(t, 2400, 1600))
+	out, mime, err := Normalize(context.Background(), encodeTestPNG(t, 2400, 1600))
 	if err != nil {
 		t.Fatalf("Normalize = %v", err)
 	}
@@ -63,7 +63,7 @@ func TestNormalizeKeepsSmallJPEGUntouched(t *testing.T) {
 		t.Fatalf("jpeg.Encode = %v", err)
 	}
 	in := buf.Bytes()
-	out, mime, err := Normalize(in)
+	out, mime, err := Normalize(context.Background(), in)
 	if err != nil {
 		t.Fatalf("Normalize = %v", err)
 	}
@@ -77,7 +77,7 @@ func TestNormalizeKeepsSmallJPEGUntouched(t *testing.T) {
 
 func TestNormalizeConvertsSmallPNGToJPEG(t *testing.T) {
 	in := encodeTestPNG(t, 200, 200)
-	out, mime, err := Normalize(in)
+	out, mime, err := Normalize(context.Background(), in)
 	if err != nil {
 		t.Fatalf("Normalize = %v", err)
 	}
@@ -106,7 +106,7 @@ func TestNormalizeFlattensTransparency(t *testing.T) {
 	if err := png.Encode(&buf, img); err != nil {
 		t.Fatalf("png.Encode = %v", err)
 	}
-	out, _, err := Normalize(buf.Bytes())
+	out, _, err := Normalize(context.Background(), buf.Bytes())
 	if err != nil {
 		t.Fatalf("Normalize = %v", err)
 	}
@@ -198,7 +198,7 @@ func TestNormalizeRejectsGarbage(t *testing.T) {
 		{"html", []byte("<html><body>nope</body></html>")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, _, err := Normalize(tc.data); err == nil {
+			if _, _, err := Normalize(context.Background(), tc.data); err == nil {
 				t.Error("Normalize = nil, want error")
 			}
 		})
@@ -236,7 +236,7 @@ func writeChunk(buf *bytes.Buffer, typ string, data []byte) {
 
 func TestNormalizeRejectsOversize(t *testing.T) {
 	// 5000×5001 ≈ 25MP exceeds the 12MP cap with both sides in range.
-	if _, _, err := Normalize(largeDimsPNG(5000, 5001)); err == nil {
+	if _, _, err := Normalize(context.Background(), largeDimsPNG(5000, 5001)); err == nil {
 		t.Error("Normalize 25MP = nil, want out-of-range error")
 	}
 }

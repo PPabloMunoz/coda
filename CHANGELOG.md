@@ -14,6 +14,18 @@ before upgrading and back up your database (see
 - The release-group on-disk size now renders its value in the same strong
   style as the release date and track count.
 
+### Fixed
+
+- Fixed a shutdown hang: when the HTTP server failed to start (for example
+  the port was already in use), Coda logged the error but never exited,
+  leaking its background workers. Shutdown now cancels the workers on
+  every path and force-exits if they do not stop within the grace period.
+  Background work is also more responsive to cancellation throughout:
+  tag reads/writes, file copies, cover fetches, and per-file/per-release
+  locks now honor context cancellation instead of waiting unboundedly,
+  and the lock registries no longer grow with every file/release ever
+  touched.
+
 ## [0.6.3] - 2026-12-18
 
 ### Changed

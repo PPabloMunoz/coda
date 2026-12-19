@@ -1,6 +1,7 @@
 package tags
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -64,8 +65,8 @@ type Snapshot struct {
 }
 
 // Read parses path's tags on a pooled TagLib WASM instance (see wasm.go).
-func Read(path string) (*Snapshot, error) {
-	raw, err := readTagsPooled(path)
+func Read(ctx context.Context, path string) (*Snapshot, error) {
+	raw, err := readTagsPooled(ctx, path)
 	if err != nil {
 		return nil, fmt.Errorf("tags: read %q: %w", path, err)
 	}
@@ -90,8 +91,8 @@ type AudioProperties struct {
 // ReadAudioProperties reads path's audio properties on a pooled TagLib
 // WASM instance. A file TagLib cannot parse yields zero properties and
 // no error unless the call itself fails.
-func ReadAudioProperties(path string) (AudioProperties, error) {
-	props, err := readPropertiesPooled(path)
+func ReadAudioProperties(ctx context.Context, path string) (AudioProperties, error) {
+	props, err := readPropertiesPooled(ctx, path)
 	if err != nil {
 		return AudioProperties{}, fmt.Errorf("tags: read audio properties %q: %w", path, err)
 	}

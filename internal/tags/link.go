@@ -1,7 +1,9 @@
 package tags
 
 import (
+	"context"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -103,8 +105,8 @@ func ToMap(s *Snapshot) map[string][]string {
 // WriteTags writes tags to path and normalizes MP3 TXXX descriptions to
 // Picard casing. Both passes land on a temp copy that replaces path
 // atomically, so a crash mid-write cannot corrupt the file.
-func WriteTags(path string, tags map[string][]string) error {
-	return WriteTagsAndCover(path, tags, nil)
+func WriteTags(ctx context.Context, path string, tags map[string][]string) error {
+	return WriteTagsAndCover(ctx, path, tags, nil)
 }
 
 // WriteTagsAndCover writes tags and, when img is non-empty, the front cover
@@ -115,16 +117,16 @@ func WriteTags(path string, tags map[string][]string) error {
 // WriteTags + WriteCover pair with one file copy and one ownership
 // preservation instead of two. The temp file is not fsynced before rename
 // (experiment to cut NAS round-trips).
-func WriteTagsAndCover(path string, tags map[string][]string, img []byte) error {
-	return mutate(path, func(tmp string) error {
-		if err := writeTagsPooled(tmp, tags, 0); err != nil {
+func WriteTagsAndCover(ctx context.Context, path string, tags map[string][]string, img []byte) error {
+	return mutate(ctx, path, func(ctx context.Context, tmp string) error {
+		if err := writeTagsPooled(ctx, tmp, tags, 0); err != nil {
 			return fmt.Errorf("tags: write %q: %w", path, err)
 		}
-		if err := normalizeMP3TXXX(tmp); err != nil {
+		if err := normalizeMP3TXXX(ctx, tmp); err != nil {
 			return fmt.Errorf("tags: write %q: %w", path, err)
 		}
 		if len(img) > 0 {
-			if err := writeImagePooled(tmp, img); err != nil {
+			if err := writeImagePooled(ctx, tmp, img); err != nil {
 				return fmt.Errorf("tags: write cover %q: %w", path, err)
 			}
 		}
@@ -136,8 +138,8 @@ func WriteTagsAndCover(path string, tags map[string][]string, img []byte) error 
 // (including the embedded cover), then normalizes MP3 TXXX. The
 // read-modify-write runs on a temp copy of path that replaces it
 // atomically.
-func ClearTags(path string) error {
-	return ClearTagsAndCover(path, false)
+func ClearTags(ctx context.Context, path string) error {
+	return ClearTagsAndCover(ctx, path, false)
 }
 
 // ClearTagsAndCoverInPlace clears LinkKeys by editing path directly, with
@@ -147,28 +149,30 @@ func ClearTags(path string) error {
 // cut NAS round-trips: a crash mid-write can corrupt the audio file itself,
 // unlike the temp-copy mutate path. Callers still serialize on the
 // per-path lock.
-func ClearTagsAndCoverInPlace(path string, withCover bool) error {
-	mu := lockFor(path)
-	mu.Lock()
-	defer mu.Unlock()
+func ClearTagsAndCoverInPlace(ctx context.Context, path string, withCover bool) error {
+	unlock, err := fileLocks.Lock(ctx, filepath.Clean(path))
+	if err != nil {
+		return fmt.Errorf("tags: lock %q: %w", path, err)
+	}
+	defer unlock()
 
-	raw, err := readTagsPooled(path)
+	raw, err := readTagsPooled(ctx, path)
 	if err != nil {
 		return fmt.Errorf("tags: read %q: %w", path, err)
 	}
 	for _, k := range LinkKeys() {
 		delete(raw, k)
 	}
-	if err := writeTagsPooled(path, raw, uint8(taglib.Clear)); err != nil {
+	if err := writeTagsPooled(ctx, path, raw, uint8(taglib.Clear)); err != nil {
 		return fmt.Errorf("tags: clear %q: %w", path, err)
 	}
-	if err := normalizeMP3TXXX(path); err != nil {
+	if err := normalizeMP3TXXX(ctx, path); err != nil {
 		return fmt.Errorf("tags: clear %q: %w", path, err)
 	}
 	if withCover {
-		img, imgErr := taglib.ReadImage(path)
+		img, imgErr := readImagePooled(ctx, path)
 		if imgErr != nil || len(img) > 0 {
-			if err := writeImagePooled(path, nil); err != nil {
+			if err := writeImagePooled(ctx, path, nil); err != nil {
 				return fmt.Errorf("tags: clear cover %q: %w", path, err)
 			}
 		}
@@ -179,23 +183,23 @@ func ClearTagsAndCoverInPlace(path string, withCover bool) error {
 // ClearTagsAndCover clears LinkKeys in a single temp-copy + rename. When
 // withCover is true it also removes the embedded front cover in the same
 // rewrite; when false the cover is preserved and no image pass runs.
-func ClearTagsAndCover(path string, withCover bool) error {
-	return mutate(path, func(tmp string) error {
-		raw, err := readTagsPooled(tmp)
+func ClearTagsAndCover(ctx context.Context, path string, withCover bool) error {
+	return mutate(ctx, path, func(ctx context.Context, tmp string) error {
+		raw, err := readTagsPooled(ctx, tmp)
 		if err != nil {
 			return fmt.Errorf("tags: read %q: %w", path, err)
 		}
 		for _, k := range LinkKeys() {
 			delete(raw, k)
 		}
-		if err := writeTagsPooled(tmp, raw, uint8(taglib.Clear)); err != nil {
+		if err := writeTagsPooled(ctx, tmp, raw, uint8(taglib.Clear)); err != nil {
 			return fmt.Errorf("tags: clear %q: %w", path, err)
 		}
-		if err := normalizeMP3TXXX(tmp); err != nil {
+		if err := normalizeMP3TXXX(ctx, tmp); err != nil {
 			return fmt.Errorf("tags: clear %q: %w", path, err)
 		}
 		if withCover {
-			if err := writeImagePooled(tmp, nil); err != nil {
+			if err := writeImagePooled(ctx, tmp, nil); err != nil {
 				return fmt.Errorf("tags: clear cover %q: %w", path, err)
 			}
 		}

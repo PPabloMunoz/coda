@@ -138,7 +138,7 @@ func (f *Fetcher) fetchiTunes(ctx context.Context, artist, album string) (*Resul
 		}
 		return nil, err
 	}
-	return f.normalizeResult(SourceiTunes, coverURL, body)
+	return f.normalizeResult(ctx, SourceiTunes, coverURL, body)
 }
 
 // fetchiTunesArtist downloads an artist photo by reusing the album search:
@@ -239,5 +239,5 @@ func (f *Fetcher) fetchiTunesArtist(ctx context.Context, name string) (*Result, 
 		}
 		return nil, err
 	}
-	return f.normalizeResult(SourceiTunes, coverURL, body)
+	return f.normalizeResult(ctx, SourceiTunes, coverURL, body)
 }

@@ -35,7 +35,7 @@ func TestRelinkReleaseParallelRewritesAllFiles(t *testing.T) {
 	// Wipe the link tags on disk so the relink has visible work; the DB
 	// links stay so force=true rewrites them back.
 	for _, id := range ids {
-		if err := tags.ClearTags(fileIDRow(t, st, id).Path); err != nil {
+		if err := tags.ClearTags(context.Background(), fileIDRow(t, st, id).Path); err != nil {
 			t.Fatalf("ClearTags %d = %v", id, err)
 		}
 	}
@@ -56,7 +56,7 @@ func TestRelinkReleaseParallelRewritesAllFiles(t *testing.T) {
 		t.Errorf("failed/skipped = %d/%d, want 0/0", stats.Failed, stats.Skipped)
 	}
 	for i, id := range ids {
-		got, err := tags.Read(fileIDRow(t, st, id).Path)
+		got, err := tags.Read(context.Background(), fileIDRow(t, st, id).Path)
 		if err != nil {
 			t.Fatalf("Read %d = %v", id, err)
 		}
@@ -83,7 +83,7 @@ func TestRelinkReleaseSerialPathStillWorks(t *testing.T) {
 	ctx := context.Background()
 
 	for _, id := range ids {
-		if err := tags.ClearTags(fileIDRow(t, st, id).Path); err != nil {
+		if err := tags.ClearTags(context.Background(), fileIDRow(t, st, id).Path); err != nil {
 			t.Fatalf("ClearTags %d = %v", id, err)
 		}
 	}

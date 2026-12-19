@@ -175,9 +175,19 @@ func releaseModule(m *pooledModule, discard bool) {
 // Any error or panic during fn discards the instance (state is unknown);
 // panics are re-raised after discarding, preserving the fork's behavior.
 // discardAfter forces retirement even on success (whole-image writes).
-func withPooledModule(dir string, readOnly, discardAfter bool, fn func(*pooledModule) error) (err error) {
+func withPooledModule(ctx context.Context, dir string, readOnly, discardAfter bool, fn func(*pooledModule) error) (err error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	pm, err := acquireModule(dir, readOnly)
 	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		releaseModule(pm, true)
 		return err
 	}
 	discard := discardAfter
@@ -214,9 +224,9 @@ func guestUint32(val uint64) uint32 {
 	return uint32(val)
 }
 
-func (m *pooledModule) malloc(size uint32) uint32 {
+func (m *pooledModule) malloc(ctx context.Context, size uint32) uint32 {
 	var ptr wasmUint32
-	if err := m.call("malloc", &ptr, wasmUint32(size)); err != nil {
+	if err := m.call(ctx, "malloc", &ptr, wasmUint32(size)); err != nil {
 		panic(err)
 	}
 	if ptr == 0 {
@@ -225,12 +235,15 @@ func (m *pooledModule) malloc(size uint32) uint32 {
 	return uint32(ptr)
 }
 
-func (m *pooledModule) call(name string, dest wasmResult, args ...wasmArg) error {
+func (m *pooledModule) call(ctx context.Context, name string, dest wasmResult, args ...wasmArg) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	params := make([]uint64, 0, len(args))
 	for _, a := range args {
-		params = append(params, a.encode(m))
+		params = append(params, a.encode(ctx, m))
 	}
-	results, err := m.mod.ExportedFunction(name).Call(context.Background(), params...)
+	results, err := m.mod.ExportedFunction(name).Call(ctx, params...)
 	if err != nil {
 		return fmt.Errorf("call %q: %w", name, err)
 	}
@@ -242,7 +255,7 @@ func (m *pooledModule) call(name string, dest wasmResult, args ...wasmArg) error
 }
 
 type wasmArg interface {
-	encode(*pooledModule) uint64
+	encode(context.Context, *pooledModule) uint64
 }
 
 type wasmResult interface {
@@ -255,24 +268,26 @@ func (b *wasmBool) decode(_ *pooledModule, val uint64) { *b = val == 1 }
 
 type wasmInt int
 
-func (i wasmInt) encode(*pooledModule) uint64 { return uint64(guestSize(int(i))) }
+func (i wasmInt) encode(context.Context, *pooledModule) uint64 {
+	return uint64(guestSize(int(i)))
+}
 
 type wasmUint8 uint8
 
-func (u wasmUint8) encode(*pooledModule) uint64 { return uint64(u) }
+func (u wasmUint8) encode(context.Context, *pooledModule) uint64 { return uint64(u) }
 
 type wasmUint32 uint32
 
-func (u wasmUint32) encode(*pooledModule) uint64 { return uint64(u) }
+func (u wasmUint32) encode(context.Context, *pooledModule) uint64 { return uint64(u) }
 func (u *wasmUint32) decode(_ *pooledModule, val uint64) {
 	*u = wasmUint32(guestUint32(val))
 }
 
 type wasmString string
 
-func (s wasmString) encode(m *pooledModule) uint64 {
+func (s wasmString) encode(ctx context.Context, m *pooledModule) uint64 {
 	b := append([]byte(s), 0)
-	ptr := m.malloc(guestSize(len(b)))
+	ptr := m.malloc(ctx, guestSize(len(b)))
 	if !m.mod.Memory().Write(ptr, b) {
 		panic("failed to write to mod.module.Memory()")
 	}
@@ -281,8 +296,8 @@ func (s wasmString) encode(m *pooledModule) uint64 {
 
 type wasmBytes []byte
 
-func (b wasmBytes) encode(m *pooledModule) uint64 {
-	ptr := m.malloc(guestSize(len(b)))
+func (b wasmBytes) encode(ctx context.Context, m *pooledModule) uint64 {
+	ptr := m.malloc(ctx, guestSize(len(b)))
 	if !m.mod.Memory().Write(ptr, b) {
 		panic("failed to write to mod.module.Memory()")
 	}
@@ -291,11 +306,40 @@ func (b wasmBytes) encode(m *pooledModule) uint64 {
 
 type wasmStrings []string
 
-func (s wasmStrings) encode(m *pooledModule) uint64 {
-	arrayPtr := m.malloc(guestSize((len(s) + 1) * 4))
+func (b *wasmBytes) decode(m *pooledModule, val uint64) {
+	if val != 0 {
+		*b = readBytes(m, guestUint32(val))
+	}
+}
+
+func readBytes(m *pooledModule, ptr uint32) []byte {
+	size, ok := m.mod.Memory().ReadUint32Le(ptr)
+	if !ok {
+		panic("memory error")
+	}
+	if size == 0 {
+		return []byte{} // non-nil so callers can tell empty from NULL
+	}
+	loc, ok := m.mod.Memory().ReadUint32Le(ptr + 4)
+	if !ok {
+		panic("memory error")
+	}
+	raw, ok := m.mod.Memory().Read(loc, size)
+	if !ok {
+		panic("memory error")
+	}
+	// Memory.Read returns a view of guest memory; copy it out before
+	// the guest memory moves on.
+	ret := make([]byte, size)
+	copy(ret, raw)
+	return ret
+}
+
+func (s wasmStrings) encode(ctx context.Context, m *pooledModule) uint64 {
+	arrayPtr := m.malloc(ctx, guestSize((len(s)+1)*4))
 	for i, str := range s {
 		b := append([]byte(str), 0)
-		ptr := m.malloc(guestSize(len(b)))
+		ptr := m.malloc(ctx, guestSize(len(b)))
 		if !m.mod.Memory().Write(ptr, b) {
 			panic("failed to write to mod.module.Memory()")
 		}
@@ -385,15 +429,15 @@ func (f *wasmFileProperties) decode(m *pooledModule, val uint64) {
 }
 
 // readPropertiesPooled is taglib.ReadProperties on a pooled instance.
-func readPropertiesPooled(path string) (AudioProperties, error) {
+func readPropertiesPooled(ctx context.Context, path string) (AudioProperties, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return AudioProperties{}, fmt.Errorf("make path abs %w", err)
 	}
 	dir := filepath.Dir(path)
 	var raw wasmFileProperties
-	err = withPooledModule(dir, true, false, func(m *pooledModule) error {
-		return m.call("taglib_file_read_properties", &raw, wasmString(wasmPath(path)))
+	err = withPooledModule(ctx, dir, true, false, func(m *pooledModule) error {
+		return m.call(ctx, "taglib_file_read_properties", &raw, wasmString(wasmPath(path)))
 	})
 	if err != nil {
 		return AudioProperties{}, fmt.Errorf("call: %w", err)
@@ -415,15 +459,15 @@ func wasmPath(p string) string {
 }
 
 // readTagsPooled is taglib.ReadTags on a pooled instance.
-func readTagsPooled(path string) (map[string][]string, error) {
+func readTagsPooled(ctx context.Context, path string) (map[string][]string, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return nil, fmt.Errorf("make path abs %w", err)
 	}
 	dir := filepath.Dir(path)
 	var raw wasmStrings
-	err = withPooledModule(dir, true, false, func(m *pooledModule) error {
-		return m.call("taglib_file_tags", &raw, wasmString(wasmPath(path)))
+	err = withPooledModule(ctx, dir, true, false, func(m *pooledModule) error {
+		return m.call(ctx, "taglib_file_tags", &raw, wasmString(wasmPath(path)))
 	})
 	if err != nil {
 		return nil, fmt.Errorf("call: %w", err)
@@ -444,7 +488,7 @@ func readTagsPooled(path string) (map[string][]string, error) {
 
 // writeTagsPooled is taglib.WriteTags on a pooled instance. opts is the
 // fork's WriteOption bitmask (0 or taglib.Clear).
-func writeTagsPooled(path string, tags map[string][]string, opts uint8) error {
+func writeTagsPooled(ctx context.Context, path string, tags map[string][]string, opts uint8) error {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return fmt.Errorf("make path abs %w", err)
@@ -455,8 +499,8 @@ func writeTagsPooled(path string, tags map[string][]string, opts uint8) error {
 		raw = append(raw, fmt.Sprintf("%s\t%s", k, strings.Join(vs, "\v")))
 	}
 	var out wasmBool
-	err = withPooledModule(dir, false, false, func(m *pooledModule) error {
-		return m.call("taglib_file_write_tags", &out, wasmString(wasmPath(path)), wasmStrings(raw), wasmUint8(opts))
+	err = withPooledModule(ctx, dir, false, false, func(m *pooledModule) error {
+		return m.call(ctx, "taglib_file_write_tags", &out, wasmString(wasmPath(path)), wasmStrings(raw), wasmUint8(opts))
 	})
 	if err != nil {
 		return fmt.Errorf("call: %w", err)
@@ -470,7 +514,7 @@ func writeTagsPooled(path string, tags map[string][]string, opts uint8) error {
 // writeImagePooled is taglib.WriteImage (front cover at index 0) on a
 // pooled instance. The instance is discarded afterwards: encoding mallocs
 // the whole image guest-side, which a reused instance would retain.
-func writeImagePooled(path string, image []byte) error {
+func writeImagePooled(ctx context.Context, path string, image []byte) error {
 	mimeType := detectImageMIME(image)
 	path, err := filepath.Abs(path)
 	if err != nil {
@@ -478,8 +522,8 @@ func writeImagePooled(path string, image []byte) error {
 	}
 	dir := filepath.Dir(path)
 	var out wasmBool
-	err = withPooledModule(dir, false, true, func(m *pooledModule) error {
-		return m.call("taglib_file_write_image", &out,
+	err = withPooledModule(ctx, dir, false, true, func(m *pooledModule) error {
+		return m.call(ctx, "taglib_file_write_image", &out,
 			wasmString(wasmPath(path)), wasmBytes(image), wasmInt(len(image)), wasmInt(0),
 			wasmString("Front Cover"), wasmString("Added by go-taglib"), wasmString(mimeType))
 	})
@@ -490,6 +534,24 @@ func writeImagePooled(path string, image []byte) error {
 		return taglib.ErrSavingFile
 	}
 	return nil
+}
+
+// readImagePooled is taglib.ReadImage (front cover at index 0) on a
+// pooled instance. It returns an empty slice when the file has no image.
+func readImagePooled(ctx context.Context, path string) ([]byte, error) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("make path abs %w", err)
+	}
+	dir := filepath.Dir(path)
+	var img wasmBytes
+	err = withPooledModule(ctx, dir, true, false, func(m *pooledModule) error {
+		return m.call(ctx, "taglib_file_read_image", &img, wasmString(wasmPath(path)), wasmInt(0))
+	})
+	if err != nil {
+		return nil, fmt.Errorf("call: %w", err)
+	}
+	return []byte(img), nil
 }
 
 // detectImageMIME identifies an image by magic bytes. Adapted from the

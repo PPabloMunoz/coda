@@ -67,6 +67,17 @@ func NewQueue(log utils.Logger, st queueStore) *Queue {
 	}
 }
 
+// persistTimeout bounds best-effort durable-intent writes (import/scan
+// lifecycle rows, pending file jobs). Callers include HTTP handlers
+// enqueueing work and the queue goroutine recording completions; without
+// a bound, a wedged sole SQLite connection would strand the caller
+// (Background ctx) indefinitely. 5s matches the DSN busy_timeout.
+const persistTimeout = 5 * time.Second
+
+func (q *Queue) persistCtx() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), persistTimeout)
+}
+
 func (q *Queue) signal() {
 	select {
 	case q.notify <- struct{}{}:
@@ -150,7 +161,10 @@ func (q *Queue) afterExec(ctx context.Context, t Task) {
 	if pending {
 		return
 	}
-	if err := q.st.DeletePendingReleaseTask(context.Background(), t.ID, kind); err != nil {
+	pctx, cancel := q.persistCtx()
+	err := q.st.DeletePendingReleaseTask(pctx, t.ID, kind)
+	cancel()
+	if err != nil {
 		q.debugf("task %s %q persist delete: %v", t.Key, t.ID, err)
 	}
 }
@@ -372,7 +386,10 @@ func (q *Queue) enqueueReleaseTask(key TaskKey, releaseID, kind string) {
 	q.mu.Unlock()
 
 	if q.st != nil {
-		if err := q.st.InsertPendingReleaseTask(context.Background(), releaseID, kind); err != nil {
+		pctx, cancel := q.persistCtx()
+		err := q.st.InsertPendingReleaseTask(pctx, releaseID, kind)
+		cancel()
+		if err != nil {
 			q.debugf("task %s %q persist: %v", key, releaseID, err)
 		}
 	}
@@ -799,7 +816,9 @@ func (q *Queue) persistScan(status ScanStatus) {
 	if q.st == nil {
 		return
 	}
-	if err := q.st.UpsertScanRun(context.Background(), store.ScanRun{
+	pctx, cancel := q.persistCtx()
+	defer cancel()
+	if err := q.st.UpsertScanRun(pctx, store.ScanRun{
 		State:           string(status.State),
 		QueuedAt:        status.QueuedAt,
 		StartedAt:       status.StartedAt,
@@ -897,7 +916,10 @@ func (q *Queue) ForgetArtistImport(id string) {
 	delete(q.artistImports, id)
 	q.mu.Unlock()
 	if q.st != nil {
-		if err := q.st.DeleteArtistImport(context.Background(), id); err != nil {
+		pctx, cancel := q.persistCtx()
+		err := q.st.DeleteArtistImport(pctx, id)
+		cancel()
+		if err != nil {
 			q.debugf("forget import %q persist delete: %v", id, err)
 		}
 	}
@@ -927,7 +949,9 @@ func (q *Queue) persistImport(status ArtistImportStatus) {
 	if q.st == nil {
 		return
 	}
-	if err := q.st.UpsertArtistImport(context.Background(), store.ArtistImport{
+	pctx, cancel := q.persistCtx()
+	defer cancel()
+	if err := q.st.UpsertArtistImport(pctx, store.ArtistImport{
 		ArtistID:   status.ArtistID,
 		State:      string(status.State),
 		QueuedAt:   status.QueuedAt,

@@ -1,6 +1,7 @@
 package tags
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -75,7 +76,7 @@ func TestNormalizeMP3TXXXRepairsUTF16Duplicate(t *testing.T) {
 		{Encoding: id3v2.EncodingUTF8, Description: "MUSICBRAINZ ALBUM ID", Value: testAlbumID},
 	})
 
-	if err := normalizeMP3TXXX(path); err != nil {
+	if err := normalizeMP3TXXX(context.Background(), path); err != nil {
 		t.Fatalf("normalizeMP3TXXX = %v", err)
 	}
 
@@ -109,7 +110,7 @@ func TestNormalizeMP3TXXXRepairsCasedUTF16Only(t *testing.T) {
 		{Encoding: id3v2.EncodingUTF16, Description: "MusicBrainz Album Id", Value: testAlbumID},
 	})
 
-	if err := normalizeMP3TXXX(path); err != nil {
+	if err := normalizeMP3TXXX(context.Background(), path); err != nil {
 		t.Fatalf("normalizeMP3TXXX = %v", err)
 	}
 
@@ -132,7 +133,7 @@ func TestNormalizeMP3TXXXMergesMultiValue(t *testing.T) {
 		{Encoding: id3v2.EncodingUTF8, Description: "MusicBrainz Artist Id", Value: otherID},
 	})
 
-	if err := normalizeMP3TXXX(path); err != nil {
+	if err := normalizeMP3TXXX(context.Background(), path); err != nil {
 		t.Fatalf("normalizeMP3TXXX = %v", err)
 	}
 

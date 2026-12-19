@@ -3,6 +3,7 @@
 package tasks
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -57,7 +58,7 @@ func TestCopyFileNoReplacePreservesOwnership(t *testing.T) {
 		t.Skipf("chown to uid:gid %d:%d not permitted: %v", uid, targetGid, err)
 	}
 
-	if err := copyFileNoReplace("test", 1, "track", src, dst); err != nil {
+	if err := copyFileNoReplace(context.Background(), "test", 1, "track", src, dst); err != nil {
 		t.Fatalf("copy = %v", err)
 	}
 

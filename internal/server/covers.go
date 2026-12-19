@@ -347,7 +347,7 @@ func (h *Handler) getReleaseCoverMeta(c *gin.Context) {
 // atomic write, tombstone clear); callers queue the re-embed.
 func (h *Handler) saveReleaseCoverBytes(ctx context.Context, releaseID string, res *artwork.Result) (*store.CoverParams, error) {
 	var row *store.CoverParams
-	if err := tasks.WithReleaseCoverLock(releaseID, func() error {
+	if err := tasks.WithReleaseCoverLock(ctx, releaseID, func() error {
 		if err := tasks.SaveCover(ctx, h.covers, h.coverDir, releaseID, res); err != nil {
 			return err
 		}
@@ -367,7 +367,7 @@ func (h *Handler) saveReleaseCoverBytes(ctx context.Context, releaseID string, r
 // the fresh metadata row. Raw file uploads and URL imports share it.
 func (h *Handler) saveArtistCoverBytes(ctx context.Context, artistID string, res *artwork.Result) (*store.ArtistCoverParams, error) {
 	var row *store.ArtistCoverParams
-	if err := tasks.WithArtistCoverLock(artistID, func() error {
+	if err := tasks.WithArtistCoverLock(ctx, artistID, func() error {
 		if err := tasks.SaveArtistCover(ctx, h.covers, h.coverDir, artistID, res); err != nil {
 			return err
 		}
@@ -623,7 +623,7 @@ func (h *Handler) deleteReleaseCover(c *gin.Context) {
 		return
 	}
 
-	if err := tasks.WithReleaseCoverLock(releaseID, func() error {
+	if err := tasks.WithReleaseCoverLock(ctx, releaseID, func() error {
 		if err := h.covers.MarkCoverRemoved(ctx, releaseID); err != nil {
 			return err
 		}
@@ -657,7 +657,7 @@ func (h *Handler) deleteArtistCover(c *gin.Context) {
 		return
 	}
 
-	if err := tasks.WithArtistCoverLock(artistID, func() error {
+	if err := tasks.WithArtistCoverLock(ctx, artistID, func() error {
 		if err := h.covers.MarkArtistCoverRemoved(ctx, artistID); err != nil {
 			return err
 		}

@@ -73,7 +73,7 @@ func syncTaggedWav(t *testing.T, st *store.Store, root, name, mbTrackID string) 
 	t.Helper()
 	path := filepath.Join(root, name)
 	writeTestWav(t, path)
-	if err := tags.WriteTags(path, tags.ToMap(&tags.Snapshot{
+	if err := tags.WriteTags(context.Background(), path, tags.ToMap(&tags.Snapshot{
 		Title: name, Album: "Parallel Release", ArtistRaw: "Parallel Artist",
 		TrackNumber: 1, DiscNumber: 1, MBReleaseTrackID: mbTrackID,
 	})); err != nil {

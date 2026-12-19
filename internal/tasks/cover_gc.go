@@ -124,7 +124,7 @@ func pruneOrphanReleaseCover(
 	ctx context.Context, st orphanCoverStore, full, releaseID, ext string, log utils.Logger,
 ) bool {
 	removed := false
-	err := WithReleaseCoverLock(releaseID, func() error {
+	err := WithReleaseCoverLock(ctx, releaseID, func() error {
 		row, err := st.GetCover(ctx, releaseID)
 		if err != nil {
 			if apperrors.Is(err, apperrors.ErrNotFound) {
@@ -165,7 +165,7 @@ func pruneOrphanArtistCover(
 	ctx context.Context, st orphanCoverStore, full, coverDir, artistID, ext string, log utils.Logger,
 ) bool {
 	removed := false
-	err := WithArtistCoverLock(artistID, func() error {
+	err := WithArtistCoverLock(ctx, artistID, func() error {
 		row, err := st.GetArtistCover(ctx, artistID)
 		if err != nil {
 			if apperrors.Is(err, apperrors.ErrNotFound) {

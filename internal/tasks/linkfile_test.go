@@ -61,7 +61,7 @@ func TestMoveFileNoReplaceSuccess(t *testing.T) {
 	}
 	dst := filepath.Join(dir, "dst", "nested", "song.wav")
 
-	if err := moveFileNoReplace("test", 1, "track", src, dst); err != nil {
+	if err := moveFileNoReplace(context.Background(), "test", 1, "track", src, dst); err != nil {
 		t.Fatalf("move = %v", err)
 	}
 	if _, err := os.Stat(src); !os.IsNotExist(err) {
@@ -82,7 +82,7 @@ func TestMoveFileNoReplaceSamePathNoop(t *testing.T) {
 	if err := os.WriteFile(path, []byte("audio"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := moveFileNoReplace("test", 1, "track", path, path); err != nil {
+	if err := moveFileNoReplace(context.Background(), "test", 1, "track", path, path); err != nil {
 		t.Fatalf("same path = %v, want nil", err)
 	}
 	if got, _ := os.ReadFile(path); string(got) != "audio" {
@@ -101,7 +101,7 @@ func TestMoveFileNoReplaceOccupied(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := moveFileNoReplace("test", 1, "track", src, dst); !apperrors.Is(err, apperrors.ErrAlreadyExists) {
+	if err := moveFileNoReplace(context.Background(), "test", 1, "track", src, dst); !apperrors.Is(err, apperrors.ErrAlreadyExists) {
 		t.Fatalf("occupied = %v, want ALREADY_EXISTS", err)
 	}
 	if got, _ := os.ReadFile(src); string(got) != "src" {
@@ -129,10 +129,10 @@ func TestMoveFileNoReplaceSameFileNoop(t *testing.T) {
 	if !sameFile(src, dst) {
 		t.Fatal("test setup: paths are not the same file")
 	}
-	if err := moveFileNoReplace("test", 1, "track", src, dst); err != nil {
+	if err := moveFileNoReplace(context.Background(), "test", 1, "track", src, dst); err != nil {
 		t.Fatalf("same file = %v, want nil", err)
 	}
-	if err := copyFileNoReplace("test", 1, "track", src, dst); err != nil {
+	if err := copyFileNoReplace(context.Background(), "test", 1, "track", src, dst); err != nil {
 		t.Fatalf("same file copy = %v, want nil", err)
 	}
 }
@@ -145,7 +145,7 @@ func TestCopyFileNoReplaceSuccessAndOccupied(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := copyFileNoReplace("test", 1, "track", src, dst); err != nil {
+	if err := copyFileNoReplace(context.Background(), "test", 1, "track", src, dst); err != nil {
 		t.Fatalf("copy = %v", err)
 	}
 	if _, err := os.Stat(src); !os.IsNotExist(err) {
@@ -163,7 +163,7 @@ func TestCopyFileNoReplaceSuccessAndOccupied(t *testing.T) {
 	if err := os.WriteFile(src2, []byte("src2"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := copyFileNoReplace("test", 2, "track", src2, dst); !apperrors.Is(err, apperrors.ErrAlreadyExists) {
+	if err := copyFileNoReplace(context.Background(), "test", 2, "track", src2, dst); !apperrors.Is(err, apperrors.ErrAlreadyExists) {
 		t.Fatalf("occupied copy = %v, want ALREADY_EXISTS", err)
 	}
 	if got, _ := os.ReadFile(src2); string(got) != "src2" {

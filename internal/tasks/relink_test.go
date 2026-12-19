@@ -46,7 +46,7 @@ func TestRelinkReleaseRewritesTags(t *testing.T) {
 		t.Fatalf("LinkFile old = %v", err)
 	}
 	row := fileIDRow(t, st, id)
-	snap, err := tags.Read(row.Path)
+	snap, err := tags.Read(context.Background(), row.Path)
 	if err != nil {
 		t.Fatalf("Read before switch = %v", err)
 	}
@@ -78,7 +78,7 @@ func TestRelinkReleaseRewritesTags(t *testing.T) {
 	if final.TrackID == nil || *final.TrackID != newTrackID {
 		t.Fatalf("after relink track = %v, want %q", final.TrackID, newTrackID)
 	}
-	got, err := tags.Read(final.Path)
+	got, err := tags.Read(context.Background(), final.Path)
 	if err != nil {
 		t.Fatalf("Read after relink = %v", err)
 	}
