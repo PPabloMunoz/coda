@@ -394,8 +394,8 @@ func (f *Fetcher) FetchArtist(ctx context.Context, artistMBID, artistName string
 // provider is that provider's failure, so it wraps as an internal error
 // and the fetch chain falls through to the next provider instead of
 // caching garbage that would then be embedded into the user's files.
-func (f *Fetcher) normalizeResult(source, sourceURL string, body []byte) (*Result, error) {
-	norm, mime, err := Normalize(body)
+func (f *Fetcher) normalizeResult(ctx context.Context, source, sourceURL string, body []byte) (*Result, error) {
+	norm, mime, err := Normalize(ctx, body)
 	if err != nil {
 		return nil, apperrors.Wrap(
 			apperrors.ErrInternal,
@@ -563,7 +563,7 @@ func (f *Fetcher) FetchURL(ctx context.Context, rawURL string) (*Result, error) 
 		}
 	}
 	f.debugf("artwork: fetched cover from URL %s", raw)
-	norm, mime, err := Normalize(body)
+	norm, mime, err := Normalize(ctx, body)
 	if err != nil {
 		return nil, apperrors.Wrap(
 			apperrors.ErrInvalidInput,

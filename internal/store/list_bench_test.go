@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -22,7 +23,7 @@ func BenchmarkListQueries(b *testing.B) {
 	}
 	prev := syncReadTags
 	stubSyncProperties(b)
-	syncReadTags = func(path string) (*tags.Snapshot, error) { return &tags.Snapshot{}, nil }
+	syncReadTags = func(_ context.Context, path string) (*tags.Snapshot, error) { return &tags.Snapshot{}, nil }
 	defer func() { syncReadTags = prev }()
 
 	const nFiles = 20000

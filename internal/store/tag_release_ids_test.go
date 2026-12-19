@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"testing"
 
 	"github.com/ppablomunoz/coda/internal/tags"
@@ -15,7 +16,7 @@ func TestSyncStoresTagReleaseMBIDs(t *testing.T) {
 
 	prev := syncReadTags
 	stubSyncProperties(t)
-	syncReadTags = func(path string) (*tags.Snapshot, error) {
+	syncReadTags = func(_ context.Context, path string) (*tags.Snapshot, error) {
 		return &tags.Snapshot{
 			MBReleaseTrackID: testTrackID,
 			MBReleaseGroupID: testGroupID,
@@ -48,7 +49,7 @@ func TestSyncStoresTagReleaseMBIDs(t *testing.T) {
 	}
 
 	// A failed read on a changed file must preserve the old evidence.
-	syncReadTags = func(path string) (*tags.Snapshot, error) {
+	syncReadTags = func(_ context.Context, path string) (*tags.Snapshot, error) {
 		return nil, errTestRead
 	}
 	f.SizeBytes++
@@ -73,7 +74,7 @@ func TestSyncIgnoresInvalidTagReleaseMBIDs(t *testing.T) {
 
 	prev := syncReadTags
 	stubSyncProperties(t)
-	syncReadTags = func(path string) (*tags.Snapshot, error) {
+	syncReadTags = func(_ context.Context, path string) (*tags.Snapshot, error) {
 		return &tags.Snapshot{
 			MBReleaseGroupID: "not-a-uuid",
 			MBAlbumID:        "also-not-a-uuid",

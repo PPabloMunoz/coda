@@ -1,6 +1,7 @@
 package tags
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -34,7 +35,10 @@ var picardTXXX = map[string]string{
 // to UTF-8: bogem/id3v2 writes EncodingUTF16 as UTF-16BE with a BOM, which
 // TagLib (and therefore Navidrome) misreads as mojibake, while UTF-8
 // round-trips cleanly.
-func normalizeMP3TXXX(path string) error {
+func normalizeMP3TXXX(ctx context.Context, path string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if !strings.EqualFold(filepath.Ext(path), ".mp3") {
 		return nil
 	}
@@ -86,6 +90,9 @@ func normalizeMP3TXXX(path string) error {
 			continue
 		}
 		tag.AddFrame("TXXX", f)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if err := tag.Save(); err != nil {
 		return fmt.Errorf("normalize id3 %q: %w", path, err)

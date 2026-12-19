@@ -28,7 +28,7 @@ func TestScanRootsIgnoresTaggedTempFile(t *testing.T) {
 
 	tempPath := filepath.Join(root, ".coda-tag-abc123.wav")
 	writeTestWav(t, tempPath)
-	if err := tags.WriteTags(tempPath, tags.ToMap(&tags.Snapshot{
+	if err := tags.WriteTags(context.Background(), tempPath, tags.ToMap(&tags.Snapshot{
 		Title: "Embed Track", Album: "Embed Release",
 		ArtistRaw: "Embed Artist", TrackNumber: 1, DiscNumber: 1,
 		MBReleaseTrackID: embedTrackID,

@@ -280,9 +280,15 @@ func main() {
 		}
 	}()
 
+	// runCtx scopes the background workers: canceled on signal (via ctx)
+	// and explicitly on the server-error path below, so wg.Wait can
+	// never block on workers nobody signaled.
+	runCtx, cancelRun := context.WithCancel(ctx)
+	defer cancelRun()
+
 	var wg sync.WaitGroup
-	wg.Go(func() { runner.Start(ctx) })
-	wg.Go(func() { scheduler.Start(ctx) })
+	wg.Go(func() { runner.Start(runCtx) })
+	wg.Go(func() { scheduler.Start(runCtx) })
 
 	queue.EnqueueScan(false)
 
@@ -292,6 +298,7 @@ func main() {
 	case err = <-errCh:
 		log.Error(err.Error())
 	}
+	cancelRun()
 
 	log.Info("shutting down...")
 	shutCtx, cancel := context.WithTimeout(
@@ -300,7 +307,25 @@ func main() {
 	)
 	defer cancel()
 	_ = srv.Shutdown(shutCtx)
-	wg.Wait()
+
+	// Bound the worker wait by the same grace period as the HTTP
+	// shutdown: a task wedged in an uninterruptible filesystem/WASM call
+	// must not hang the process forever (further SIGTERMs are already
+	// absorbed by the canceled signal context). Force exit instead;
+	// durable queue state recovers on the next start.
+	workersDone := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(workersDone)
+	}()
+	workerTimer := time.NewTimer(10 * time.Second)
+	select {
+	case <-workersDone:
+		workerTimer.Stop()
+	case <-workerTimer.C:
+		log.Error("shutdown timed out waiting for background workers")
+		os.Exit(1)
+	}
 
 	if err != nil {
 		os.Exit(1)

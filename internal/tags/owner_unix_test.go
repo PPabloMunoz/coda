@@ -3,6 +3,7 @@
 package tags
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -54,7 +55,7 @@ func TestMutatePreservesOwnership(t *testing.T) {
 		t.Skipf("chown to uid:gid %d:%d not permitted: %v", uid, targetGid, err)
 	}
 
-	if err := mutate(path, func(tmp string) error {
+	if err := mutate(context.Background(), path, func(_ context.Context, tmp string) error {
 		return os.WriteFile(tmp, []byte("rewritten"), 0o644)
 	}); err != nil {
 		t.Fatalf("mutate: %v", err)

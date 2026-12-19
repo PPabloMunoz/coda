@@ -44,7 +44,7 @@ func EnsureArtistCover(ctx context.Context, st artistCoverStore, art coverFetche
 	}
 
 	var row *store.ArtistCoverParams
-	err := WithArtistCoverLock(artistID, func() error {
+	err := WithArtistCoverLock(ctx, artistID, func() error {
 		// Another caller may have fetched while we waited.
 		if cached, err := st.GetArtistCover(ctx, artistID); err == nil {
 			if cached.Removed {
@@ -102,7 +102,7 @@ func RefreshArtistCover(ctx context.Context, st artistCoverStore, art coverFetch
 		)
 	}
 	var row *store.ArtistCoverParams
-	err := WithArtistCoverLock(artistID, func() error {
+	err := WithArtistCoverLock(ctx, artistID, func() error {
 		res, err := art.FetchArtist(ctx, artistID, artistName)
 		if err != nil {
 			if apperrors.Is(err, apperrors.ErrNotFound) {
@@ -147,7 +147,7 @@ func SaveArtistCover(ctx context.Context, st artistCoverStore, coverDir, artistI
 			fmt.Errorf("artwork: empty result"),
 		)
 	}
-	norm, mime, err := artwork.Normalize(res.Bytes)
+	norm, mime, err := artwork.Normalize(ctx, res.Bytes)
 	if err != nil {
 		return apperrors.Wrap(
 			apperrors.ErrInvalidInput,

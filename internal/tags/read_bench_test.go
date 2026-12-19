@@ -2,6 +2,7 @@ package tags
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"os"
 	"path/filepath"
@@ -41,7 +42,7 @@ func benchWAV(b *testing.B) string {
 	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
 		b.Fatal(err)
 	}
-	if err := WriteTags(path, map[string][]string{
+	if err := WriteTags(context.Background(), path, map[string][]string{
 		"TITLE": {"A Track"}, "ARTIST": {"An Artist"}, "ALBUM": {"An Album"},
 	}); err != nil {
 		b.Fatal(err)
@@ -53,7 +54,7 @@ func BenchmarkRead(b *testing.B) {
 	path := benchWAV(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := Read(path); err != nil {
+		if _, err := Read(context.Background(), path); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -64,7 +65,7 @@ func BenchmarkWriteTags(b *testing.B) {
 	tags := map[string][]string{"TITLE": {"Written"}, "ARTIST": {"Writer"}}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if err := WriteTags(path, tags); err != nil {
+		if err := WriteTags(context.Background(), path, tags); err != nil {
 			b.Fatal(err)
 		}
 	}

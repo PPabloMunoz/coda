@@ -90,7 +90,7 @@ func TestRescanUnlinkedRelinksAndReportsMissing(t *testing.T) {
 
 	untaggedPath := filepath.Join(root, "untagged.wav")
 	writeTestWav(t, untaggedPath)
-	if err := tags.WriteTags(untaggedPath, tags.ToMap(&tags.Snapshot{Title: "Untagged"})); err != nil {
+	if err := tags.WriteTags(context.Background(), untaggedPath, tags.ToMap(&tags.Snapshot{Title: "Untagged"})); err != nil {
 		t.Fatalf("WriteTags untagged = %v", err)
 	}
 	fi, err := os.Stat(untaggedPath)
@@ -200,7 +200,7 @@ func TestRescanUnlinkedRereadsExternallyRetaggedFile(t *testing.T) {
 
 	path := filepath.Join(root, "retagged.wav")
 	writeTestWav(t, path)
-	if err := tags.WriteTags(path, tags.ToMap(&tags.Snapshot{Title: "Before"})); err != nil {
+	if err := tags.WriteTags(context.Background(), path, tags.ToMap(&tags.Snapshot{Title: "Before"})); err != nil {
 		t.Fatalf("WriteTags before = %v", err)
 	}
 	fi, err := os.Stat(path)
@@ -216,7 +216,7 @@ func TestRescanUnlinkedRereadsExternallyRetaggedFile(t *testing.T) {
 
 	// Tag the file outside Coda with a longer title so the on-disk stat
 	// changes even on coarse filesystems.
-	if err := tags.WriteTags(path, tags.ToMap(&tags.Snapshot{
+	if err := tags.WriteTags(context.Background(), path, tags.ToMap(&tags.Snapshot{
 		Title: "Retagged with a much longer title so the file grows",
 		Album: "Parallel Release", ArtistRaw: "Parallel Artist",
 		TrackNumber: 1, DiscNumber: 1, MBReleaseTrackID: trackIDs[0],

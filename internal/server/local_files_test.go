@@ -138,7 +138,7 @@ func syncTaggedWav(t *testing.T, st *store.Store, root, name string, snap tags.S
 	t.Helper()
 	path := filepath.Join(root, name)
 	writeLinkWav(t, path)
-	if err := tags.WriteTags(path, tags.ToMap(&snap)); err != nil {
+	if err := tags.WriteTags(context.Background(), path, tags.ToMap(&snap)); err != nil {
 		t.Fatalf("WriteTags = %v", err)
 	}
 	fi, err := os.Stat(path)

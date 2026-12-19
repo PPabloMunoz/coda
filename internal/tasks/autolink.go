@@ -71,7 +71,7 @@ func EmbedCover(ctx context.Context, st embedCoverStore, coverDir, filePath, rel
 	if !ok {
 		return nil
 	}
-	return tags.WriteCover(filePath, img)
+	return tags.WriteCover(ctx, filePath, img)
 }
 
 // resolveCoverBytes loads the cached cover bytes for releaseID. ok=false

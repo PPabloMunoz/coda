@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/ppablomunoz/coda/internal/artwork"
@@ -23,28 +22,29 @@ import (
 // and refreshes share this lock; Ensure fetches hold it too so a first
 // fetch collapses into one provider call and waiters reuse the winner's
 // row. Keys are prefixed ("release:"+id, "artist:"+id) so the two ID
-// namespaces never collide. Entries are bounded by the number of releases
-// and artists ever touched.
-var coverLocks sync.Map // "release:<id>" | "artist:<id>" -> *sync.Mutex
-
-func withCoverMutex(key string) *sync.Mutex {
-	locked, _ := coverLocks.LoadOrStore(key, &sync.Mutex{})
-	return locked.(*sync.Mutex)
-}
+// namespaces never collide. Entries are evicted when the last user of a
+// key releases, and acquisition honors ctx so a canceled waiter (client
+// disconnect, shutdown, task timeout) stops waiting instead of stacking
+// behind the holder.
+var coverLocks utils.KeyedMutex[string]
 
 // WithReleaseCoverLock runs fn while holding the per-release cover lock.
-func WithReleaseCoverLock(releaseID string, fn func() error) error {
-	mu := withCoverMutex("release:" + releaseID)
-	mu.Lock()
-	defer mu.Unlock()
+func WithReleaseCoverLock(ctx context.Context, releaseID string, fn func() error) error {
+	unlock, err := coverLocks.Lock(ctx, "release:"+releaseID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return fn()
 }
 
 // WithArtistCoverLock runs fn while holding the per-artist cover lock.
-func WithArtistCoverLock(artistID string, fn func() error) error {
-	mu := withCoverMutex("artist:" + artistID)
-	mu.Lock()
-	defer mu.Unlock()
+func WithArtistCoverLock(ctx context.Context, artistID string, fn func() error) error {
+	unlock, err := coverLocks.Lock(ctx, "artist:"+artistID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return fn()
 }
 
@@ -203,7 +203,7 @@ func EnsureCover(ctx context.Context, st releaseCoverStore, art coverFetcher, lo
 	}
 
 	var didFetch bool
-	err = WithReleaseCoverLock(releaseID, func() error {
+	err = WithReleaseCoverLock(ctx, releaseID, func() error {
 		// Another caller may have fetched while we waited.
 		if cached, err := st.GetCover(ctx, releaseID); err == nil {
 			if cached.Removed {
@@ -263,7 +263,7 @@ func RefreshCover(ctx context.Context, st releaseCoverStore, art coverFetcher, l
 		)
 	}
 	var row *store.CoverParams
-	err := WithReleaseCoverLock(releaseID, func() error {
+	err := WithReleaseCoverLock(ctx, releaseID, func() error {
 		res, err := art.Fetch(ctx, releaseID, artist, album)
 		if err != nil {
 			if apperrors.Is(err, apperrors.ErrNotFound) {
@@ -309,7 +309,7 @@ func SaveCover(ctx context.Context, st releaseCoverStore, coverDir, releaseID st
 			fmt.Errorf("artwork: empty result"),
 		)
 	}
-	norm, mime, err := artwork.Normalize(res.Bytes)
+	norm, mime, err := artwork.Normalize(ctx, res.Bytes)
 	if err != nil {
 		return apperrors.Wrap(
 			apperrors.ErrInvalidInput,
@@ -496,8 +496,8 @@ func (r *Runner) embedReleaseCover(ctx context.Context, releaseID string) {
 		err  error
 	}
 	outs := make([]outcome, len(files))
-	parallelEach(ctx, idxs, r.autolinkWorkersOrDefault(), func(_ context.Context, i int) {
-		outs[i] = outcome{done: true, err: tags.WriteCover(files[i].Path, img)}
+	parallelEach(ctx, idxs, r.autolinkWorkersOrDefault(), func(ctx context.Context, i int) {
+		outs[i] = outcome{done: true, err: tags.WriteCover(ctx, files[i].Path, img)}
 	})
 	for i, f := range files {
 		o := outs[i]
@@ -563,8 +563,8 @@ func (r *Runner) clearReleaseCover(ctx context.Context, releaseID string) {
 		err  error
 	}
 	outs := make([]outcome, len(files))
-	parallelEach(ctx, idxs, r.autolinkWorkersOrDefault(), func(_ context.Context, i int) {
-		outs[i] = outcome{done: true, err: tags.ClearCover(files[i].Path)}
+	parallelEach(ctx, idxs, r.autolinkWorkersOrDefault(), func(ctx context.Context, i int) {
+		outs[i] = outcome{done: true, err: tags.ClearCover(ctx, files[i].Path)}
 	})
 	for i, f := range files {
 		o := outs[i]

@@ -2,6 +2,7 @@ package tags
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -38,10 +39,10 @@ func TestWriteTagsAndCoverRoundTrip(t *testing.T) {
 	cover := testCoverJPEG(t, 42)
 
 	snap := &Snapshot{Title: "Song", Album: "Record", ArtistRaw: "Alice", TrackNumber: 3}
-	if err := WriteTagsAndCover(path, ToMap(snap), cover); err != nil {
+	if err := WriteTagsAndCover(context.Background(), path, ToMap(snap), cover); err != nil {
 		t.Fatalf("WriteTagsAndCover = %v", err)
 	}
-	back, err := Read(path)
+	back, err := Read(context.Background(), path)
 	if err != nil {
 		t.Fatalf("Read = %v", err)
 	}
@@ -71,17 +72,17 @@ func TestWriteTagsAndCoverTagsOnlySkipsCover(t *testing.T) {
 	writeWav(t, pathCombined)
 
 	snap := &Snapshot{Title: "Song", Album: "Record", ArtistRaw: "Alice", TrackNumber: 3}
-	if err := WriteTags(pathTags, ToMap(snap)); err != nil {
+	if err := WriteTags(context.Background(), pathTags, ToMap(snap)); err != nil {
 		t.Fatalf("WriteTags = %v", err)
 	}
-	if err := WriteTagsAndCover(pathCombined, ToMap(snap), nil); err != nil {
+	if err := WriteTagsAndCover(context.Background(), pathCombined, ToMap(snap), nil); err != nil {
 		t.Fatalf("WriteTagsAndCover nil cover = %v", err)
 	}
-	want, err := Read(pathTags)
+	want, err := Read(context.Background(), pathTags)
 	if err != nil {
 		t.Fatalf("Read tags = %v", err)
 	}
-	got, err := Read(pathCombined)
+	got, err := Read(context.Background(), pathCombined)
 	if err != nil {
 		t.Fatalf("Read combined = %v", err)
 	}
@@ -112,7 +113,7 @@ func TestWriteTagsAndCoverFailureKeepsOriginal(t *testing.T) {
 	// Instead exercise the real failure surface: an empty path stats
 	// cleanly but cannot be replaced, so assert the original survives a
 	// failed combined write on a missing file.
-	if err := WriteTagsAndCover(filepath.Join(dir, "missing.wav"), map[string][]string{"TITLE": {"x"}}, testCoverJPEG(t, 7)); err == nil {
+	if err := WriteTagsAndCover(context.Background(), filepath.Join(dir, "missing.wav"), map[string][]string{"TITLE": {"x"}}, testCoverJPEG(t, 7)); err == nil {
 		t.Fatal("missing file WriteTagsAndCover = nil, want error")
 	}
 	got, err := os.ReadFile(path)

@@ -145,5 +145,5 @@ func (f *Fetcher) fetchWikimedia(ctx context.Context, name string) (*Result, err
 		}
 		return nil, err
 	}
-	return f.normalizeResult(SourceWikimedia, photoURL, body)
+	return f.normalizeResult(ctx, SourceWikimedia, photoURL, body)
 }

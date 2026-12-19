@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"sync"
 
 	apperrors "github.com/ppablomunoz/coda/internal/errors"
 	"github.com/ppablomunoz/coda/internal/store"
@@ -18,17 +16,17 @@ import (
 // fileOpLocks serializes link/refresh/unlink work per local file row. The
 // scan auto-link pass and the HTTP handlers can target the same file
 // concurrently; holding one mutex across move + tag write + cover embed +
-// DB link makes the whole pipeline mutually exclusive per file. Entries are
-// bounded by the number of distinct files ever linked.
-var fileOpLocks sync.Map // int64 -> *sync.Mutex
+// DB link makes the whole pipeline mutually exclusive per file. Entries
+// are evicted when the last user of a file releases (utils.KeyedMutex),
+// and acquisition honors ctx so a canceled caller stops waiting.
+var fileOpLocks utils.KeyedMutex[int64]
 
 // dstOpLocks serializes moves per canonical destination path. Two different
 // files can resolve to the same library target (same track, same name); the
 // atomic no-replace move already prevents overwrites, but holding the
 // destination mutex keeps the loser's failure deterministic and keeps tag
-// writes to a colliding path serialized. Entries are bounded by the number
-// of distinct destinations ever targeted.
-var dstOpLocks sync.Map // cleaned path -> *sync.Mutex
+// writes to a colliding path serialized.
+var dstOpLocks utils.KeyedMutex[string]
 
 // moveLog reports best-effort ownership preservation failures. The move
 // helpers have no handler to return warnings through, so a failed chown
@@ -40,25 +38,13 @@ var moveLog = utils.New()
 // chown failure without changing file ownership.
 var preserveOwnership = copyOwnership
 
-func fileOpLock(id int64) *sync.Mutex {
-	m, _ := fileOpLocks.LoadOrStore(id, &sync.Mutex{})
-	return m.(*sync.Mutex)
-}
-
-func dstOpLock(dst string) *sync.Mutex {
-	key := filepath.Clean(dst)
-	m, _ := dstOpLocks.LoadOrStore(key, &sync.Mutex{})
-	return m.(*sync.Mutex)
-}
-
-// LockFileOp acquires the per-file operation lock for id. The caller must
-// call the returned func to release it. Unlink holds this across
-// clear-tags + clear-cover + DB unlink so a concurrent link/refresh for the
-// same file serializes instead of interleaving on a stale path.
-func LockFileOp(id int64) func() {
-	mu := fileOpLock(id)
-	mu.Lock()
-	return mu.Unlock
+// LockFileOp acquires the per-file operation lock for id, waiting until
+// it is free or ctx is canceled. The caller must call the returned func
+// to release it. Unlink holds this across clear-tags + clear-cover + DB
+// unlink so a concurrent link/refresh for the same file serializes
+// instead of interleaving on a stale path.
+func LockFileOp(ctx context.Context, id int64) (func(), error) {
+	return fileOpLocks.Lock(ctx, id)
 }
 
 // LinkFile runs the shared link/move pipeline for one file: it resolves the
@@ -114,9 +100,11 @@ func linkFile(ctx context.Context, st linkStore, coverDir string, fileID int64, 
 // file as usual. A hint for a release whose cached cover vanished or errored
 // behaves exactly like every file resolving the same state on its own.
 func linkFileCover(ctx context.Context, st linkStore, coverDir string, fileID int64, trackID string, force bool, hint *coverHint) (linked, moved bool, err error) {
-	fileMu := fileOpLock(fileID)
-	fileMu.Lock()
-	defer fileMu.Unlock()
+	unlockFile, err := fileOpLocks.Lock(ctx, fileID)
+	if err != nil {
+		return false, false, fmt.Errorf("link file=%d wait for file lock: %w", fileID, err)
+	}
+	defer unlockFile()
 
 	if err := utils.ValidateMBID(trackID); err != nil {
 		return false, false, apperrors.ErrInvalidID
@@ -147,9 +135,11 @@ func linkFileCover(ctx context.Context, st linkStore, coverDir string, fileID in
 	}
 	src := localFile.Path
 
-	dstMu := dstOpLock(dst)
-	dstMu.Lock()
-	defer dstMu.Unlock()
+	unlockDst, err := dstOpLocks.Lock(ctx, filepath.Clean(dst))
+	if err != nil {
+		return false, false, fmt.Errorf("link file=%d wait for destination lock: %w", fileID, err)
+	}
+	defer unlockDst()
 
 	if !force && filepath.Clean(dst) == filepath.Clean(src) &&
 		localFile.TrackID != nil && *localFile.TrackID == trackID {
@@ -158,7 +148,7 @@ func linkFileCover(ctx context.Context, st linkStore, coverDir string, fileID in
 
 	moved = filepath.Clean(dst) != filepath.Clean(src) && !sameFile(src, dst)
 	if moved {
-		if err := moveFileNoReplace("link", fileID, trackID, src, dst); err != nil {
+		if err := moveFileNoReplace(ctx, "link", fileID, trackID, src, dst); err != nil {
 			return false, false, err
 		}
 	}
@@ -181,7 +171,7 @@ func linkFileCover(ctx context.Context, st linkStore, coverDir string, fileID in
 	}
 	if err != nil {
 		if moved {
-			if rbErr := moveFileNoReplace("link-rollback", fileID, trackID, dst, src); rbErr != nil {
+			if rbErr := moveFileNoReplace(ctx, "link-rollback", fileID, trackID, dst, src); rbErr != nil {
 				return false, false, apperrors.Wrap(
 					apperrors.ErrInternal,
 					fmt.Errorf("link file=%d track=%q resolve cover: %w; rollback %q -> %q: %w",
@@ -197,9 +187,9 @@ func linkFileCover(ctx context.Context, st linkStore, coverDir string, fileID in
 			fmt.Errorf("link file=%d track=%q resolve cover: %w", fileID, trackID, err),
 		)
 	}
-	if err := tags.WriteTagsAndCover(finalPath, tags.ToMap(tags.SnapshotFromLink(info)), coverImg); err != nil {
+	if err := tags.WriteTagsAndCover(ctx, finalPath, tags.ToMap(tags.SnapshotFromLink(info)), coverImg); err != nil {
 		if moved {
-			if rbErr := moveFileNoReplace("link-rollback", fileID, trackID, dst, src); rbErr != nil {
+			if rbErr := moveFileNoReplace(ctx, "link-rollback", fileID, trackID, dst, src); rbErr != nil {
 				return false, false, apperrors.Wrap(
 					apperrors.ErrInternal,
 					fmt.Errorf("link file=%d track=%q write tags: %w; rollback %q -> %q: %w",
@@ -232,7 +222,7 @@ func linkFileCover(ctx context.Context, st linkStore, coverDir string, fileID in
 
 	if err := st.Link(ctx, fileID, trackID, dst, fi.Size(), fi.ModTime().UnixNano()); err != nil {
 		if moved {
-			if rbErr := moveFileNoReplace("link-rollback", fileID, trackID, dst, src); rbErr != nil {
+			if rbErr := moveFileNoReplace(ctx, "link-rollback", fileID, trackID, dst, src); rbErr != nil {
 				return false, false, apperrors.Wrap(
 					apperrors.ErrInternal,
 					fmt.Errorf("link file=%d track=%q save: %w; rollback %q -> %q: %w",
@@ -276,7 +266,7 @@ func sameFile(src, dst string) bool {
 // concurrent mover racing us still loses cleanly — returns ErrAlreadyExists
 // with the source untouched, unless src and dst are the same file (e.g. a
 // case-only difference on a case-insensitive filesystem), which is a no-op.
-func moveFileNoReplace(op string, fileID int64, trackID, src, dst string) error {
+func moveFileNoReplace(ctx context.Context, op string, fileID int64, trackID, src, dst string) error {
 	if filepath.Clean(src) == filepath.Clean(dst) {
 		return nil
 	}
@@ -313,14 +303,14 @@ func moveFileNoReplace(op string, fileID int64, trackID, src, dst string) error 
 		// unsupported filesystem, permission): fall back to an O_EXCL copy.
 		// A missing source surfaces from the copy's open with the same
 		// internal code below, so only EEXIST is special-cased above.
-		if copyErr := copyFileNoReplace(op, fileID, trackID, src, dst); copyErr != nil {
+		if copyErr := copyFileNoReplace(ctx, op, fileID, trackID, src, dst); copyErr != nil {
 			return copyErr
 		}
 		return nil
 	}
 	// os.Link reported the source missing; run the copy path anyway so the
 	// error names the source open instead of leaking link(2) errno text.
-	return copyFileNoReplace(op, fileID, trackID, src, dst)
+	return copyFileNoReplace(ctx, op, fileID, trackID, src, dst)
 }
 
 // copyFileNoReplace copies src to a dst created with O_CREATE|O_EXCL, then
@@ -328,7 +318,7 @@ func moveFileNoReplace(op string, fileID int64, trackID, src, dst string) error 
 // removed after the copy is fsynced and closed, so a failure never loses a
 // file. The copy keeps the source mode and, on Unix, the source owner
 // (best effort); xattrs/ACLs are not preserved.
-func copyFileNoReplace(op string, fileID int64, trackID, src, dst string) error {
+func copyFileNoReplace(ctx context.Context, op string, fileID int64, trackID, src, dst string) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return apperrors.Wrap(
 			apperrors.ErrInternal,
@@ -366,7 +356,7 @@ func copyFileNoReplace(op string, fileID int64, trackID, src, dst string) error 
 			fmt.Errorf("%s file=%d track=%q create destination: %w", op, fileID, trackID, err),
 		)
 	}
-	_, copyErr := io.Copy(out, in)
+	copyErr := utils.CopyWithContext(ctx, out, in)
 	syncErr := out.Sync()
 	closeErr := out.Close()
 	if copyErr != nil || syncErr != nil || closeErr != nil {

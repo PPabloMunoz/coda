@@ -1,6 +1,7 @@
 package tasks
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"testing"
@@ -165,7 +166,7 @@ func TestWithCoverLockSerializesSameRelease(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for i := 0; i < perGoroutine; i++ {
-				if err := WithReleaseCoverLock("release-1", func() error {
+				if err := WithReleaseCoverLock(context.Background(), "release-1", func() error {
 					counter++
 					return nil
 				}); err != nil {

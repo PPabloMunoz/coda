@@ -17,7 +17,7 @@ import (
 func (f *Fetcher) fetchCAA(ctx context.Context, releaseMBID string) (*Result, error) {
 	thumb := f.caaBase + "/release/" + releaseMBID + "/front-1200"
 	if body, _, err := f.download(ctx, thumb); err == nil {
-		return f.normalizeResult(SourceCoverArtArchive, thumb, body)
+		return f.normalizeResult(ctx, SourceCoverArtArchive, thumb, body)
 	} else if !apperrors.Is(err, apperrors.ErrNotFound) {
 		return nil, err
 	}
@@ -29,5 +29,5 @@ func (f *Fetcher) fetchCAA(ctx context.Context, releaseMBID string) (*Result, er
 		}
 		return nil, err
 	}
-	return f.normalizeResult(SourceCoverArtArchive, orig, body)
+	return f.normalizeResult(ctx, SourceCoverArtArchive, orig, body)
 }

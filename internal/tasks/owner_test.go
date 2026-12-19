@@ -1,6 +1,7 @@
 package tasks
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -25,7 +26,7 @@ func TestCopyFileNoReplaceContinuesWhenOwnershipCopyFails(t *testing.T) {
 	}
 	defer func() { preserveOwnership = prev }()
 
-	if err := copyFileNoReplace("test", 1, "track", src, dst); err != nil {
+	if err := copyFileNoReplace(context.Background(), "test", 1, "track", src, dst); err != nil {
 		t.Fatalf("copy with failed chown: %v", err)
 	}
 	if _, err := os.Stat(src); !os.IsNotExist(err) {

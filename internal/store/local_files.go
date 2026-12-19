@@ -463,8 +463,10 @@ type SyncStats struct {
 	TagReadMs int64
 }
 
-// syncReadTags is the tag-read seam for SyncFileChunk. Tests stub it to
-// count reads without real audio files.
+// syncReadTags is the tag-read seam for SyncFileChunk, called with the
+// chunk ctx so a scan timeout or shutdown cancels in-flight reads
+// instead of waiting for a stuck file. Tests stub it to count reads
+// without real audio files.
 var syncReadTags = tags.Read
 
 // syncReadProperties is the audio-properties seam for SyncFileChunk,
@@ -860,7 +862,7 @@ func (st *Store) SyncFileChunk(ctx context.Context, files []ScannedFile, scanSta
 				defer wg.Done()
 				for idx := range jobs {
 					t0 := time.Now()
-					snap, rerr := syncReadTags(files[idx].Path)
+					snap, rerr := syncReadTags(ctx, files[idx].Path)
 					outs[idx].durMs = time.Since(t0).Milliseconds()
 					if rerr != nil {
 						outs[idx].err = rerr
@@ -871,7 +873,7 @@ func (st *Store) SyncFileChunk(ctx context.Context, files []ScannedFile, scanSta
 					outs[idx].mbRelease = tagMBID(snap.MBAlbumID)
 					// Audio quality rides along with the tag read (same
 					// worker pass); a props failure only zeroes quality.
-					outs[idx].props, outs[idx].propsErr = syncReadProperties(files[idx].Path)
+					outs[idx].props, outs[idx].propsErr = syncReadProperties(ctx, files[idx].Path)
 					outs[idx].durMs = time.Since(t0).Milliseconds()
 				}
 			}()

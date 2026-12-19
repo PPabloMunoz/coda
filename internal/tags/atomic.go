@@ -1,12 +1,12 @@
 package tags
 
 import (
+	"context"
+	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"github.com/ppablomunoz/coda/internal/utils"
 )
@@ -14,16 +14,11 @@ import (
 // fileLocks serializes mutating tag operations per cleaned path. The
 // scan's auto-link pass and the HTTP handlers can target the same audio
 // file concurrently, and taglib / id3v2 must never write one file from
-// two goroutines at once. Entries are bounded by the number of distinct
-// files ever written.
-var fileLocks sync.Map // map[string]*sync.Mutex
-
-// lockFor returns the shared mutex for path.
-func lockFor(path string) *sync.Mutex {
-	key := filepath.Clean(path)
-	m, _ := fileLocks.LoadOrStore(key, &sync.Mutex{})
-	return m.(*sync.Mutex)
-}
+// two goroutines at once. Entries are evicted when the last user of a
+// path releases, so the registry does not grow with every distinct file
+// ever written; acquisition honors ctx so a canceled caller stops
+// waiting instead of stacking behind the holder.
+var fileLocks utils.KeyedMutex[string]
 
 // tagLog reports best-effort ownership preservation failures. Tag writes
 // are package-level functions with no handler to return warnings through,
@@ -43,11 +38,15 @@ var preserveOwnership = copyOwnership
 // exclusive. The replacement keeps the original mode and, on Unix, the
 // original uid/gid (best effort: a failed chown warns and the write still
 // commits). xattrs/ACLs are not preserved; the new file inherits the
-// directory defaults.
-func mutate(path string, write func(tmp string) error) error {
-	mu := lockFor(path)
-	mu.Lock()
-	defer mu.Unlock()
+// directory defaults. ctx cancellation aborts before the rename (the
+// temp copy is removed and the original survives); the write pass itself
+// receives ctx so its TagLib calls can be interrupted too.
+func mutate(ctx context.Context, path string, write func(context.Context, string) error) error {
+	unlock, err := fileLocks.Lock(ctx, filepath.Clean(path))
+	if err != nil {
+		return fmt.Errorf("tags: lock %q: %w", path, err)
+	}
+	defer unlock()
 
 	info, err := os.Stat(path)
 	if err != nil {
@@ -65,21 +64,25 @@ func mutate(path string, write func(tmp string) error) error {
 		_ = src.Close()
 		return fmt.Errorf("tags: create temp for %q: %w", path, err)
 	}
-	_, copyErr := io.Copy(tmp, src)
+	copyErr := utils.CopyWithContext(ctx, tmp, src)
 	closeErr := tmp.Close()
 	readErr := src.Close()
 	if copyErr != nil || closeErr != nil || readErr != nil {
 		_ = os.Remove(tmp.Name())
-		return fmt.Errorf("tags: copy %q: %w", path, err)
+		return fmt.Errorf("tags: copy %q: %w", path, errors.Join(copyErr, closeErr, readErr))
 	}
 	if err := os.Chmod(tmp.Name(), info.Mode().Perm()); err != nil {
 		_ = os.Remove(tmp.Name())
 		return fmt.Errorf("tags: chmod temp for %q: %w", path, err)
 	}
+	if err := ctx.Err(); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
 
 	// Every write, including the second MP3 TXXX pass, happens on the
 	// copy; a failure here removes it and the original survives.
-	if err := write(tmp.Name()); err != nil {
+	if err := write(ctx, tmp.Name()); err != nil {
 		_ = os.Remove(tmp.Name())
 		return err
 	}
@@ -92,6 +95,12 @@ func mutate(path string, write func(tmp string) error) error {
 		tagLog.Warnf("tags: preserve ownership for %q: %v", path, err)
 	}
 
+	// Cancellation before the rename abandons the write cleanly; after
+	// it, the file has already committed and the rename is the result.
+	if err := ctx.Err(); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
 	// Experiment: skip fsyncing the temp file before rename to cut NAS
 	// round-trips. A crash between write and rename can now leave the
 	// renamed file torn, so this is less durable than the old behavior.

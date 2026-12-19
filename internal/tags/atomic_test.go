@@ -2,6 +2,7 @@ package tags
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"fmt"
 	"os"
@@ -76,7 +77,7 @@ func TestMutateReplacesFileOnSuccess(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = mutate(path, func(tmp string) error {
+	err = mutate(context.Background(), path, func(_ context.Context, tmp string) error {
 		return os.WriteFile(tmp, []byte("rewritten"), 0o0400)
 	})
 	if err != nil {
@@ -113,7 +114,7 @@ func TestMutateKeepsOriginalOnFailure(t *testing.T) {
 	}
 
 	wantErr := fmt.Errorf("boom")
-	if err := mutate(path, func(tmp string) error { return wantErr }); err == nil {
+	if err := mutate(context.Background(), path, func(_ context.Context, tmp string) error { return wantErr }); err == nil {
 		t.Fatal("mutate = nil error, want the write failure")
 	}
 
@@ -144,7 +145,7 @@ func TestMutateSerializesSamePath(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for i := 0; i < perGoroutine; i++ {
-				err := mutate(path, func(tmp string) error {
+				err := mutate(context.Background(), path, func(_ context.Context, tmp string) error {
 					raw, err := os.ReadFile(tmp)
 					if err != nil {
 						return err
@@ -182,10 +183,10 @@ func TestWriteTagsRoundTripWAV(t *testing.T) {
 	writeWav(t, path)
 
 	snap := &Snapshot{Title: "Song", Album: "Record", ArtistRaw: "Alice", TrackNumber: 3}
-	if err := WriteTags(path, ToMap(snap)); err != nil {
+	if err := WriteTags(context.Background(), path, ToMap(snap)); err != nil {
 		t.Fatalf("WriteTags: %v", err)
 	}
-	back, err := Read(path)
+	back, err := Read(context.Background(), path)
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
@@ -196,10 +197,10 @@ func TestWriteTagsRoundTripWAV(t *testing.T) {
 		t.Errorf("temp files left behind: %v", left)
 	}
 
-	if err := ClearTags(path); err != nil {
+	if err := ClearTags(context.Background(), path); err != nil {
 		t.Fatalf("ClearTags: %v", err)
 	}
-	back, err = Read(path)
+	back, err = Read(context.Background(), path)
 	if err != nil {
 		t.Fatalf("Read after clear: %v", err)
 	}

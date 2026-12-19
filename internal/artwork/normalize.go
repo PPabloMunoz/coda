@@ -2,6 +2,7 @@ package artwork
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -49,7 +50,9 @@ var decodeSem = make(chan struct{}, 1)
 //
 // A corrupt, unsupported, or absurdly large image is a plain error:
 // callers classify it (provider failure vs invalid upload input).
-func Normalize(data []byte) ([]byte, string, error) {
+// Waiting for the decode slot honors ctx so a canceled caller does not
+// stack behind the in-flight decode.
+func Normalize(ctx context.Context, data []byte) ([]byte, string, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return nil, "", fmt.Errorf("artwork: empty image")
 	}
@@ -73,8 +76,15 @@ func Normalize(data []byte) ([]byte, string, error) {
 	// bytes/pixel, so concurrent large decodes stack into hundreds of
 	// megabytes. The slot is held across decode, canvas, scale, and
 	// encode so the peak stays to a single image.
-	decodeSem <- struct{}{}
-	defer func() { <-decodeSem }()
+	select {
+	case decodeSem <- struct{}{}:
+		defer func() { <-decodeSem }()
+	case <-ctx.Done():
+		return nil, "", fmt.Errorf("artwork: wait for decode slot: %w", ctx.Err())
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, "", fmt.Errorf("artwork: wait for decode slot: %w", err)
+	}
 
 	src, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
