@@ -220,6 +220,8 @@ function initReleaseGroupPage() {
   let linkSelectedID = null;
   let linkToken = 0;
   let linkInFlight = false;
+  let loadToken = 0;
+  let hasLoaded = false;
 
   function closeLinkDialog() {
     linkDialog.close();
@@ -364,7 +366,7 @@ function initReleaseGroupPage() {
         'ok',
       );
       closeLinkDialog();
-      await load();
+      await load(true);
     } catch (error) {
       const message =
         error instanceof Error ? error.message : String(error);
@@ -503,7 +505,7 @@ function initReleaseGroupPage() {
       }
       toast('Saved release switched.', 'ok');
       closeSwitch();
-      await load();
+      await load(true);
     } catch (error) {
       const message =
         error instanceof Error ? error.message : String(error);
@@ -730,7 +732,7 @@ function initReleaseGroupPage() {
           : `"${currentGroup.title}" skipped (excluded from linked totals).`,
         'ok',
       );
-      await load();
+      await load(true);
     } catch (error) {
       const message =
         error instanceof Error ? error.message : String(error);
@@ -867,7 +869,7 @@ function initReleaseGroupPage() {
             refreshTagsSummary(status),
             status.state === 'failed' ? 'error' : 'ok',
           );
-          void load();
+          void load(true);
           return;
         } else {
           // Idle (e.g. the server restarted mid-run and the memory-only
@@ -1084,7 +1086,7 @@ function initReleaseGroupPage() {
             false,
             openLinkDialog,
             (file) =>
-              openFileDialog(file, { onChanged: () => void load() }),
+              openFileDialog(file, { onChanged: () => void load(true) }),
           ),
         );
         fragment.append(section);
@@ -1093,25 +1095,33 @@ function initReleaseGroupPage() {
     } else {
       tracksWrap.append(
         renderTrackTable(tracks, false, openLinkDialog, (file) =>
-          openFileDialog(file, { onChanged: () => void load() }),
+          openFileDialog(file, { onChanged: () => void load(true) }),
         ),
       );
     }
   }
 
-  async function load() {
+  // Post-action reloads pass background=true so the page stays on screen
+  // while fresh data loads instead of blanking to the Loading notice;
+  // only the first load (hasLoaded=false) shows it. The token drops
+  // responses from superseded loads.
+  async function load(background = false) {
     if (!groupID) {
       showError('Missing release group id. Open one from the library.');
       return;
     }
 
-    status.hidden = false;
-    status.classList.remove('is-error');
-    status.textContent = 'Loading release group…';
-    content.hidden = true;
+    const token = ++loadToken;
+    if (!background && !hasLoaded) {
+      status.hidden = false;
+      status.classList.remove('is-error');
+      status.textContent = 'Loading release group…';
+      content.hidden = true;
+    }
 
     try {
       const group = await api.getReleaseGroup(groupID);
+      if (token !== loadToken) return;
       if (!group) {
         showError('Release group not found.');
         return;
@@ -1119,6 +1129,7 @@ function initReleaseGroupPage() {
       currentGroup = group;
 
       const release = await api.getReleaseByGroup(group.id, true);
+      if (token !== loadToken) return;
       // Set before the hero renders so the source badge can load; the
       // hero links row renders it below.
       currentRelease = release;
@@ -1220,6 +1231,7 @@ function initReleaseGroupPage() {
       );
 
       renderRelease(release, group);
+      hasLoaded = true;
       status.hidden = true;
       content.hidden = false;
       // If a refresh is already queued/running (another tab), reflect it
@@ -1240,8 +1252,14 @@ function initReleaseGroupPage() {
           /* status is optional */
         });
     } catch (error) {
+      if (token !== loadToken) return;
       const message =
         error instanceof Error ? error.message : String(error);
+      if (hasLoaded) {
+        // A failed background reload keeps the last good page on screen.
+        toast(`Could not reload release group: ${message}`, 'error');
+        return;
+      }
       showError(`Could not load release group: ${message}`);
     }
   }

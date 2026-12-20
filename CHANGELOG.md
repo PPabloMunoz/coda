@@ -9,6 +9,16 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+### Fixed
+
+- Actions no longer blank the page while they reload: linking,
+  switching, skipping, tag refreshes and file changes on the artist,
+  release-group and file pages now keep the current content on screen
+  until fresh data arrives (a failed reload keeps the last good page
+  and reports via toast). The release-groups list likewise keeps its
+  grid during filter/sort/paging instead of flashing skeletons, and
+  the artists Refresh button reuses the quiet reload.
+
 ### Added
 
 - The artist page hero now shows the total on-disk size of the artist's

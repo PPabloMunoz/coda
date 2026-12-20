@@ -122,6 +122,8 @@ function initArtistPage() {
   let importPollTimer;
   let importPollToken = 0;
   let lastImportState = 'idle';
+  let loadToken = 0;
+  let hasLoaded = false;
 
   const stopImportPolling = () => {
     window.clearTimeout(importPollTimer);
@@ -640,7 +642,7 @@ function initArtistPage() {
       const response = await api.addArtist(artistID);
       if (response.status === 200 || response.status === 201) {
         toast('Artist added. Importing discography…', 'ok');
-        await load();
+        await load(true);
         return;
       }
       if (response.status === 403) {
@@ -989,16 +991,24 @@ function initArtistPage() {
     }
   }
 
-  async function load() {
+  // Post-action reloads (addToLibrary) pass background=true so the page
+  // stays on screen while fresh data loads instead of blanking to the
+  // Loading notice; only the first load (hasLoaded=false) shows it.
+  // Most actions already reload via reloadGroups(), which never hid
+  // the content. The token drops responses from superseded loads.
+  async function load(background = false) {
     if (!artistID) {
       showError('Missing artist id. Open an artist from the library.');
       return;
     }
 
-    status.hidden = false;
-    status.classList.remove('is-error');
-    status.textContent = 'Loading artist…';
-    content.hidden = true;
+    const token = ++loadToken;
+    if (!background && !hasLoaded) {
+      status.hidden = false;
+      status.classList.remove('is-error');
+      status.textContent = 'Loading artist…';
+      content.hidden = true;
+    }
 
     try {
       const [initialArtist, groupResult, appearsResult] = await Promise.all(
@@ -1016,6 +1026,7 @@ function initArtistPage() {
           }),
         ],
       );
+      if (token !== loadToken) return;
 
       let artistResult = initialArtist;
       if (!artistResult) {
@@ -1027,6 +1038,7 @@ function initArtistPage() {
         } catch {
           collab = null;
         }
+        if (token !== loadToken) return;
         if (!collab) {
           showError('Artist not found.');
           return;
@@ -1036,6 +1048,7 @@ function initArtistPage() {
           appearsGroups = [];
           releaseCache.clear();
           showNotInLibrary(collab);
+          hasLoaded = true;
           return;
         }
         // Joined the library between the two reads.
@@ -1111,6 +1124,7 @@ function initArtistPage() {
 
       setTrackStats(artist);
 
+      hasLoaded = true;
       status.hidden = true;
       content.hidden = false;
       renderGroups();
@@ -1132,8 +1146,14 @@ function initArtistPage() {
           /* status is optional */
         });
     } catch (error) {
+      if (token !== loadToken) return;
       const message =
         error instanceof Error ? error.message : String(error);
+      if (hasLoaded) {
+        // A failed background reload keeps the last good page on screen.
+        toast(`Could not reload artist: ${message}`, 'error');
+        return;
+      }
       showError(`Could not load artist: ${message}`);
     }
   }
