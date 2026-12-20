@@ -400,7 +400,7 @@ function initArtistsPage() {
     event.preventDefault();
     triggerArtistSearch();
   });
-  refresh.addEventListener('click', () => load());
+  refresh.addEventListener('click', () => load(true));
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();

@@ -33,6 +33,8 @@ function initFilePage() {
 
   const fileID = new URLSearchParams(location.search).get('id') ?? '';
   let current = null;
+  let loadToken = 0;
+  let hasLoaded = false;
 
   function showError(message) {
     status.hidden = false;
@@ -142,7 +144,7 @@ function initFilePage() {
         return;
       }
       toast(`${name} unlinked.`, 'ok');
-      await load();
+      await load(true);
     } catch (error) {
       const message =
         error instanceof Error ? error.message : String(error);
@@ -168,7 +170,7 @@ function initFilePage() {
       const response = await api.deleteFile(current.id);
       if (response.status === 409) {
         toast('Unlink this file before deleting it.', 'error');
-        await load();
+        await load(true);
         return;
       }
       if (!response.ok) {
@@ -210,7 +212,7 @@ function initFilePage() {
         return;
       }
       toast(`Tags refreshed for ${name}.`, 'ok');
-      await load();
+      await load(true);
     } catch (error) {
       const message =
         error instanceof Error ? error.message : String(error);
@@ -220,19 +222,26 @@ function initFilePage() {
     }
   }
 
-  async function load() {
+  // Post-action reloads pass background=true so the page stays on screen
+  // while fresh data loads instead of blanking to the Loading notice;
+  // only the first load (hasLoaded=false) shows it.
+  async function load(background = false) {
     if (!fileID) {
       showError('Missing file id. Open one from all files.');
       return;
     }
 
-    status.hidden = false;
-    status.classList.remove('is-error');
-    status.textContent = 'Loading file…';
-    content.hidden = true;
+    const token = ++loadToken;
+    if (!background && !hasLoaded) {
+      status.hidden = false;
+      status.classList.remove('is-error');
+      status.textContent = 'Loading file…';
+      content.hidden = true;
+    }
 
     try {
       const file = await api.getFile(fileID, true);
+      if (token !== loadToken) return;
       if (!file) {
         showError('File not found.');
         return;
@@ -369,11 +378,18 @@ function initFilePage() {
       } else {
         renderLinkPanel(file);
       }
+      hasLoaded = true;
       status.hidden = true;
       content.hidden = false;
     } catch (error) {
+      if (token !== loadToken) return;
       const message =
         error instanceof Error ? error.message : String(error);
+      if (hasLoaded) {
+        // A failed background reload keeps the last good page on screen.
+        toast(`Could not reload file: ${message}`, 'error');
+        return;
+      }
       showError(`Could not load file: ${message}`);
     }
   }

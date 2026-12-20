@@ -53,6 +53,7 @@ function initReleaseGroupsPage() {
   let total = 0;
   let groups = [];
   let loadToken = 0;
+  let hasLoaded = false;
   let searchTimer;
   const releaseCache = new Map();
 
@@ -155,7 +156,9 @@ function initReleaseGroupsPage() {
 
     prev.disabled = true;
     next.disabled = true;
-    skeletonGrid(grid, Math.min(limit, 12), 'rg');
+    // Skeleton only on the first load; filter/sort/page reloads keep the
+    // current grid on screen until the new page swaps in.
+    if (!hasLoaded) skeletonGrid(grid, Math.min(limit, 12), 'rg');
     status.textContent = 'Loading release groups…';
 
     try {
@@ -181,6 +184,7 @@ function initReleaseGroupsPage() {
         return;
       }
 
+      hasLoaded = true;
       render();
 
       const urlParams = new URLSearchParams({
@@ -203,13 +207,17 @@ function initReleaseGroupsPage() {
       });
     } catch (error) {
       if (token !== loadToken) return;
-      clear(grid);
-      empty.hidden = false;
-      const message =
-        error instanceof Error ? error.message : String(error);
-      empty.replaceChildren(
-        emptyState('Could not load release groups', message),
-      );
+      if (!hasLoaded) {
+        // Only a failed first load empties the grid; later reloads keep
+        // the last good page on screen.
+        clear(grid);
+        empty.hidden = false;
+        const message =
+          error instanceof Error ? error.message : String(error);
+        empty.replaceChildren(
+          emptyState('Could not load release groups', message),
+        );
+      }
       status.textContent = 'Failed to load';
     }
   }
