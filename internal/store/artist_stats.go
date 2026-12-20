@@ -9,7 +9,10 @@ import (
 
 // attachArtistTrackStats counts tracks in releases of release groups where the
 // artist holds the primary (position 0) credit. Linked tracks are counted
-// once even when multiple local files point at the same track.
+// once even when multiple local files point at the same track. SizeBytes
+// sums every linked file under an active root (the same files the
+// release-group page lists), so hidden roots contribute neither counts
+// nor bytes.
 func (st *Store) attachArtistTrackStats(ctx context.Context, artists []Artist) error {
 	if len(artists) == 0 {
 		return nil
@@ -24,12 +27,14 @@ func (st *Store) attachArtistTrackStats(ctx context.Context, artists []Artist) e
 	rows, err := st.db.QueryContext(ctx, `
 		SELECT aci.artist_id,
 			COUNT(DISTINCT t.id),
-			COUNT(DISTINCT CASE WHEN lf.track_id IS NOT NULL THEN t.id END)
+			COUNT(DISTINCT CASE WHEN lf.track_id IS NOT NULL THEN t.id END),
+			COALESCE(SUM(lf.size_bytes), 0)
 		FROM artist_credit_items aci
 		JOIN release_groups rg ON rg.artist_credit_id = aci.artist_credit_id
 		JOIN releases r ON r.release_group_id = rg.id
 		JOIN tracks t ON t.release_id = r.id
 		LEFT JOIN local_files lf ON lf.track_id = t.id
+			AND lf.root_id IN (SELECT id FROM roots WHERE active = 1)
 		WHERE aci.artist_id IN (`+ph+`)
 		  AND aci.position = 0
 		  AND rg.active = 1
@@ -52,6 +57,7 @@ func (st *Store) attachArtistTrackStats(ctx context.Context, artists []Artist) e
 			&artistID,
 			&stats.TrackCount,
 			&stats.LinkedTrackCount,
+			&stats.SizeBytes,
 		); err != nil {
 			return apperrors.Wrap(
 				apperrors.ErrInternal,
@@ -75,7 +81,8 @@ func (st *Store) attachArtistTrackStats(ctx context.Context, artists []Artist) e
 	return nil
 }
 
-// GetArtistTrackStats returns track/linked-track counts for id's primary credits.
+// GetArtistTrackStats returns track/linked-track counts and linked size for
+// id's primary credits.
 func (st *Store) GetArtistTrackStats(
 	ctx context.Context,
 	id string,

@@ -24,6 +24,10 @@ type Artist struct {
 type ArtistTrackStats struct {
 	TrackCount       int64 `json:"track_count"`
 	LinkedTrackCount int64 `json:"linked_track_count"`
+	// SizeBytes sums the linked files under active roots for the same
+	// primary, active groups as the counts (tracks linked more than once
+	// count every file, mirroring the release-group page total).
+	SizeBytes int64 `json:"size_bytes"`
 }
 
 type ReleaseGroupParams struct {

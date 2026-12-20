@@ -421,11 +421,14 @@ MUSICBRAINZ_FAILED` on MusicBrainz failure.
 ```json
 {"id": "83d91898-...", "name": "...", "sort-name": "...",
  "disambiguation": null, "active": 1, "in_library": 1,
- "stats": {"track_count": 140, "linked_track_count": 120},
+ "stats": {"track_count": 140, "linked_track_count": 120, "size_bytes": 812345678},
  "urls": [{"type": "official homepage", "url": "https://..."}]}
 ```
 
-`stats` appears only with `include=track_stats`. Collaboration-only
+`stats` appears only with `include=track_stats`. `size_bytes` is the total
+on-disk size of the linked files counted by `linked_track_count`:
+primary-credit, non-skipped release groups under active roots only, every
+linked file counted (a track with two files contributes both). Collaboration-only
 artists (`in_library: 0`) are hidden from single GETs unless `?all=true`.
 `urls` (omitted from lists) holds MusicBrainz URL-relationship links
 (`{type, url}`), stored at add/import and refreshed per import; artists
