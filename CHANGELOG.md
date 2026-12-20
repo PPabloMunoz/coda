@@ -9,6 +9,16 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-20
+
+### Added
+
+- The artist page hero now shows the total on-disk size of the artist's
+  linked files next to the track count, like the release-group page.
+  The size counts primary, non-skipped release groups under active
+  roots and is exposed as `stats.size_bytes` with
+  `include=track_stats`.
+
 ### Fixed
 
 - Actions no longer blank the page while they reload: linking,
@@ -18,14 +28,6 @@ before upgrading and back up your database (see
   and reports via toast). The release-groups list likewise keeps its
   grid during filter/sort/paging instead of flashing skeletons, and
   the artists Refresh button reuses the quiet reload.
-
-### Added
-
-- The artist page hero now shows the total on-disk size of the artist's
-  linked files next to the track count, like the release-group page.
-  The size counts primary, non-skipped release groups under active
-  roots and is exposed as `stats.size_bytes` with
-  `include=track_stats`.
 
 ## [0.6.4] - 2026-12-19
 
