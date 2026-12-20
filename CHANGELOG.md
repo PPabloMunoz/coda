@@ -9,6 +9,8 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+## [0.6.6] - 2026-12-20
+
 ### Added
 
 - The Artists page gains a completeness filter (Complete / Partial /
