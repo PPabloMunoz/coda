@@ -341,7 +341,10 @@ regenerated.
 
 What the scan does, how files are laid out, and exactly which tags Coda
 writes. Scans, unlinking, and deleting artists/release groups never delete
-an audio file; only the explicit file delete on an unlinked file does.
+an audio file; only the explicit file delete on an unlinked file does. That
+delete also removes the file's folder when it leaves it empty — immediate
+parent only, and only when nothing else (another file, a sidecar, a
+subfolder) remains in it; the library root itself is never removed.
 
 ### Scanning
 

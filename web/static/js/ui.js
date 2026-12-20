@@ -1346,7 +1346,7 @@ export function openFileDialog(seed, options = {}) {
     const name = baseName(current.path);
     const confirmed = await confirmAction({
       title: 'Delete file?',
-      message: `Permanently delete “${name}” at ${current.path}? This cannot be undone.`,
+      message: `Permanently delete “${name}” at ${current.path}? Its folder is removed too if left empty. This cannot be undone.`,
       confirmLabel: 'Delete file',
       danger: true,
     });
