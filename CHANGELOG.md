@@ -9,6 +9,14 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+### Added
+
+- The artist page hero now shows the total on-disk size of the artist's
+  linked files next to the track count, like the release-group page.
+  The size counts primary, non-skipped release groups under active
+  roots and is exposed as `stats.size_bytes` with
+  `include=track_stats`.
+
 ## [0.6.4] - 2026-12-19
 
 ### Changed

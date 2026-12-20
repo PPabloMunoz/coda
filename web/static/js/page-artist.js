@@ -12,6 +12,7 @@ import {
   coverSourceBadge,
   coverSourceText,
   curateArtistLinks,
+  formatBytes,
   formatDateTime,
   plural,
 } from './format.js';
@@ -75,6 +76,9 @@ function initArtistPage() {
   const artistActions = byId('artist-actions');
   const importStatusNode = byId('import-status');
   const trackTotal = byId('track-total');
+  const artistSize = byId('artist-size');
+  const artistSizeValue = byId('artist-size-value');
+  const artistSizeSep = byId('artist-size-sep');
   const linkedBar = byId('linked-bar');
   const linkedFill = byId('linked-fill');
   const groupStatus = byId('group-status');
@@ -189,6 +193,8 @@ function initArtistPage() {
 
     importStatusNode.hidden = true;
     trackTotal.textContent = '—';
+    artistSize.hidden = true;
+    artistSizeSep.hidden = true;
     setLinkedBar(0, 0);
     groupStatus.textContent = '';
     appearsSection.hidden = true;
@@ -731,6 +737,8 @@ function initArtistPage() {
   function setTrackStats(current) {
     if (!current.stats) {
       trackTotal.textContent = '—';
+      artistSize.hidden = true;
+      artistSizeSep.hidden = true;
       setLinkedBar(0, 0);
       return;
     }
@@ -738,6 +746,17 @@ function initArtistPage() {
     const linkedCount = current.stats.linked_track_count;
     trackTotal.textContent = `${linkedCount} / ${total}`;
     setLinkedBar(linkedCount, total);
+    // Mirrors the release-group hero: the total only appears once files
+    // are linked (size_bytes counts active-root files in primary,
+    // non-skipped groups — the same scope as the track counts above).
+    if (current.stats.size_bytes > 0) {
+      artistSizeValue.textContent = formatBytes(current.stats.size_bytes);
+      artistSize.hidden = false;
+      artistSizeSep.hidden = false;
+    } else {
+      artistSize.hidden = true;
+      artistSizeSep.hidden = true;
+    }
   }
 
   async function hydrateCards(entries, updateTotals = true) {
