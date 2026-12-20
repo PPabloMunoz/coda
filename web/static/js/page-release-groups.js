@@ -8,10 +8,13 @@ import { plural } from './format.js';
 import {
   byId,
   clear,
+  clearSessionFilters,
   clearStoredFilters,
   emptyState,
+  loadSessionFilters,
   loadStoredFilters,
   mapLimit,
+  saveSessionFilters,
   saveStoredFilters,
   skeletonGrid,
 } from './ui.js';
@@ -31,9 +34,11 @@ function initReleaseGroupsPage() {
 
   // View state layers, per field: URL param > stored filters > default.
   // Shared/deep links therefore keep working verbatim, while a plain
-  // revisit (no query string) restores the last view from localStorage.
+  // revisit (no query string) restores the last view: choices from
+  // localStorage, the typed search text from sessionStorage only.
   const FILTER_KEY = 'release-groups';
   const stored = loadStoredFilters(FILTER_KEY);
+  const sessionStored = loadSessionFilters(FILTER_KEY);
   const initialParams = new URLSearchParams(location.search);
   const initial = pageParams(50);
   const storedLimitValue = Number(stored.limit);
@@ -60,7 +65,8 @@ function initReleaseGroupsPage() {
   limitSelect.value = String(limit);
 
   filter.value =
-    initialParams.get('q') ?? (typeof stored.q === 'string' ? stored.q : '');
+    initialParams.get('q') ??
+    (typeof sessionStored.q === 'string' ? sessionStored.q : '');
   const initialType =
     initialParams.get('type') ??
     (typeof stored.type === 'string' ? stored.type : '');
@@ -197,8 +203,8 @@ function initReleaseGroupsPage() {
       else if (sortField === 'artist') urlParams.set('sort', 'artist');
       if (sortOrder) urlParams.set('order', sortOrder);
       history.replaceState(history.state, '', `?${urlParams.toString()}`);
+      saveSessionFilters(FILTER_KEY, { q: query });
       saveStoredFilters(FILTER_KEY, {
-        q: query,
         type,
         sort: sortField,
         order: sortOrder,
@@ -244,6 +250,7 @@ function initReleaseGroupsPage() {
   });
   resetFiltersButton.addEventListener('click', () => {
     clearStoredFilters(FILTER_KEY);
+    clearSessionFilters(FILTER_KEY);
     filter.value = '';
     typeSelect.value = '';
     sortSelect.value = 'created:desc';

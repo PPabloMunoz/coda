@@ -17,13 +17,16 @@ import {
 import {
   byId,
   clear,
+  clearSessionFilters,
   clearStoredFilters,
   coverArt,
   discArt,
   el,
   emptyState,
+  loadSessionFilters,
   loadStoredFilters,
   openFileDialog,
+  saveSessionFilters,
   saveStoredFilters,
 } from './ui.js';
 
@@ -42,6 +45,7 @@ function initFilesPage() {
   // View state layers, per field: URL param > stored filters > default.
   const FILTER_KEY = 'files';
   const stored = loadStoredFilters(FILTER_KEY);
+  const sessionStored = loadSessionFilters(FILTER_KEY);
   const initialParams = new URLSearchParams(location.search);
   const initial = pageParams(50);
   const storedLimitValue = Number(stored.limit);
@@ -65,7 +69,8 @@ function initFilesPage() {
   limitSelect.value = String(limit);
 
   filter.value =
-    initialParams.get('q') ?? (typeof stored.q === 'string' ? stored.q : '');
+    initialParams.get('q') ??
+    (typeof sessionStored.q === 'string' ? sessionStored.q : '');
   const initialSortField =
     initialParams.get('sort') ??
     (typeof stored.sort === 'string' ? stored.sort : null);
@@ -222,8 +227,8 @@ function initFilesPage() {
         urlParams.set('order', sortOrder);
       }
       history.replaceState(history.state, '', `?${urlParams.toString()}`);
+      saveSessionFilters(FILTER_KEY, { q: query });
       saveStoredFilters(FILTER_KEY, {
-        q: query,
         sort: sortField,
         order: sortOrder,
         limit,
@@ -258,6 +263,7 @@ function initFilesPage() {
   });
   resetFiltersButton.addEventListener('click', () => {
     clearStoredFilters(FILTER_KEY);
+    clearSessionFilters(FILTER_KEY);
     filter.value = '';
     sortSelect.value = 'path:asc';
     limit = 50;

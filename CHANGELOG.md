@@ -9,6 +9,21 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+### Added
+
+- The Artists page gains a completeness filter (Complete / Partial /
+  Missing), a sort selector (name, MusicBrainz sort name, most tracks,
+  most linked, largest on disk, least complete) and a Reset filters
+  button. The full filtered list always renders — no pagination.
+
+### Fixed
+
+- Typed searches on the Artists, Release groups, Unlinked, All files
+  and Permanently deleted pages are now kept only for the tab session
+  (session storage) instead of local storage, so a stale query no
+  longer greets a fresh visit; sort/type/per-page choices are still
+  remembered across visits.
+
 ## [0.6.5] - 2026-12-20
 
 ### Added

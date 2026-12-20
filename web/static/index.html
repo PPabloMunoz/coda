@@ -132,9 +132,41 @@
             aria-label="Filter artists by name"
           />
         </label>
+        <label class="inline-field">
+          <span>Completeness</span>
+          <select
+            id="completeness"
+            name="completeness"
+            aria-label="Filter by completeness"
+          >
+            <option value="" selected>All artists</option>
+            <option value="complete">Complete</option>
+            <option value="partial">Partial</option>
+            <option value="missing">Missing</option>
+          </select>
+        </label>
+        <label class="inline-field">
+          <span>Sort</span>
+          <select id="sort" name="sort" aria-label="Sort artists">
+            <option value="name:asc" selected>Name A–Z</option>
+            <option value="name:desc">Name Z–A</option>
+            <option value="sortname:asc">Sort name</option>
+            <option value="tracks:desc">Most tracks</option>
+            <option value="linked:desc">Most linked</option>
+            <option value="size:desc">Largest on disk</option>
+            <option value="complete:asc">Least complete</option>
+          </select>
+        </label>
         <span class="toolbar__count" id="status">
           Loading artists…
         </span>
+        <button
+          class="btn btn--ghost btn--sm"
+          id="reset-filters"
+          type="button"
+        >
+          Reset filters
+        </button>
       </div>
 
       <div class="artist-grid lib-grid" id="grid" aria-live="polite"></div>

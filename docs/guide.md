@@ -462,13 +462,16 @@ display-only and never embedded into audio files.
   (`active=0`) keeps its rows but excludes it from linked/total counts.
 - The Release groups page lists groups most-recently-added first
   (`created_at` set on insert, never bumped by re-imports/switches).
-- The Release groups, Unlinked, All files, and Permanently deleted pages
-  remember their filters (search, type, sort, per-page size) and page
-  position in the browser's local storage, so revisiting a page restores
-  the last view. URL parameters still win when present (shared links keep
-  working); **Reset filters** in each toolbar clears the saved view back
-  to defaults. Storage is per browser — clear site data to forget it
-  everywhere.
+- The Artists, Release groups, Unlinked, All files, and Permanently
+  deleted pages remember their view choices (type/completeness, sort,
+  per-page size, page position) in the browser's local storage, so
+  revisiting a page restores the last view. The typed search text is
+  kept only for the tab session, in session storage, so a stale query
+  never greets a fresh visit; it survives reloads within the tab. URL
+  parameters still win when present (shared links keep working);
+  **Reset filters** in each toolbar clears the saved view back to
+  defaults. Both stores are per browser — clear site data to forget
+  the remembered choices everywhere.
 - Clicking a file card on **All files** opens its details in a popup —
   release-group cover art, link/track info, audio quality (format +
   bitrate, sample rate, channels, bit depth, duration, read at scan time),

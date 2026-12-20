@@ -22,11 +22,14 @@ import {
 import {
   byId,
   clear,
+  clearSessionFilters,
   clearStoredFilters,
   el,
   emptyState,
   link,
+  loadSessionFilters,
   loadStoredFilters,
+  saveSessionFilters,
   saveStoredFilters,
   setBusy,
   setFormStatus,
@@ -63,6 +66,7 @@ function initLinkPage() {
   // The ?file= wizard deep link is independent of this list state.
   const FILTER_KEY = 'unlinked';
   const stored = loadStoredFilters(FILTER_KEY);
+  const sessionStored = loadSessionFilters(FILTER_KEY);
   const initialParams = new URLSearchParams(location.search);
   const initial = pageParams(50);
   const storedLimitValue = Number(stored.limit);
@@ -87,7 +91,8 @@ function initLinkPage() {
   limitSelect.value = String(limit);
 
   filter.value =
-    initialParams.get('q') ?? (typeof stored.q === 'string' ? stored.q : '');
+    initialParams.get('q') ??
+    (typeof sessionStored.q === 'string' ? sessionStored.q : '');
 
   const dialog = byId('wizard');
   const wizardFileFormat = byId('wizard-file-format');
@@ -384,7 +389,8 @@ function initLinkPage() {
     });
     if (query) urlParams.set('q', query);
     history.replaceState(history.state, '', `?${urlParams.toString()}`);
-    saveStoredFilters(FILTER_KEY, { q: query, limit, offset });
+    saveSessionFilters(FILTER_KEY, { q: query });
+    saveStoredFilters(FILTER_KEY, { limit, offset });
   }
 
   function takeDeepLinkParam() {
@@ -1219,6 +1225,7 @@ function initLinkPage() {
   });
   resetFiltersButton.addEventListener('click', () => {
     clearStoredFilters(FILTER_KEY);
+    clearSessionFilters(FILTER_KEY);
     filter.value = '';
     limit = 50;
     limitSelect.value = '50';

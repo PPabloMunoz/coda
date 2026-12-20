@@ -7,11 +7,14 @@ import { formatDate, plural } from './format.js';
 import {
   byId,
   clear,
+  clearSessionFilters,
   clearStoredFilters,
   el,
   emptyState,
   externalLink,
+  loadSessionFilters,
   loadStoredFilters,
+  saveSessionFilters,
   saveStoredFilters,
   toast,
 } from './ui.js';
@@ -41,6 +44,7 @@ function initRemovedPage() {
   // View state layers, per field: URL param > stored filters > default.
   const FILTER_KEY = 'removed';
   const stored = loadStoredFilters(FILTER_KEY);
+  const sessionStored = loadSessionFilters(FILTER_KEY);
   const initialParams = new URLSearchParams(location.search);
   const initial = pageParams(50);
   const storedLimitValue = Number(stored.limit);
@@ -64,7 +68,8 @@ function initRemovedPage() {
 
   limitSelect.value = String(limit);
   filter.value =
-    initialParams.get('q') ?? (typeof stored.q === 'string' ? stored.q : '');
+    initialParams.get('q') ??
+    (typeof sessionStored.q === 'string' ? sessionStored.q : '');
   const initialType =
     initialParams.get('type') ??
     (typeof stored.type === 'string' ? stored.type : '');
@@ -169,7 +174,8 @@ function initRemovedPage() {
       items = result.items;
       total = result.total;
       render();
-      saveStoredFilters(FILTER_KEY, { q: query, type, limit, offset });
+      saveSessionFilters(FILTER_KEY, { q: query });
+      saveStoredFilters(FILTER_KEY, { type, limit, offset });
     } catch (error) {
       if (token !== loadToken) return;
       clear(list);
@@ -239,6 +245,7 @@ function initRemovedPage() {
   });
   resetFiltersButton.addEventListener('click', () => {
     clearStoredFilters(FILTER_KEY);
+    clearSessionFilters(FILTER_KEY);
     filter.value = '';
     typeSelect.value = '';
     limit = 50;
