@@ -682,3 +682,121 @@ func TestDeleteFileRequiresUnlink(t *testing.T) {
 	w = doRequest(t, env.router, "DELETE", "/api/v1/files/abc", nil)
 	assertAPIError(t, w, http.StatusBadRequest, "INVALID_ID")
 }
+
+// TestDeleteFileRemovesEmptyParentDir guards the folder cleanup on explicit
+// delete: deleting the last file in a folder removes that folder (immediate
+// parent only, never the root), while a folder holding anything else —
+// another file, a stray sidecar, a subfolder — is kept untouched.
+func TestDeleteFileRemovesEmptyParentDir(t *testing.T) {
+	deleteOK := func(t *testing.T, env *testEnv, id int64) {
+		t.Helper()
+		w := doRequest(t, env.router, "DELETE", "/api/v1/files/"+itoa(id), nil)
+		if w.Code != http.StatusNoContent {
+			t.Fatalf("delete = %d, want 204 (%s)", w.Code, w.Body.String())
+		}
+	}
+	syncIn := func(t *testing.T, env *testEnv, root, rel string) (int64, string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, rel)), 0o755); err != nil {
+			t.Fatalf("mkdir = %v", err)
+		}
+		return syncLinkWav(t, env.st, root, rel)
+	}
+	assertGone := func(t *testing.T, path string) {
+		t.Helper()
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("stat %q = %v, want gone", path, err)
+		}
+	}
+	assertPresent := func(t *testing.T, path string) {
+		t.Helper()
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("stat %q = %v, want present", path, err)
+		}
+	}
+
+	t.Run("last file in folder removes it", func(t *testing.T) {
+		root := t.TempDir()
+		env := newTestEnv(t, root)
+		id, path := syncIn(t, env, root, filepath.Join("album", "a.wav"))
+
+		deleteOK(t, env, id)
+
+		assertGone(t, path)
+		assertGone(t, filepath.Join(root, "album"))
+		assertPresent(t, root)
+	})
+
+	t.Run("folder stays until last file deleted", func(t *testing.T) {
+		root := t.TempDir()
+		env := newTestEnv(t, root)
+		album := filepath.Join(root, "album")
+		idA, _ := syncIn(t, env, root, filepath.Join("album", "a.wav"))
+		idB, _ := syncIn(t, env, root, filepath.Join("album", "b.wav"))
+
+		deleteOK(t, env, idA)
+		assertPresent(t, album)
+
+		deleteOK(t, env, idB)
+		assertGone(t, album)
+	})
+
+	t.Run("stray entries keep folder", func(t *testing.T) {
+		root := t.TempDir()
+		env := newTestEnv(t, root)
+		id, _ := syncIn(t, env, root, filepath.Join("album", "a.wav"))
+		album := filepath.Join(root, "album")
+		if err := os.WriteFile(filepath.Join(album, "notes.txt"), []byte("hi"), 0o644); err != nil {
+			t.Fatalf("write stray = %v", err)
+		}
+		if err := os.MkdirAll(filepath.Join(album, "cd1"), 0o755); err != nil {
+			t.Fatalf("mkdir stray = %v", err)
+		}
+
+		deleteOK(t, env, id)
+
+		assertPresent(t, album)
+		assertPresent(t, filepath.Join(album, "notes.txt"))
+	})
+
+	t.Run("file in root keeps root", func(t *testing.T) {
+		root := t.TempDir()
+		env := newTestEnv(t, root)
+		id, _ := syncIn(t, env, root, "a.wav")
+
+		deleteOK(t, env, id)
+
+		assertPresent(t, root)
+	})
+
+	t.Run("only immediate parent removed", func(t *testing.T) {
+		root := t.TempDir()
+		env := newTestEnv(t, root)
+		id, _ := syncIn(t, env, root, filepath.Join("artist", "album", "a.wav"))
+
+		deleteOK(t, env, id)
+
+		assertGone(t, filepath.Join(root, "artist", "album"))
+		assertPresent(t, filepath.Join(root, "artist"))
+	})
+
+	t.Run("linked refusal leaves folder untouched", func(t *testing.T) {
+		root := t.TempDir()
+		env := newTestEnv(t, root)
+		seedLinkRelease(t, env.st)
+		id, path := syncIn(t, env, root, filepath.Join("album", "a.wav"))
+		ctx := context.Background()
+		f, err := env.st.GetFile(ctx, id, false)
+		if err != nil {
+			t.Fatalf("GetFile = %v", err)
+		}
+		if err := env.st.Link(ctx, id, linkTestTrackID, path, f.SizeBytes, f.MtimeNs); err != nil {
+			t.Fatalf("Link = %v", err)
+		}
+
+		w := doRequest(t, env.router, "DELETE", "/api/v1/files/"+itoa(id), nil)
+		assertAPIError(t, w, http.StatusConflict, "ALREADY_EXISTS")
+		assertPresent(t, path)
+		assertPresent(t, filepath.Join(root, "album"))
+	})
+}

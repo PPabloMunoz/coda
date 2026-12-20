@@ -194,7 +194,9 @@ func (h *Handler) unlink(c *gin.Context) {
 // operation lock so a concurrent link/unlink/refresh for the same file
 // serializes instead of interleaving on a stale path. A file already missing
 // from disk still drops its row and answers 204; a missing row or a file
-// under a removed root answers 404.
+// under a removed root answers 404. When the deleted file was the last entry
+// in its folder, that folder is removed too (best-effort; see
+// removeEmptyParentDir).
 func (h *Handler) deleteLocalFile(c *gin.Context) {
 	ctx := c.Request.Context()
 
@@ -272,8 +274,51 @@ func (h *Handler) deleteLocalFile(c *gin.Context) {
 		return
 	}
 
+	// Best-effort: the file and its row are gone, so a folder-cleanup failure
+	// must not fail the request — it only logs.
+	if err := removeEmptyParentDir(root.Path, localFile.Path); err != nil {
+		h.log.Warnf("delete file=%d remove empty parent of %q: %v", localFileID, localFile.Path, err)
+	}
+
 	h.log.Infof("delete file=%d done in %s", localFileID, time.Since(start))
 	c.JSON(http.StatusNoContent, nil)
+}
+
+// removeEmptyParentDir removes the immediate parent folder of filePath when
+// it is inside rootPath, is not rootPath itself, and is truly empty on disk.
+// A folder holding anything else (another file, a stray sidecar, a subfolder)
+// is kept untouched, and only the immediate parent is considered — parents
+// above it are never climbed. A folder that no longer exists is not an
+// error; unexpected filesystem errors are returned for the caller to log.
+func removeEmptyParentDir(rootPath, filePath string) error {
+	parent := filepath.Dir(filepath.Clean(filePath))
+	rel, err := filepath.Rel(filepath.Clean(rootPath), parent)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return nil
+	}
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if len(entries) > 0 {
+		return nil
+	}
+	if err := os.Remove(parent); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		// A file landing in the folder between the check and the remove
+		// makes Remove fail on a now-non-empty folder; that is the keep
+		// case, not a failure.
+		if again, rerr := os.ReadDir(parent); rerr == nil && len(again) > 0 {
+			return nil
+		}
+		return err
+	}
+	return nil
 }
 
 // refreshLocalFile rewrites tags/cover for an already-linked file and moves it

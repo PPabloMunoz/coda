@@ -368,6 +368,9 @@ removed-root, `400` if unlinked).
 ### `DELETE /files/:id`
 
 `204`: permanently deletes the (unlinked) file from disk and its row.
+When it was the last entry in its folder, the folder is removed too (a
+folder still holding anything else is kept; the library root itself is
+never removed).
 Linked → `409`, nothing touched. Missing/removed-root → `404`; a file
 already gone from disk still drops its row with `204`.
 
