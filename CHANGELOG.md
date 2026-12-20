@@ -9,6 +9,16 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-12-20
+
+### Added
+
+- Deleting an unlinked file now removes its folder when the delete
+  leaves it empty. Folders still holding anything else (another file,
+  a sidecar, a subfolder) are kept, grandparents are never climbed,
+  and the library root itself is never removed. Link moves are
+  unaffected and still leave source folders behind.
+
 ## [0.6.6] - 2026-12-20
 
 ### Added
