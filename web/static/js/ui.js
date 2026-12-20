@@ -26,15 +26,20 @@ export function pathIs(...paths) {
   return paths.includes(path);
 }
 
-// Per-page list-filter persistence (release groups, unlinked, all files,
-// permanently deleted). Values live under a versioned prefix so a future
-// shape change can ignore stale entries; every operation is best-effort —
-// unavailable storage (private mode, quota) degrades to in-memory defaults.
+// Per-page list-filter persistence (artists, release groups, unlinked,
+// all files, permanently deleted). Values live under a versioned prefix
+// so a future shape change can ignore stale entries; every operation is
+// best-effort — unavailable storage (private mode, quota) degrades to
+// in-memory defaults. The split is deliberate: view choices (sort, type,
+// per-page, page) persist in localStorage across visits, while the typed
+// search text goes to sessionStorage so a stale query never greets a
+// later visit — it survives reloads within the tab session only.
 const FILTER_STORAGE_PREFIX = 'coda-filters:v1:';
+const SESSION_FILTER_STORAGE_PREFIX = 'coda-session-filters:v1:';
 
-export function loadStoredFilters(key) {
+function loadFilters(getStorage, prefix, key) {
   try {
-    const raw = window.localStorage.getItem(FILTER_STORAGE_PREFIX + key);
+    const raw = getStorage().getItem(prefix + key);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? parsed : {};
@@ -43,23 +48,61 @@ export function loadStoredFilters(key) {
   }
 }
 
-export function saveStoredFilters(key, value) {
+function saveFilters(getStorage, prefix, key, value) {
   try {
-    window.localStorage.setItem(
-      FILTER_STORAGE_PREFIX + key,
-      JSON.stringify(value),
-    );
+    getStorage().setItem(prefix + key, JSON.stringify(value));
   } catch {
     /* storage unavailable: filters simply won't persist */
   }
 }
 
-export function clearStoredFilters(key) {
+function clearFilters(getStorage, prefix, key) {
   try {
-    window.localStorage.removeItem(FILTER_STORAGE_PREFIX + key);
+    getStorage().removeItem(prefix + key);
   } catch {
     /* storage unavailable */
   }
+}
+
+export function loadStoredFilters(key) {
+  return loadFilters(
+    () => window.localStorage,
+    FILTER_STORAGE_PREFIX,
+    key,
+  );
+}
+
+export function saveStoredFilters(key, value) {
+  saveFilters(() => window.localStorage, FILTER_STORAGE_PREFIX, key, value);
+}
+
+export function clearStoredFilters(key) {
+  clearFilters(() => window.localStorage, FILTER_STORAGE_PREFIX, key);
+}
+
+export function loadSessionFilters(key) {
+  return loadFilters(
+    () => window.sessionStorage,
+    SESSION_FILTER_STORAGE_PREFIX,
+    key,
+  );
+}
+
+export function saveSessionFilters(key, value) {
+  saveFilters(
+    () => window.sessionStorage,
+    SESSION_FILTER_STORAGE_PREFIX,
+    key,
+    value,
+  );
+}
+
+export function clearSessionFilters(key) {
+  clearFilters(
+    () => window.sessionStorage,
+    SESSION_FILTER_STORAGE_PREFIX,
+    key,
+  );
 }
 
 export function link(href, text, className) {

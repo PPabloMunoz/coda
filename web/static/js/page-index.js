@@ -13,8 +13,15 @@ import { plural } from './format.js';
 import {
   byId,
   clear,
+  clearSessionFilters,
+  clearStoredFilters,
   el,
   emptyState,
+  loadSessionFilters,
+  loadStoredFilters,
+  normalize,
+  saveSessionFilters,
+  saveStoredFilters,
   setBusy,
   setFormStatus,
   skeletonGrid,
@@ -28,6 +35,9 @@ function initArtistsPage() {
   const empty = byId('empty');
   const status = byId('status');
   const filter = byId('filter');
+  const completenessSelect = byId('completeness');
+  const sortSelect = byId('sort');
+  const resetFiltersButton = byId('reset-filters');
   const refresh = byId('refresh');
   const dialog = byId('add-dialog');
   const form = byId('add-form');
@@ -43,6 +53,38 @@ function initArtistsPage() {
   const groupStatus = byId('add-group-status');
   const groupSubmit = byId('add-group-submit');
 
+  // View state layers, per field: URL param > stored filters > default.
+  // Choices (completeness, sort) persist in localStorage; the typed
+  // search text only in sessionStorage (see the ui.js filter helpers),
+  // so a stale query never greets a fresh visit. The page always loads
+  // the full library list once — filtering/sorting below is client-side
+  // and never paginated.
+  const FILTER_KEY = 'artists';
+  const stored = loadStoredFilters(FILTER_KEY);
+  const sessionStored = loadSessionFilters(FILTER_KEY);
+  const initialParams = new URLSearchParams(location.search);
+  filter.value =
+    initialParams.get('q') ??
+    (typeof sessionStored.q === 'string' ? sessionStored.q : '');
+  const initialCompleteness =
+    initialParams.get('completeness') ??
+    (typeof stored.completeness === 'string' ? stored.completeness : '');
+  if (
+    [...completenessSelect.options].some(
+      (option) => option.value === initialCompleteness,
+    )
+  ) {
+    completenessSelect.value = initialCompleteness;
+  }
+  const initialSort =
+    initialParams.get('sort') ??
+    (typeof stored.sort === 'string' ? stored.sort : 'name:asc');
+  if (
+    [...sortSelect.options].some((option) => option.value === initialSort)
+  ) {
+    sortSelect.value = initialSort;
+  }
+
   let artists = [];
   let loadToken = 0;
   let filterTimer;
@@ -51,26 +93,105 @@ function initArtistsPage() {
   let addInFlight = false;
   let groupAddInFlight = false;
 
-  function render() {
+  // Same buckets as cards.js releaseCompleteness, over the artist stats
+  // (artists with no saved primary tracks count as missing).
+  function completenessOf(artist) {
+    const stats = artist.stats;
+    if (!stats || stats.linked_track_count === 0) return 'missing';
+    if (
+      stats.track_count > 0 &&
+      stats.linked_track_count >= stats.track_count
+    ) {
+      return 'complete';
+    }
+    return 'partial';
+  }
+
+  function matchesFilters(artist, query, completeness) {
+    if (completeness && completenessOf(artist) !== completeness) {
+      return false;
+    }
+    if (!query) return true;
+    const haystack = normalize(
+      `${artist.name ?? ''} ${artist['sort-name'] ?? ''} ${artist.disambiguation ?? ''}`,
+    );
+    return haystack.includes(query);
+  }
+
+  function sortArtists(list) {
+    const [field, order] = sortSelect.value.split(':');
+    const num = (artist, key) => artist.stats?.[key] ?? 0;
+    const byNameAsc = (a, b) =>
+      normalize(a.name).localeCompare(normalize(b.name)) ||
+      a.id.localeCompare(b.id);
+    const comparators = {
+      name: (a, b) => (order === 'desc' ? -1 : 1) * byNameAsc(a, b),
+      sortname: (a, b) =>
+        normalize(a['sort-name'] || a.name).localeCompare(
+          normalize(b['sort-name'] || b.name),
+        ) || byNameAsc(a, b),
+      tracks: (a, b) =>
+        num(b, 'track_count') - num(a, 'track_count') || byNameAsc(a, b),
+      linked: (a, b) =>
+        num(b, 'linked_track_count') - num(a, 'linked_track_count') ||
+        byNameAsc(a, b),
+      size: (a, b) =>
+        num(b, 'size_bytes') - num(a, 'size_bytes') || byNameAsc(a, b),
+      complete: (a, b) => {
+        const ratio = (artist) => {
+          const tracks = num(artist, 'track_count');
+          return tracks > 0 ? num(artist, 'linked_track_count') / tracks : 0;
+        };
+        return (
+          ratio(a) - ratio(b) ||
+          num(a, 'linked_track_count') - num(b, 'linked_track_count') ||
+          byNameAsc(a, b)
+        );
+      },
+    };
+    return [...list].sort(comparators[field] ?? comparators.name);
+  }
+
+  function persistView() {
     const query = filter.value.trim();
+    const completeness = completenessSelect.value;
+    const sort = sortSelect.value;
+    const urlParams = new URLSearchParams();
+    if (query) urlParams.set('q', query);
+    if (completeness) urlParams.set('completeness', completeness);
+    if (sort !== 'name:asc') urlParams.set('sort', sort);
+    const qs = urlParams.toString();
+    history.replaceState(history.state, '', qs ? `?${qs}` : '/');
+    saveSessionFilters(FILTER_KEY, { q: query });
+    saveStoredFilters(FILTER_KEY, { completeness, sort });
+  }
+
+  function render() {
+    const query = normalize(filter.value.trim());
+    const completeness = completenessSelect.value;
+    const visible = sortArtists(
+      artists.filter((artist) =>
+        matchesFilters(artist, query, completeness),
+      ),
+    );
 
     clear(grid);
     const fragment = document.createDocumentFragment();
-    for (const artist of artists) fragment.append(artistCard(artist));
+    for (const artist of visible) fragment.append(artistCard(artist));
     grid.append(fragment);
 
-    if (artists.length === 0) {
+    if (visible.length === 0) {
       empty.hidden = false;
-      const state = query
+      const state = artists.length
         ? emptyState(
             'No matches',
-            'Try a different name or clear the filter.',
+            'Try a different filter or clear the filters.',
           )
         : emptyState(
             'No artists yet',
             'Add an artist by MusicBrainz ID and Coda will import the discography in the background.',
           );
-      if (!query) {
+      if (!artists.length) {
         const button = el('button', 'btn btn--primary', 'Add artist');
         button.type = 'button';
         button.addEventListener('click', openAdd);
@@ -82,30 +203,26 @@ function initArtistsPage() {
       empty.replaceChildren();
     }
 
-    status.textContent = query
-      ? `${artists.length} ${artists.length === 1 ? 'match' : 'matches'}`
-      : plural(artists.length, 'artist');
+    status.textContent =
+      query || completeness
+        ? `${visible.length} of ${plural(artists.length, 'artist')}`
+        : plural(artists.length, 'artist');
   }
 
   async function load(quiet = false) {
     const token = ++loadToken;
-    const query = filter.value.trim();
 
-    if (!quiet) {
-      skeletonGrid(grid, 10, 'artist');
-      status.textContent = 'Loading artists…';
-    } else {
-      status.textContent = 'Searching…';
-    }
+    if (!quiet) skeletonGrid(grid, 10, 'artist');
+    status.textContent = 'Loading artists…';
 
     try {
       const result = await api.listAllArtists({
-        query,
         includeTrackStats: true,
       });
       if (token !== loadToken) return;
       artists = result.items;
       render();
+      persistView();
     } catch (error) {
       if (token !== loadToken) return;
       clear(grid);
@@ -392,7 +509,27 @@ function initArtistsPage() {
 
   filter.addEventListener('input', () => {
     window.clearTimeout(filterTimer);
-    filterTimer = window.setTimeout(() => void load(true), 250);
+    filterTimer = window.setTimeout(() => {
+      render();
+      persistView();
+    }, 250);
+  });
+  completenessSelect.addEventListener('change', () => {
+    render();
+    persistView();
+  });
+  sortSelect.addEventListener('change', () => {
+    render();
+    persistView();
+  });
+  resetFiltersButton.addEventListener('click', () => {
+    clearStoredFilters(FILTER_KEY);
+    clearSessionFilters(FILTER_KEY);
+    filter.value = '';
+    completenessSelect.value = '';
+    sortSelect.value = 'name:asc';
+    render();
+    persistView();
   });
   artistSearchButton.addEventListener('click', triggerArtistSearch);
   artistSearchInput.addEventListener('keydown', (event) => {
