@@ -108,11 +108,14 @@ func TestIsDeezerPlaceholder(t *testing.T) {
 		url  string
 		want bool
 	}{
-		// Empty hash segment: Deezer's blank mark.
+		// Empty hash segment: Deezer's blank mark (live shape for artists
+		// with no picture).
+		{"https://cdn-images.dzcdn.net/images/artist//1000x1000-000000-80-0-0.jpg", true},
 		{"https://cdn.dzcdn.net/images/artist//abc/pic.jpg", true},
-		// Explicit blank mark on a full path.
-		{"https://e-cdns-images.dzcdn.net/images/cover/abc/000000-80-0-0.jpg", true},
-		{"https://e-cdns-images.dzcdn.net/images/cover/abc/500x500-000000-80-0-0.jpg", true},
+		// The -000000-80-0-0 suffix alone is standard CDN parameters on
+		// real images too (live Bad Bunny picture_xl shape): not a blank.
+		{"https://cdn-images.dzcdn.net/images/artist/044a3f315b041864887a8dd8709e6926/1000x1000-000000-80-0-0.jpg", false},
+		{"https://e-cdns-images.dzcdn.net/images/cover/abc/500x500-000000-80-0-0.jpg", false},
 		{"https://e-cdns-images.dzcdn.net/images/cover/abc123/500x500.jpg", false},
 		{"https://e-cdns-images.dzcdn.net/images/artist/pic-500x500.jpg", false},
 		{"://bad", false},
@@ -381,10 +384,14 @@ func TestFetchDeezerArtist(t *testing.T) {
 
 	t.Run("exact match wins", func(t *testing.T) {
 		var srv *httptest.Server
+		var gotQ atomic.Value // string
 		mux := http.NewServeMux()
 		mux.HandleFunc("/search/artist", func(w http.ResponseWriter, r *http.Request) {
+			gotQ.Store(r.URL.Query().Get("q"))
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = fmt.Fprintf(w, `{"data":[{"name":"%s","picture_xl":"%s/img/pic.png"},
+			// Live-shaped CDN URL: real Deezer pictures carry the
+			// -000000-80-0-0 suffix, so it must not read as a placeholder.
+			_, _ = fmt.Fprintf(w, `{"data":[{"name":"%s","picture_xl":"%s/img/abc123/1000x1000-000000-80-0-0.jpg"},
 				{"name":"Stranger","picture_xl":"%s/img/wrong.png"}]}`,
 				providerArtist, srv.URL, srv.URL)
 		})
@@ -403,8 +410,13 @@ func TestFetchDeezerArtist(t *testing.T) {
 		if err != nil {
 			t.Fatalf("fetchDeezerArtist = %v", err)
 		}
-		if want := srv.URL + "/img/pic.png"; res.SourceURL != want {
+		if want := srv.URL + "/img/abc123/1000x1000-000000-80-0-0.jpg"; res.SourceURL != want {
 			t.Errorf("sourceURL = %q, want %q", res.SourceURL, want)
+		}
+		// /search/artist rejects the artist:"…" field operator (zero
+		// results live), so the query must be the plain name.
+		if got, _ := gotQ.Load().(string); got != providerArtist {
+			t.Errorf("deezer artist query q = %q, want plain %q", got, providerArtist)
 		}
 	})
 
@@ -941,6 +953,44 @@ func TestFetchITunesArtist(t *testing.T) {
 		}
 		if want := srv.URL + "/art/600x600bb.jpg"; res.SourceURL != want {
 			t.Errorf("sourceURL = %q, want %q (resized)", res.SourceURL, want)
+		}
+	})
+
+	// Collaborations rank ahead of solo albums for featured artists (e.g.
+	// Bad Bunny's top-5 iTunes albums are all "X & Bad Bunny"), so the
+	// search window must reach past them to the exact solo-artist album.
+	t.Run("collaborations first, solo album later wins", func(t *testing.T) {
+		var srv *httptest.Server
+		var gotLimit atomic.Value // string
+		mux := http.NewServeMux()
+		mux.HandleFunc("/search", func(w http.ResponseWriter, r *http.Request) {
+			gotLimit.Store(r.URL.Query().Get("limit"))
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"resultCount":7,"results":[
+				{"artistName":"Other & %s","collectionName":"Collab 1","artworkUrl600":"%s/art/c1.jpg"},
+				{"artistName":"Other2 & %s","collectionName":"Collab 2","artworkUrl600":"%s/art/c2.jpg"},
+				{"artistName":"Other3, %s & Someone","collectionName":"Collab 3","artworkUrl600":"%s/art/c3.jpg"},
+				{"artistName":"Other4 & %s","collectionName":"Collab 4","artworkUrl600":"%s/art/c4.jpg"},
+				{"artistName":"Other5 & %s","collectionName":"Collab 5","artworkUrl600":"%s/art/c5.jpg"},
+				{"artistName":"Other6 & %s","collectionName":"Collab 6","artworkUrl600":"%s/art/c6.jpg"},
+				{"artistName":"%s","collectionName":"Solo Album","artworkUrl600":"%s/art/solo.jpg"}]}`,
+				providerArtist, srv.URL, providerArtist, srv.URL, providerArtist, srv.URL,
+				providerArtist, srv.URL, providerArtist, srv.URL, providerArtist, srv.URL,
+				providerArtist, srv.URL)
+		})
+		mux.HandleFunc("/art/", servePNG)
+		srv = httptest.NewServer(mux)
+		t.Cleanup(srv.Close)
+
+		res, err := newITunesOnly(t, srv).fetchiTunesArtist(ctx, providerArtist)
+		if err != nil {
+			t.Fatalf("fetchiTunesArtist = %v", err)
+		}
+		if want := srv.URL + "/art/solo.jpg"; res.SourceURL != want {
+			t.Errorf("sourceURL = %q, want solo album %q (collaborations skipped)", res.SourceURL, want)
+		}
+		if got, _ := gotLimit.Load().(string); got != "25" {
+			t.Errorf("itunes limit = %q, want 25 (window past collaborations)", got)
 		}
 	})
 

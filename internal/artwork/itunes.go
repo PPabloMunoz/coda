@@ -156,7 +156,11 @@ func (f *Fetcher) fetchiTunesArtist(ctx context.Context, name string) (*Result, 
 	q.Set("term", name)
 	q.Set("entity", "album")
 	q.Set("country", "US")
-	q.Set("limit", "5")
+	// Wider window than the release search: featuring/collaboration albums
+	// ("X & Bad Bunny", "… (feat. Bad Bunny)") can fill the first results
+	// for a featured artist, pushing their solo albums out of a limit=5
+	// page. The exact-name check below still skips every collaboration.
+	q.Set("limit", "25")
 	searchURL := f.itunesBase + "/search?" + q.Encode()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, searchURL, nil)
