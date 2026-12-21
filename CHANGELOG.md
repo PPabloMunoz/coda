@@ -9,6 +9,8 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-21
+
 ### Changed
 
 - Cover and artist-photo fetches now query every provider concurrently
