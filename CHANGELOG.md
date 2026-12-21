@@ -9,6 +9,33 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+### Changed
+
+- Cover and artist-photo fetches now query every provider concurrently
+  (one goroutine per provider) and choose the art in preference order —
+  Cover Art Archive → Deezer → iTunes for releases, Deezer → iTunes →
+  Wikimedia for artist photos — once all providers have answered, instead
+  of stopping at the first hit. Each provider is bounded by a new 10s
+  per-provider timeout (capped by the existing 20s overall fetch
+  deadline), so a slow provider now fails without holding the fetch open:
+  a cache miss can take as long as its slowest provider, up to those
+  timeouts, and every fetch now calls all providers.
+
+### Fixed
+
+- Artist photos can reach Deezer again: the Deezer artist search rejects
+  the `artist:"…"` field operator Coda sent (it returned zero results
+  even for exact names), so the fetcher now sends the plain artist name
+  (exact-name verification of the hits is unchanged). Deezer placeholder
+  detection also no longer treats the `-000000-80-0-0` CDN suffix as a
+  blank image — real Deezer pictures carry it too; only the empty hash
+  segment (`…/artist//…`) marks the blank placeholder. The iTunes artist
+  search window widens from 5 to 25 results so a solo album is not
+  crowded out by collaboration entries. Artists such as Bad Bunny, which
+  previously fell through to a Wikimedia photo, now get the preferred
+  Deezer photo on the next cover refresh (cached art is unchanged until
+  refreshed).
+
 ## [0.6.7] - 2026-12-20
 
 ### Added

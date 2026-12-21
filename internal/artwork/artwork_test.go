@@ -3,6 +3,7 @@ package artwork
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -114,6 +115,61 @@ func TestFetchDeadlineBoundsSlowProvider(t *testing.T) {
 	}
 	if elapsed > 1500*time.Millisecond {
 		t.Errorf("Fetch took %s, want well under the 2s provider hang", elapsed)
+	}
+}
+
+// TestFetchProviderTimeoutBoundsSlowProvider proves a provider that hangs
+// is cut off by the per-provider deadline — well before the overall fetch
+// deadline — and the fetch falls back to a fast provider's art instead of
+// waiting for the slow one.
+func TestFetchProviderTimeoutBoundsSlowProvider(t *testing.T) {
+	var srv *httptest.Server
+	mux := http.NewServeMux()
+	mux.HandleFunc("/release/", func(w http.ResponseWriter, r *http.Request) {
+		// CAA hangs until the client gives up (provider timeout).
+		select {
+		case <-time.After(2 * time.Second):
+			servePNG(w, r)
+		case <-r.Context().Done():
+		}
+	})
+	mux.HandleFunc("/search/album", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"data":[{"title":"%s","artist":{"name":"%s"},
+			"cover_xl":"%s/img/xl.png"}]}`, providerAlbum, providerArtist, srv.URL)
+	})
+	mux.HandleFunc("/search", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"resultCount":0,"results":[]}`)
+	})
+	mux.HandleFunc("/img/", servePNG)
+	srv = httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	f, err := New(Config{
+		UserAgent:       "coda-test",
+		CAABaseURL:      srv.URL,
+		DeezerBaseURL:   srv.URL,
+		ITunesBaseURL:   srv.URL,
+		Timeout:         5 * time.Second,
+		FetchTimeout:    5 * time.Second,
+		ProviderTimeout: 200 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("New = %v", err)
+	}
+
+	start := time.Now()
+	res, err := f.Fetch(context.Background(), providerMBID, providerArtist, providerAlbum)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("Fetch = %v, want Deezer fallback after CAA provider timeout", err)
+	}
+	if res.Source != SourceDeezer {
+		t.Errorf("source = %q, want deezer (timed-out CAA dropped)", res.Source)
+	}
+	if elapsed > 1500*time.Millisecond {
+		t.Errorf("Fetch took %s, want well under the 2s CAA hang (provider timeout should cut it off)", elapsed)
 	}
 }
 

@@ -718,11 +718,13 @@ at import/switch; older releases gain them on next refresh/switch.
 GETs stream the cached file (`image/*`, `ETag: "<size>-<fetched_at>"`,
 `Cache-Control: no-cache`, `Range` → `206`; `If-None-Match` → `304` when
 unchanged; misses are also `no-cache`). On a cache miss the art is fetched
+— all providers concurrently, chosen in preference order once all finish
 (release: Cover Art Archive → Deezer → iTunes; artist: Deezer → iTunes →
-Wikimedia) and cached; a no-art miss is remembered with backoff (6h,
+Wikimedia) — and cached; a no-art miss is remembered with backoff (6h,
 doubling to 7 days — see [guide](guide.md#custom-covers)), while upstream
 failures error instead of caching a miss. Explicit refresh always fetches
-immediately. Provider work is bounded (≤8 concurrent fetches, 20s each).
+immediately. Provider work is bounded (≤3 concurrent fetches, each provider
+10s and the whole fetch 20s).
 
 Refresh (`POST …/cover/refresh`) re-fetches provider art and swaps the
 cache only on success (`200` + metadata row; failure/no-art keeps the

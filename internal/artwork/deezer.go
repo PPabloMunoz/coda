@@ -14,8 +14,11 @@ import (
 
 // isDeezerPlaceholder reports whether a Deezer CDN URL is the blank
 // placeholder served when an item has no picture: the hash segment is empty
-// (…/images/artist//…) and the file carries the 000000-80-0-0 blank mark.
-// Skipped candidates degrade to a miss so the next provider is tried.
+// (…/images/artist//1000x1000-…). That empty segment is the only reliable
+// mark — the trailing -000000-80-0-0 CDN parameters appear on real images
+// too (verified against live Deezer URLs), so matching them would reject
+// every usable picture. Skipped candidates degrade to a miss so the next
+// provider is tried.
 func isDeezerPlaceholder(rawURL string) bool {
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -26,7 +29,7 @@ func isDeezerPlaceholder(rawURL string) bool {
 			return true
 		}
 	}
-	return strings.Contains(u.Path, "000000-80-0-0")
+	return false
 }
 
 // firstUsable returns the first URL that is neither empty nor a Deezer blank
@@ -187,8 +190,12 @@ func (f *Fetcher) fetchDeezerArtist(ctx context.Context, name string) (*Result, 
 		return nil, apperrors.ErrNotFound
 	}
 
+	// Plain free-text query: /search/artist does not support the artist:
+	// field operator (it returns zero results even for exact names like
+	// Madonna — verified live), unlike /search/album. Exact-name
+	// verification below keeps fuzzy hits from donating their photo.
 	q := url.Values{}
-	q.Set("q", `artist:"`+name+`"`)
+	q.Set("q", name)
 	searchURL := f.deezerBase + "/search/artist?" + q.Encode()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, searchURL, nil)
