@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -33,8 +34,10 @@ const (
 	DefaultiTunesBaseURL  = "https://itunes.apple.com"
 	DefaultCommonsBaseURL = "https://commons.wikimedia.org"
 	defaultTimeout        = 15 * time.Second
-	// DefaultFetchConcurrency bounds concurrent provider chains across the
-	// whole process. Imports and scans run through the serial task queue
+	// DefaultFetchConcurrency bounds concurrent cover fetches across the
+	// whole process. Each fetch fans out to one goroutine per provider, so
+	// this bounds providers too (at most three requests per in-flight
+	// fetch). Imports and scans run through the serial task queue
 	// (one fetch at a time there), so 3 leaves headroom for a couple of
 	// lazy cover GETs while keeping total outbound pressure and transient
 	// download memory bounded.
@@ -43,6 +46,11 @@ const (
 	// (all providers together), so one missing cover cannot hold a request
 	// for the sum of every per-request HTTP timeout.
 	DefaultFetchTimeout = 20 * time.Second
+	// DefaultProviderTimeout is the per-provider deadline within one fetch:
+	// a provider that exceeds it fails (as a transient error) without
+	// holding the whole fetch open until FetchTimeout. It never exceeds
+	// the overall fetch deadline.
+	DefaultProviderTimeout = 10 * time.Second
 	// DefaultMaxBytes caps a single cached image at 15MB so a rogue
 	// response can't blow up the cache. The upload handlers reuse the
 	// same limit so cached bytes never exceed what the fetcher can write.
@@ -73,22 +81,26 @@ type Config struct {
 	// share one Fetcher, so one semaphore). <=0 defaults.
 	Concurrency int
 	// FetchTimeout is the total deadline for one Fetch/FetchArtist call,
-	// covering the whole provider chain. <=0 defaults.
+	// covering all providers together. <=0 defaults.
 	FetchTimeout time.Duration
-	Logger       utils.Logger // optional (nil = noop); transient failures log at Warn
+	// ProviderTimeout is the deadline for a single provider goroutine
+	// within one fetch. <=0 defaults (capped at FetchTimeout).
+	ProviderTimeout time.Duration
+	Logger          utils.Logger // optional (nil = noop); transient failures log at Warn
 }
 
 type Fetcher struct {
-	caaBase      string
-	deezerBase   string
-	itunesBase   string
-	commonsBase  string
-	http         *http.Client
-	ua           string
-	maxBytes     int64
-	fetchTimeout time.Duration
-	// sem bounds concurrent provider chains process-wide; every Fetch and
-	// FetchArtist holds one slot for its whole chain.
+	caaBase         string
+	deezerBase      string
+	itunesBase      string
+	commonsBase     string
+	http            *http.Client
+	ua              string
+	maxBytes        int64
+	fetchTimeout    time.Duration
+	providerTimeout time.Duration
+	// sem bounds concurrent cover fetches process-wide; every Fetch and
+	// FetchArtist holds one slot for its whole provider fan-out.
 	sem chan struct{}
 	log utils.Logger
 }
@@ -201,17 +213,24 @@ func New(cfg Config) (*Fetcher, error) {
 	if cfg.FetchTimeout <= 0 {
 		cfg.FetchTimeout = DefaultFetchTimeout
 	}
+	if cfg.ProviderTimeout <= 0 {
+		cfg.ProviderTimeout = DefaultProviderTimeout
+		if cfg.FetchTimeout < cfg.ProviderTimeout {
+			cfg.ProviderTimeout = cfg.FetchTimeout
+		}
+	}
 	return &Fetcher{
-		caaBase:      strings.TrimRight(cfg.CAABaseURL, "/"),
-		deezerBase:   strings.TrimRight(cfg.DeezerBaseURL, "/"),
-		itunesBase:   strings.TrimRight(cfg.ITunesBaseURL, "/"),
-		commonsBase:  strings.TrimRight(cfg.CommonsBaseURL, "/"),
-		http:         &http.Client{Timeout: cfg.Timeout},
-		ua:           cfg.UserAgent,
-		maxBytes:     cfg.MaxBytes,
-		fetchTimeout: cfg.FetchTimeout,
-		sem:          make(chan struct{}, cfg.Concurrency),
-		log:          utils.OrNoop(cfg.Logger),
+		caaBase:         strings.TrimRight(cfg.CAABaseURL, "/"),
+		deezerBase:      strings.TrimRight(cfg.DeezerBaseURL, "/"),
+		itunesBase:      strings.TrimRight(cfg.ITunesBaseURL, "/"),
+		commonsBase:     strings.TrimRight(cfg.CommonsBaseURL, "/"),
+		http:            &http.Client{Timeout: cfg.Timeout},
+		ua:              cfg.UserAgent,
+		maxBytes:        cfg.MaxBytes,
+		fetchTimeout:    cfg.FetchTimeout,
+		providerTimeout: cfg.ProviderTimeout,
+		sem:             make(chan struct{}, cfg.Concurrency),
+		log:             utils.OrNoop(cfg.Logger),
 	}, nil
 }
 
@@ -229,10 +248,92 @@ func (f *Fetcher) acquire(ctx context.Context) (release func(), err error) {
 	}
 }
 
-// Fetch returns the release cover, trying providers in order (CAA, Deezer,
-// then iTunes). It returns ErrNotFound only when no provider has usable art;
+// providerRun is one provider attempt in a fan-out fetch. Providers are
+// listed in preference order; runProviders preserves that order in its
+// results regardless of completion order.
+type providerRun struct {
+	name string
+	run  func(ctx context.Context) (*Result, error)
+}
+
+// providerOutcome is one finished provider attempt: exactly one of res
+// (usable art) or err is meaningful.
+type providerOutcome struct {
+	res *Result
+	err error
+}
+
+// runProviders launches one goroutine per provider, waits for every one of
+// them to finish, and returns their outcomes in preference (input) order.
+// Each goroutine runs under its own ProviderTimeout derived from ctx, so a
+// slow provider fails as a transient error instead of holding the fetch
+// open until the overall deadline; ctx itself (the FetchTimeout deadline,
+// or caller cancellation) still bounds all of them together. Each goroutine
+// writes only its own outcome slot, and Wait establishes the happens-before
+// edge for reading them afterwards.
+func (f *Fetcher) runProviders(ctx context.Context, providers []providerRun) []providerOutcome {
+	outcomes := make([]providerOutcome, len(providers))
+	var wg sync.WaitGroup
+	for i, p := range providers {
+		wg.Add(1)
+		go func(i int, p providerRun) {
+			defer wg.Done()
+			pctx := ctx
+			if f.providerTimeout > 0 {
+				var cancel context.CancelFunc
+				pctx, cancel = context.WithTimeout(ctx, f.providerTimeout)
+				defer cancel()
+			}
+			outcomes[i].res, outcomes[i].err = p.run(pctx)
+		}(i, p)
+	}
+	wg.Wait()
+	return outcomes
+}
+
+// selectProviderOutcome picks the winning outcome in preference order: the
+// first provider with usable art wins, even if it finished last. A miss
+// (ErrNotFound) or an oversized image simply drops that provider. If no
+// provider produced art, the first transient failure in preference order is
+// returned so callers retry later instead of caching a miss; only when
+// every provider missed is the result ErrNotFound. Attempts are summarized
+// in preference order, after all providers have finished.
+func (f *Fetcher) selectProviderOutcome(kind, id, artist, album string, providers []providerRun, outcomes []providerOutcome, started time.Time) (*Result, error) {
+	attempts := make([]string, 0, len(providers))
+	var firstErr error
+	for i, out := range outcomes {
+		name := providers[i].name
+		if out.err == nil {
+			f.debugf("artwork: fetched %s %s from %s", kind, id, out.res.Source)
+			return out.res, nil
+		}
+		attempts = append(attempts, providerAttempt(name, out.err))
+		switch {
+		case apperrors.Is(out.err, apperrors.ErrNotFound):
+			f.debugf("artwork: no %s art for %s %s", name, kind, id)
+		case errors.Is(out.err, errImageTooLarge):
+			f.debugf("artwork: %s art for %s %s exceeds size limit", name, kind, id)
+		default:
+			if firstErr == nil {
+				firstErr = out.err
+			}
+			f.warnf("artwork: %s fetch for %s %s failed: %s", name, kind, id, apperrors.LogDetail(out.err))
+		}
+	}
+	f.fetchSummary(kind, id, artist, album, attempts, started, firstErr != nil)
+	if firstErr != nil {
+		return nil, firstErr
+	}
+	return nil, apperrors.ErrNotFound
+}
+
+// Fetch returns the release cover. All providers (CAA, Deezer, iTunes) are
+// fetched concurrently — one goroutine each, bounded by ProviderTimeout —
+// and the result is selected in that preference order once every provider
+// has finished, so CAA art wins even if a fallback happened to answer
+// first. It returns ErrNotFound only when no provider has usable art;
 // transient upstream failures surface as errors so callers retry later
-// instead of caching a miss. Artist/album feed the text-search fallbacks.
+// instead of caching a miss. Artist/album feed the text-search providers.
 func (f *Fetcher) Fetch(ctx context.Context, releaseMBID, artist, album string) (*Result, error) {
 	if err := utils.ValidateMBID(releaseMBID); err != nil {
 		return nil, apperrors.ErrInvalidID
@@ -246,75 +347,22 @@ func (f *Fetcher) Fetch(ctx context.Context, releaseMBID, artist, album string) 
 	defer release()
 	f.debugf("artwork: fetch release %s (in-flight %d/%d)", releaseMBID, len(f.sem), cap(f.sem))
 	started := time.Now()
-	attempts := make([]string, 0, 3)
-
-	var caaErr, deezerErr, itunesErr error
-	if res, err := f.fetchCAA(ctx, releaseMBID); err == nil {
-		f.debugf("artwork: fetched release %s from %s", releaseMBID, res.Source)
-		return res, nil
-	} else if apperrors.Is(err, apperrors.ErrNotFound) {
-		f.debugf("artwork: no CAA art for release %s", releaseMBID)
-		attempts = append(attempts, providerAttempt("CAA", err))
-	} else if errors.Is(err, errImageTooLarge) {
-		f.debugf("artwork: CAA art for release %s exceeds size limit, trying fallback", releaseMBID)
-		attempts = append(attempts, providerAttempt("CAA", err))
-	} else {
-		caaErr = err
-		attempts = append(attempts, providerAttempt("CAA", err))
-		f.warnf("artwork: CAA fetch for release %s failed: %s", releaseMBID, apperrors.LogDetail(err))
+	providers := []providerRun{
+		{"CAA", func(ctx context.Context) (*Result, error) { return f.fetchCAA(ctx, releaseMBID) }},
+		{"Deezer", func(ctx context.Context) (*Result, error) { return f.fetchDeezer(ctx, artist, album) }},
+		{"iTunes", func(ctx context.Context) (*Result, error) { return f.fetchiTunes(ctx, artist, album) }},
 	}
-
-	if res, err := f.fetchDeezer(ctx, artist, album); err == nil {
-		f.debugf("artwork: fetched release %s from %s", releaseMBID, res.Source)
-		return res, nil
-	} else if apperrors.Is(err, apperrors.ErrNotFound) {
-		f.debugf("artwork: no Deezer art for release %s", releaseMBID)
-		attempts = append(attempts, providerAttempt("Deezer", err))
-	} else if errors.Is(err, errImageTooLarge) {
-		f.debugf("artwork: Deezer art for release %s exceeds size limit, trying fallback", releaseMBID)
-		attempts = append(attempts, providerAttempt("Deezer", err))
-	} else {
-		deezerErr = err
-		attempts = append(attempts, providerAttempt("Deezer", err))
-		f.warnf("artwork: Deezer fetch for release %s failed: %s", releaseMBID, apperrors.LogDetail(err))
-	}
-
-	if res, err := f.fetchiTunes(ctx, artist, album); err == nil {
-		f.debugf("artwork: fetched release %s from %s", releaseMBID, res.Source)
-		return res, nil
-	} else if apperrors.Is(err, apperrors.ErrNotFound) {
-		f.debugf("artwork: no iTunes art for release %s", releaseMBID)
-		attempts = append(attempts, providerAttempt("iTunes", err))
-	} else if errors.Is(err, errImageTooLarge) {
-		f.debugf("artwork: iTunes art for release %s exceeds size limit", releaseMBID)
-		attempts = append(attempts, providerAttempt("iTunes", err))
-	} else {
-		itunesErr = err
-		attempts = append(attempts, providerAttempt("iTunes", err))
-		f.warnf("artwork: iTunes fetch for release %s failed: %s", releaseMBID, apperrors.LogDetail(err))
-	}
-
-	// Prefer surfacing a real failure over a miss so callers don't treat an
-	// outage as "no art exists". The summary line names every provider tried
-	// so an outage is not confused with "nothing matched".
-	failed := caaErr != nil || deezerErr != nil || itunesErr != nil
-	f.fetchSummary("release", releaseMBID, artist, album, attempts, started, failed)
-	switch {
-	case caaErr != nil:
-		return nil, caaErr
-	case deezerErr != nil:
-		return nil, deezerErr
-	case itunesErr != nil:
-		return nil, itunesErr
-	}
-	return nil, apperrors.ErrNotFound
+	outcomes := f.runProviders(ctx, providers)
+	return f.selectProviderOutcome("release", releaseMBID, artist, album, providers, outcomes, started)
 }
 
-// FetchArtist returns an artist photo, trying Deezer then iTunes then
-// Wikimedia Commons. Artist art is display-only (never embedded into files).
-// It returns ErrNotFound only when no provider has usable art; transient
-// upstream failures surface as errors so callers retry later instead of
-// caching a miss.
+// FetchArtist returns an artist photo. All providers (Deezer, iTunes,
+// Wikimedia Commons) are fetched concurrently — one goroutine each,
+// bounded by ProviderTimeout — and the result is selected in that
+// preference order once every provider has finished. Artist art is
+// display-only (never embedded into files). It returns ErrNotFound only
+// when no provider has usable art; transient upstream failures surface as
+// errors so callers retry later instead of caching a miss.
 func (f *Fetcher) FetchArtist(ctx context.Context, artistMBID, artistName string) (*Result, error) {
 	if err := utils.ValidateMBID(artistMBID); err != nil {
 		return nil, apperrors.ErrInvalidID
@@ -328,65 +376,13 @@ func (f *Fetcher) FetchArtist(ctx context.Context, artistMBID, artistName string
 	defer release()
 	f.debugf("artwork: fetch artist %s (in-flight %d/%d)", artistMBID, len(f.sem), cap(f.sem))
 	started := time.Now()
-	attempts := make([]string, 0, 3)
-
-	var deezerErr, itunesErr, wikiErr error
-	if res, err := f.fetchDeezerArtist(ctx, artistName); err == nil {
-		f.debugf("artwork: fetched artist %s from %s", artistMBID, res.Source)
-		return res, nil
-	} else if apperrors.Is(err, apperrors.ErrNotFound) {
-		f.debugf("artwork: no Deezer photo for artist %s", artistMBID)
-		attempts = append(attempts, providerAttempt("Deezer", err))
-	} else if errors.Is(err, errImageTooLarge) {
-		f.debugf("artwork: Deezer photo for artist %s exceeds size limit, trying fallback", artistMBID)
-		attempts = append(attempts, providerAttempt("Deezer", err))
-	} else {
-		deezerErr = err
-		attempts = append(attempts, providerAttempt("Deezer", err))
-		f.warnf("artwork: Deezer photo fetch for artist %s failed: %s", artistMBID, apperrors.LogDetail(err))
+	providers := []providerRun{
+		{"Deezer", func(ctx context.Context) (*Result, error) { return f.fetchDeezerArtist(ctx, artistName) }},
+		{"iTunes", func(ctx context.Context) (*Result, error) { return f.fetchiTunesArtist(ctx, artistName) }},
+		{"Wikimedia", func(ctx context.Context) (*Result, error) { return f.fetchWikimedia(ctx, artistName) }},
 	}
-
-	if res, err := f.fetchiTunesArtist(ctx, artistName); err == nil {
-		f.debugf("artwork: fetched artist %s from %s", artistMBID, res.Source)
-		return res, nil
-	} else if apperrors.Is(err, apperrors.ErrNotFound) {
-		f.debugf("artwork: no iTunes photo for artist %s", artistMBID)
-		attempts = append(attempts, providerAttempt("iTunes", err))
-	} else if errors.Is(err, errImageTooLarge) {
-		f.debugf("artwork: iTunes photo for artist %s exceeds size limit, trying fallback", artistMBID)
-		attempts = append(attempts, providerAttempt("iTunes", err))
-	} else {
-		itunesErr = err
-		attempts = append(attempts, providerAttempt("iTunes", err))
-		f.warnf("artwork: iTunes photo fetch for artist %s failed: %s", artistMBID, apperrors.LogDetail(err))
-	}
-
-	if res, err := f.fetchWikimedia(ctx, artistName); err == nil {
-		f.debugf("artwork: fetched artist %s from %s", artistMBID, res.Source)
-		return res, nil
-	} else if apperrors.Is(err, apperrors.ErrNotFound) {
-		f.debugf("artwork: no Wikimedia photo for artist %s", artistMBID)
-		attempts = append(attempts, providerAttempt("Wikimedia", err))
-	} else if errors.Is(err, errImageTooLarge) {
-		f.debugf("artwork: Wikimedia photo for artist %s exceeds size limit", artistMBID)
-		attempts = append(attempts, providerAttempt("Wikimedia", err))
-	} else {
-		wikiErr = err
-		attempts = append(attempts, providerAttempt("Wikimedia", err))
-		f.warnf("artwork: Wikimedia fetch for artist %s failed: %s", artistMBID, apperrors.LogDetail(err))
-	}
-
-	failed := deezerErr != nil || itunesErr != nil || wikiErr != nil
-	f.fetchSummary("artist", artistMBID, artistName, "", attempts, started, failed)
-	switch {
-	case deezerErr != nil:
-		return nil, deezerErr
-	case itunesErr != nil:
-		return nil, itunesErr
-	case wikiErr != nil:
-		return nil, wikiErr
-	}
-	return nil, apperrors.ErrNotFound
+	outcomes := f.runProviders(ctx, providers)
+	return f.selectProviderOutcome("artist", artistMBID, artistName, "", providers, outcomes, started)
 }
 
 // normalizeResult downscales and recompresses provider bytes into the

@@ -601,8 +601,9 @@ denied. The write still commits and the warning is harmless as-is.
 **MusicBrainz errors (502).** Upstream trouble; Coda rate-limits itself
 (~1 req/1.1s) with retries. Try again later.
 
-**Cover art missing.** Covers fetch lazily (Cover Art Archive → Deezer →
-iTunes; artist photos: Deezer → iTunes → Wikimedia). A no-art miss is
+**Cover art missing.** Covers fetch lazily — all providers are queried
+concurrently and the art is chosen in preference order (Cover Art Archive →
+Deezer → iTunes; artist photos: Deezer → iTunes → Wikimedia). A no-art miss is
 remembered (6h, doubling to 7 days) so pages stop hammering providers;
 explicit refresh endpoints always fetch immediately (see [api.md](api.md)).
 
