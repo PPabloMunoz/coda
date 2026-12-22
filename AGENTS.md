@@ -19,7 +19,7 @@ Use `just` (wrappers around `go`):
 - `just fmt` — apply formatting: Go (`golangci-lint fmt`). Run it when `just check` reports format diffs, then re-run `just check`.
 - `just build` / `just build-prod` — `go build -o bin/coda ./cmd/coda` (`build-prod` adds `CGO_ENABLED=0` static, pure-Go SQLite, no cgo needed).
 - `just tidy` — `go mod tidy && go mod vendor` (`vendor/` is gitignored local output, not committed).
-- `just test-race` — `go test -race ./...` (CI race job).
+- `just test-race` — `go test -race ./...` (run locally on demand; not in CI).
 - `just vuln` — `govulncheck ./...` (pinned version, CI vuln job).
 - `just db-reset` — macOS-only (`rm -f "$HOME/Library/Application Support/Coda/"*.db*`); on Linux remove `$XDG_DATA_HOME/coda/*.db*` (or `~/.local/share/coda/`) or the `CODA_DB_PATH` target instead.
 
