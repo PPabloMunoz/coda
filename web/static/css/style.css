@@ -1061,36 +1061,9 @@ select {
 	transition: filter 180ms var(--ease-out);
 }
 
-/* Completeness: empty releases recede so linked ones scan first. */
-.rg-card.is-missing {
-	opacity: 0.55;
-}
-
-.rg-card.is-missing .rg-card__art {
-	filter: saturate(0.5);
-}
-
-.rg-card.is-missing:focus-within {
-	opacity: 1;
-}
-
-.rg-card.is-missing:focus-within .rg-card__art {
-	filter: none;
-}
-
-@media (hover: hover) and (pointer: fine) {
-	.rg-card.is-missing:hover {
-		opacity: 1;
-	}
-
-	.rg-card.is-missing:hover .rg-card__art {
-		filter: none;
-	}
-}
-
 /* Skipped: deactivated groups stay gray and dimmed, even on hover/focus.
    No red/orange/green side key or dot — gray only. Placed after the
-   .is-missing rules so it wins on cards carrying both classes. */
+   completeness side-key rules so it wins on cards carrying both classes. */
 .rg-card.is-inactive {
 	opacity: 0.45;
 }

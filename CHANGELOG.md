@@ -23,6 +23,9 @@ before upgrading and back up your database (see
   card's completeness bar/dot now interpolate from red to green by linked
   percentage, with the special red/green palette colors at exactly 0%
   (no songs linked) and 100% (all songs linked).
+- Incomplete release-group cards (no linked songs) no longer render at
+  reduced opacity/desaturation; they stay at full strength like partial
+  and complete cards. Skipped groups keep their dimmed gray treatment.
 
 ## [0.7.0] - 2026-12-21
 
