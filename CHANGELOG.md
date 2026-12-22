@@ -9,6 +9,8 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-22
+
 ### Changed
 
 - Library paths now fold accented letters to their base letters in every
