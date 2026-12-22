@@ -26,6 +26,8 @@ before upgrading and back up your database (see
 - Incomplete release-group cards (no linked songs) no longer render at
   reduced opacity/desaturation; they stay at full strength like partial
   and complete cards. Skipped groups keep their dimmed gray treatment.
+- Release-group cards scale up subtly on hover (and dip slightly when
+  pressed), except under reduced-motion preferences.
 
 ## [0.7.0] - 2026-12-21
 

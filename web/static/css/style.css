@@ -1010,7 +1010,8 @@ select {
 	text-decoration: none;
 	transition:
 		border-color 180ms var(--ease-out),
-		background-color 180ms var(--ease-out);
+		background-color 180ms var(--ease-out),
+		transform 180ms var(--ease-out);
 }
 
 /* Completeness tint: a flat side key instead of a glow wash. */
@@ -1050,6 +1051,17 @@ select {
 
 	.rg-card:hover .rg-card__title {
 		color: var(--text);
+	}
+}
+
+/* Subtle hover scale; pressing dips from the scaled size. */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+	.rg-card:hover {
+		transform: scale(1.02);
+	}
+
+	.rg-card:active {
+		transform: scale(0.99);
 	}
 }
 
