@@ -8,7 +8,10 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 func debugFromEnv() bool {
@@ -54,7 +57,8 @@ func NullIfEmpty(s string) *string {
 	return &s
 }
 
-// SanitizeSegment makes s safe for use as a single path segment, replacing
+// SanitizeSegment makes s safe for use as a single path segment, folding
+// accented letters to their base letters (ñ -> n, á -> a), replacing
 // separators, control characters, and reserved symbols and trimming edge dots.
 // The result is capped at maxSegmentBytes bytes (UTF-8 safe) so multi-byte
 // titles cannot exceed NAME_MAX, and Windows reserved device names
@@ -66,11 +70,21 @@ func SanitizeSegment(s string) string {
 	return sanitizeSegment(s, 100)
 }
 
+// NormalizeSegment applies the same folding/sanitizing as SanitizeSegment
+// but without the 100-byte cap, for comparing or renaming segments that
+// already exist on disk: a canonical filename segment (track prefix +
+// 100-byte-capped title + extension) is legitimately longer than 100
+// bytes and must not be re-truncated.
+func NormalizeSegment(s string) string {
+	return sanitizeSegment(s, 0)
+}
+
 func sanitizeSegment(s string, maxBytes int) string {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return ""
 	}
+	s = stripDiacritics(s)
 	// Never allow separators to create sub-dirs / escapes.
 	s = strings.ReplaceAll(s, "/", "_")
 	s = strings.ReplaceAll(s, "\\", "_")
@@ -103,6 +117,25 @@ func sanitizeSegment(s string, maxBytes int) string {
 		return "_"
 	}
 	return s
+}
+
+// stripDiacritics folds accented letters to their base letters by dropping
+// the combining marks of the NFD decomposition (ñ -> n, á -> a, ç -> c).
+// Same recipe as store.foldSearch / artwork.normName, without lowercasing:
+// path segments keep their case, and letters with no decomposition (ß, ø)
+// plus non-Latin scripts pass through untouched. Tags are never folded —
+// this only affects on-disk path segments built from sanitized names.
+func stripDiacritics(s string) string {
+	decomposed := norm.NFD.String(s)
+	var b strings.Builder
+	b.Grow(len(decomposed))
+	for _, r := range decomposed {
+		if unicode.Is(unicode.Mn, r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 // truncateBytes cuts s to at most max bytes on a UTF-8 boundary.

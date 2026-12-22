@@ -393,12 +393,32 @@ credit (falling back to release, then track credit) — not the per-release
 credited spelling, so one artist MBID maps to one folder even when releases
 credit variants (e.g. "Anuel AA" vs "Anuel"); tags keep the full credit.
 Names are sanitized:
-`/`/`\` and `:*?"<>|`/controls become `_`, spaces become `_`, leading/
+accented letters fold to their base letters (`ñ` → `n`, `á` → `a`, `ç` →
+`c`; letters without a decomposition like `ß`/`ø` and non-Latin scripts are
+kept), `/`/`\` and `:*?"<>|`/controls become `_`, spaces become `_`, leading/
 trailing dots/underscores trimmed, repeats collapsed, Windows reserved
 device names (`CON`, `COM1`, …) gain a trailing `_`, segments capped at
-100 bytes (UTF-8 safe). An occupied destination refuses with `409` and the
-source is untouched — Coda never overwrites; moves use no-replace
-semantics (hard link plus `O_EXCL` copy fallback across filesystems).
+100 bytes (UTF-8 safe). Only folder/file names fold — tags always keep the
+real spelling. Because sinking accents can make distinct names coincide
+(`José` and `Jose` share a folder), files that would land on the same
+destination cannot overwrite each other: an occupied destination refuses
+with `409` and the source is untouched — Coda never overwrites; moves use
+no-replace semantics (hard link plus `O_EXCL` copy fallback across
+filesystems). A successful move also removes the source album/artist
+folders when the move leaves them empty (never your root).
+
+Files linked before this folding existed sit in accented folders; the next
+scan heals them to their canonical folded path (move + tag rewrite), then
+re-scan Navidrome so it drops the old paths. Unlinked files (no resolvable
+MusicBrainz ID in their tags) are renamed in place on scan instead: the
+folder structure is kept and each directory/file name is folded, with the
+database path updated to match. Only tracked audio files move — sidecars
+and other non-audio files stay where they are (and keep their folder from
+being swept). The first such scan rewrites
+every affected file once, so very large libraries may want a larger
+`scan_timeout`. Stale paths the sanitizer would not change (e.g. a
+credited-spelling folder from before the canonical-artist rule) still heal
+via **Refresh tags** on the artist/release-group page.
 
 ### Supported formats
 

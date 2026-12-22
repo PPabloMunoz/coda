@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	apperrors "github.com/ppablomunoz/coda/internal/errors"
 	"github.com/ppablomunoz/coda/internal/store"
@@ -239,7 +240,61 @@ func linkFileCover(ctx context.Context, st linkStore, coverDir string, fileID in
 		)
 	}
 
+	if moved {
+		// The DB link now points at dst, so the move is committed: sweep
+		// the source folders this move emptied (album, then artist) so a
+		// stale-path migration leaves no empty legacy directories behind.
+		// Best-effort — a cleanup failure never fails the link.
+		if err := removeEmptyParentsUpTo(root.Path, src); err != nil {
+			moveLog.Warnf("link file=%d track=%q remove empty parents of %q: %v", fileID, trackID, src, err)
+		}
+	}
+
 	return true, moved, nil
+}
+
+// removeEmptyParentsUpTo removes the parent directories of srcPath that a
+// move left empty, climbing toward rootPath but never removing rootPath
+// itself (or anything outside it). Removal is empty-only (os.Remove on a
+// checked-empty dir), so a folder still holding a file or subfolder stops
+// the climb untouched; a folder that vanished mid-climb (concurrent move)
+// is treated as already removed and the climb continues. Unexpected
+// filesystem errors are returned for the caller to log.
+func removeEmptyParentsUpTo(rootPath, srcPath string) error {
+	root := filepath.Clean(rootPath)
+	dir := filepath.Dir(filepath.Clean(srcPath))
+	for {
+		rel, err := filepath.Rel(root, dir)
+		if err != nil || rel == "." || rel == ".." ||
+			strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return nil
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			if os.IsNotExist(err) {
+				dir = filepath.Dir(dir)
+				continue
+			}
+			return err
+		}
+		if len(entries) > 0 {
+			return nil
+		}
+		if err := os.Remove(dir); err != nil {
+			if os.IsNotExist(err) {
+				dir = filepath.Dir(dir)
+				continue
+			}
+			// A file landing in the folder between the check and the
+			// remove makes Remove fail on a now-non-empty folder; that
+			// is the keep case, not a failure.
+			if again, rerr := os.ReadDir(dir); rerr == nil && len(again) > 0 {
+				return nil
+			}
+			return err
+		}
+		dir = filepath.Dir(dir)
+	}
 }
 
 // sameFile reports whether src and dst resolve to the same on-disk file.

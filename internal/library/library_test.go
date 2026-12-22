@@ -368,3 +368,77 @@ func TestTargetPathExtensionNormalized(t *testing.T) {
 		t.Errorf("Path() = %q, want %q", got, want)
 	}
 }
+
+func TestTargetPathDiacriticsFolded(t *testing.T) {
+	root := t.TempDir()
+	got, err := Target{Root: root, Artist: "Sofía Cámara", Album: "Canción", Title: "El Niño", Disc: 1, Track: 1, Ext: "mp3"}.Path()
+	if err != nil {
+		t.Fatalf("Path() = %v, want nil", err)
+	}
+	want := filepath.Join(root, "Sofia_Camara", "Cancion", "01_El_Nino.mp3")
+	if got != want {
+		t.Errorf("Path() = %q, want %q", got, want)
+	}
+}
+
+func TestNeedsNormalization(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "music")
+	cases := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{"canonical plain", filepath.Join(root, "The_Beatles", "Abbey_Road", "01_Come_Together.mp3"), false},
+		{"accented artist dir", filepath.Join(root, "Sofía_Cámara", "Cancion", "01_El_Nino.mp3"), true},
+		{"accented album dir", filepath.Join(root, "Sofia_Camara", "Canción", "01_El_Nino.mp3"), true},
+		{"accented filename only", filepath.Join(root, "Sofia_Camara", "Cancion", "01_El_Niño.mp3"), true},
+		{"legacy spaces", filepath.Join(root, "The Beatles", "Abbey Road", "01_Come Together.mp3"), true},
+		{"deeper nesting plain", filepath.Join(root, "Rock", "The_Beatles", "Abbey_Road", "01_Come_Together.mp3"), false},
+		{"root itself", root, false},
+		{"outside root", filepath.Join(t.TempDir(), "Sofía", "song.mp3"), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := NeedsNormalization(root, tc.path); got != tc.want {
+				t.Errorf("NeedsNormalization(%q) = %t, want %t", tc.path, got, tc.want)
+			}
+		})
+	}
+
+	// An accented root never triggers folding by itself: only the segments
+	// below it are compared.
+	accentedRoot := filepath.Join(t.TempDir(), "Música")
+	plain := filepath.Join(accentedRoot, "A", "B", "01_C.mp3")
+	if NeedsNormalization(accentedRoot, plain) {
+		t.Errorf("NeedsNormalization with accented root = true, want false for plain segments")
+	}
+
+	// A canonical filename segment (track prefix + 100-byte title + ext)
+	// exceeds the 100-byte segment cap but is already normalized.
+	longTitle := filepath.Join(root, "A", "B", "01_"+strings.Repeat("a", 100)+".mp3")
+	if NeedsNormalization(root, longTitle) {
+		t.Errorf("NeedsNormalization(long canonical filename) = true, want false (no re-truncation)")
+	}
+}
+
+func TestNormalizedPath(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "music")
+
+	got, changed := NormalizedPath(root, filepath.Join(root, "Sofía_Cámara", "Canción", "El Niño.wav"))
+	want := filepath.Join(root, "Sofia_Camara", "Cancion", "El_Nino.wav")
+	if !changed || got != want {
+		t.Errorf("NormalizedPath(accented) = %q, %t; want %q, true", got, changed, want)
+	}
+
+	plain := filepath.Join(root, "A_B", "C_D", "01_E_F.mp3")
+	got, changed = NormalizedPath(root, plain)
+	if changed || got != plain {
+		t.Errorf("NormalizedPath(plain) = %q, %t; want unchanged, false", got, changed)
+	}
+
+	outside := filepath.Join(t.TempDir(), "Sofía", "song.mp3")
+	got, changed = NormalizedPath(root, outside)
+	if changed || got != outside {
+		t.Errorf("NormalizedPath(outside) = %q, %t; want unchanged, false", got, changed)
+	}
+}

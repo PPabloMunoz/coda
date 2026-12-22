@@ -120,7 +120,10 @@ walks never prune, even forced); invalid value → `400 INVALID_INPUT`.
 
 `state`: `idle`/`queued`/`running`/`done`/`failed` (with `error`).
 Counters are from the last completed run (`found`/`upserted`/`pruned`
-from sync; `autolinked`/`moved`/`skipped_conflict` from auto-link) and
+from sync; `autolinked` from auto-link, `moved`/`skipped_conflict` from
+auto-link plus the stale-path heal that moves already-linked files sitting
+at a non-canonical path and the in-place rename of unlinked files at
+non-normalized paths) and
 stay visible during the next queue/run. `failed_files` is capped at 50
 (`failed_count` is total); `kept_roots`/`incomplete_roots` list roots
 whose prune was skipped / walk incomplete; `walk_ms`/`sync_ms`/
