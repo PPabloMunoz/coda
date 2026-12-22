@@ -1271,6 +1271,26 @@ select {
 	animation: pulse 1.2s ease-in-out infinite;
 }
 
+/* Artist page only: the completeness side bar and dot interpolate
+   red -> green by the group's linked percentage (--progress-color set
+   inline by cards.js, with the special --danger/--ok colors at exactly
+   0%/100%). The categorical colors above remain the fallback when the
+   variable is unset (e.g. no saved release yet). */
+[data-page='artist'] .rg-card.is-complete::before,
+[data-page='artist'] .rg-card__release.is-complete::before {
+	background: var(--progress-color, var(--ok));
+}
+
+[data-page='artist'] .rg-card.is-partial::before,
+[data-page='artist'] .rg-card__release.is-partial::before {
+	background: var(--progress-color, var(--warning));
+}
+
+[data-page='artist'] .rg-card.is-missing::before,
+[data-page='artist'] .rg-card__release.is-missing::before {
+	background: var(--progress-color, var(--danger));
+}
+
 .legend {
 	display: flex;
 	align-items: center;
@@ -3536,21 +3556,16 @@ dialog[open] {
 	background: var(--panel-2);
 }
 
+/* Fill color interpolates red -> green by linked percentage
+   (--progress-color set inline by page JS; special endpoint colors
+   at exactly 0% and 100%). */
 .linked-bar__fill {
 	display: block;
 	height: 100%;
 	width: 0;
 	border-radius: inherit;
-	background: var(--line-strong);
+	background: var(--progress-color, var(--line-strong));
 	transition: width 240ms var(--ease-out);
-}
-
-.linked-bar[data-state='complete'] .linked-bar__fill {
-	background: var(--ok);
-}
-
-.linked-bar[data-state='partial'] .linked-bar__fill {
-	background: var(--warning);
 }
 
 /* ---------- hero media overlay (upload/remove on hover) ---------- */

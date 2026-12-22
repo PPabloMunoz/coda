@@ -114,6 +114,20 @@ export function releaseGroupCard(group, options = {}) {
   return { card, releaseLine };
 }
 
+// Progress-bar color for a linked percentage: the special endpoint colors
+// at exactly 0% (--danger red) and 100% (--ok green), interpolating
+// red -> green in between.
+export function progressColor(percent) {
+  const value = Number.isFinite(percent) ? percent : 0;
+  if (value <= 0) return '#ed5a5a';
+  if (value >= 100) return '#54d483';
+  const ratio = value / 100;
+  const hue = Math.round(ratio * 140);
+  const saturation = Math.round(72 - ratio * 8);
+  const lightness = Math.round(62 - ratio * 3);
+  return `hsl(${hue} ${saturation}% ${lightness}%)`;
+}
+
 export function releaseCompleteness(trackCount, linkedCount) {
   if (trackCount > 0 && linkedCount >= trackCount) return 'complete';
   if (linkedCount > 0) return 'partial';
@@ -159,6 +173,7 @@ function setSkippedLine(line, opts) {
   if (card) {
     card.classList.remove('is-complete', 'is-partial', 'is-missing');
     card.classList.add('is-inactive');
+    card.style.removeProperty('--progress-color');
   }
   const counts =
     opts.trackCount > 0
@@ -189,6 +204,11 @@ function setCompletenessLine(line, opts) {
   if (card) {
     card.classList.remove('is-complete', 'is-partial', 'is-missing');
     card.classList.add(`is-${status}`);
+    const percent =
+      opts.trackCount > 0
+        ? (opts.linkedCount / opts.trackCount) * 100
+        : 0;
+    card.style.setProperty('--progress-color', progressColor(percent));
   }
   const counts = `${opts.linkedCount}/${opts.trackCount} linked`;
   line.textContent = [opts.year, counts].filter(Boolean).join(' · ');
