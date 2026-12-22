@@ -168,6 +168,70 @@ func TestAutoLinkCandidatesAfterImport(t *testing.T) {
 	}
 }
 
+// TestListLinkedPathCandidates covers the stale-path heal pass paging:
+// only linked rows under active roots surface, with track and paths, and
+// the id cursor advances past them.
+func TestListLinkedPathCandidates(t *testing.T) {
+	root := t.TempDir()
+	st := newTestStore(t, root)
+
+	prev := syncReadTags
+	stubSyncProperties(t)
+	syncReadTags = func(_ context.Context, path string) (*tags.Snapshot, error) {
+		return &tags.Snapshot{MBReleaseTrackID: testTrackID}, nil
+	}
+	defer func() { syncReadTags = prev }()
+
+	_ = st.CreateArtist(ctx(), Artist{ID: testArtistID, Name: "Test Artist"})
+	if err := st.SaveDiscography(ctx(), []FullReleaseParams{testRelease(testTrackID, testRelID, testGroupID)}); err != nil {
+		t.Fatalf("SaveDiscography = %v", err)
+	}
+
+	linked := ScannedFile{LibraryRoot: root, Path: root + "/Sofía_Cámara/Canción/01_El_Niño.wav", SizeBytes: 100, MtimeNs: 1000, FormatHint: "wav"}
+	unlinked := ScannedFile{LibraryRoot: root, Path: root + "/other.wav", SizeBytes: 100, MtimeNs: 1000, FormatHint: "wav"}
+	if _, err := st.SyncLocalFiles(ctx(), []ScannedFile{linked, unlinked}, "2024-06-01 00:00:00", SyncOptions{}); err != nil {
+		t.Fatalf("SyncLocalFiles = %v", err)
+	}
+	files, _, err := st.ListFiles(ctx(), FileListOptions{PageOptions: PageOptions{Limit: 100}})
+	if err != nil {
+		t.Fatalf("ListFiles = %v", err)
+	}
+	var linkedID int64
+	for _, f := range files {
+		if f.Path == linked.Path {
+			linkedID = f.ID
+		}
+	}
+	if linkedID == 0 {
+		t.Fatal("linked seed file not found after sync")
+	}
+	if err := st.Link(ctx(), linkedID, testTrackID, linked.Path, linked.SizeBytes, linked.MtimeNs); err != nil {
+		t.Fatalf("Link = %v", err)
+	}
+
+	cands, err := st.ListLinkedPathCandidates(ctx(), 0, 100)
+	if err != nil {
+		t.Fatalf("ListLinkedPathCandidates = %v", err)
+	}
+	if len(cands) != 1 {
+		t.Fatalf("candidates = %+v, want only the linked row", cands)
+	}
+	if cands[0].ID != linkedID || cands[0].TrackID != testTrackID ||
+		cands[0].RootPath != root || cands[0].Path != linked.Path {
+		t.Errorf("candidate = %+v, want id=%d track=%q root=%q path=%q",
+			cands[0], linkedID, testTrackID, root, linked.Path)
+	}
+
+	// The cursor advances past the linked row.
+	cands, err = st.ListLinkedPathCandidates(ctx(), linkedID, 100)
+	if err != nil {
+		t.Fatalf("ListLinkedPathCandidates after cursor = %v", err)
+	}
+	if len(cands) != 0 {
+		t.Errorf("candidates after cursor = %+v, want none", cands)
+	}
+}
+
 // TestSyncBatchedUpsert covers >1 chunk (500) to prove multi-row upserts
 // handle large libraries without per-row statements.
 func TestSyncBatchedUpsert(t *testing.T) {

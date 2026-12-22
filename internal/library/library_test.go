@@ -368,3 +368,48 @@ func TestTargetPathExtensionNormalized(t *testing.T) {
 		t.Errorf("Path() = %q, want %q", got, want)
 	}
 }
+
+func TestTargetPathDiacriticsFolded(t *testing.T) {
+	root := t.TempDir()
+	got, err := Target{Root: root, Artist: "Sofía Cámara", Album: "Canción", Title: "El Niño", Disc: 1, Track: 1, Ext: "mp3"}.Path()
+	if err != nil {
+		t.Fatalf("Path() = %v, want nil", err)
+	}
+	want := filepath.Join(root, "Sofia_Camara", "Cancion", "01_El_Nino.mp3")
+	if got != want {
+		t.Errorf("Path() = %q, want %q", got, want)
+	}
+}
+
+func TestNeedsNormalization(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "music")
+	cases := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{"canonical plain", filepath.Join(root, "The_Beatles", "Abbey_Road", "01_Come_Together.mp3"), false},
+		{"accented artist dir", filepath.Join(root, "Sofía_Cámara", "Cancion", "01_El_Nino.mp3"), true},
+		{"accented album dir", filepath.Join(root, "Sofia_Camara", "Canción", "01_El_Nino.mp3"), true},
+		{"accented filename only", filepath.Join(root, "Sofia_Camara", "Cancion", "01_El_Niño.mp3"), true},
+		{"legacy spaces", filepath.Join(root, "The Beatles", "Abbey Road", "01_Come Together.mp3"), true},
+		{"deeper nesting plain", filepath.Join(root, "Rock", "The_Beatles", "Abbey_Road", "01_Come_Together.mp3"), false},
+		{"root itself", root, false},
+		{"outside root", filepath.Join(t.TempDir(), "Sofía", "song.mp3"), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := NeedsNormalization(root, tc.path); got != tc.want {
+				t.Errorf("NeedsNormalization(%q) = %t, want %t", tc.path, got, tc.want)
+			}
+		})
+	}
+
+	// An accented root never triggers folding by itself: only the segments
+	// below it are compared.
+	accentedRoot := filepath.Join(t.TempDir(), "Música")
+	plain := filepath.Join(accentedRoot, "A", "B", "01_C.mp3")
+	if NeedsNormalization(accentedRoot, plain) {
+		t.Errorf("NeedsNormalization with accented root = true, want false for plain segments")
+	}
+}

@@ -208,6 +208,66 @@ func (r *Runner) autoLinkMovesFrom(ctx context.Context, unlinkedOnly bool) AutoL
 	return stats
 }
 
+// moveStalePaths heals already-linked files whose on-disk path no longer
+// matches the sanitized canonical path (e.g. folders linked before
+// diacritic folding, like "Sofía_Cámara/Canción/…"). The auto-link pass
+// above only selects files whose link differs, so these rows are invisible
+// to it; this pass pages every linked row and prefilters by path with
+// library.NeedsNormalization — canonical rows skip the release load and
+// tag rewrite entirely, only matches run the shared link pipeline (move +
+// tags/cover rewrite + DB link, counted in Moved/SkippedConflict; the
+// Linked counter is not merged into scan autolink totals because these
+// files were already linked). Best-effort like auto-link: per-file
+// failures only log and the scan never fails because of this pass.
+func (r *Runner) moveStalePaths(ctx context.Context) AutoLinkStats {
+	var stats AutoLinkStats
+	workers := r.autolinkWorkersOrDefault()
+
+	const batch = 200
+	var afterID int64
+	for {
+		select {
+		case <-ctx.Done():
+			return stats
+		default:
+		}
+		rows, err := r.st.ListLinkedPathCandidates(ctx, afterID, batch)
+		if err != nil {
+			r.log.Warnf("scan stale-path list candidates: %s", apperrors.LogDetail(err))
+			return stats
+		}
+		if len(rows) == 0 {
+			break
+		}
+		// Advance the page cursor before linking: healed rows stay linked
+		// under the same id, so ordering by id keeps paging stable.
+		afterID = rows[len(rows)-1].ID
+		candidates := make([]store.AutoLinkCandidate, 0, len(rows))
+		for _, row := range rows {
+			if library.NeedsNormalization(row.RootPath, row.Path) {
+				candidates = append(candidates, store.AutoLinkCandidate{ID: row.ID, MbTrackID: row.TrackID})
+			}
+		}
+		if len(candidates) > 0 {
+			if workers <= 1 {
+				r.linkBatchSerial(ctx, candidates, &stats)
+			} else {
+				r.linkBatchParallel(ctx, candidates, workers, &stats)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return stats
+		default:
+		}
+		if len(rows) < batch {
+			break
+		}
+	}
+
+	return stats
+}
+
 // linkBatchSerial links one page of candidates one file at a time.
 func (r *Runner) linkBatchSerial(ctx context.Context, candidates []store.AutoLinkCandidate, stats *AutoLinkStats) {
 	for _, c := range candidates {

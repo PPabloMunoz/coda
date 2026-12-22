@@ -9,6 +9,23 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+### Changed
+
+- Library paths now fold accented letters to their base letters in every
+  segment (`Sofía Cámara` → `Sofia_Camara`, `Canción` → `Cancion`,
+  `01_El_Niño.mp3` → `01_El_Nino.mp3`), so folder and file names stay plain
+  for tools that struggle with `ñ`/accents. Tags are untouched and keep the
+  real spelling; letters without a decomposition (`ß`, `ø`) and non-Latin
+  scripts are kept as-is. Names differing only by accents now share a
+  folder, and a destination collision still refuses without overwriting.
+- Linked files already sitting in accented (or otherwise unsanitized)
+  folders move to their canonical folded path on the next scan — move plus
+  tag rewrite, with emptied legacy album/artist folders removed — instead
+  of waiting for a manual Refresh tags. Back up before upgrading, expect
+  one rewrite of every affected file on the first scan (raise
+  `scan_timeout` on very large libraries), and rescan Navidrome afterwards
+  so it drops the old paths.
+
 ## [0.8.0] - 2026-12-22
 
 ### Changed

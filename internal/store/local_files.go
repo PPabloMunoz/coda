@@ -481,6 +481,18 @@ type AutoLinkCandidate struct {
 	MbTrackID string
 }
 
+// LinkedPathCandidate is one already-linked row the scan's stale-path heal
+// pass pages over: its linked track plus root/on-disk paths, so the runner
+// can cheaply prefilter (see library.NeedsNormalization) which rows sit at
+// a non-canonical path without loading their releases. Files under
+// inactive roots are excluded.
+type LinkedPathCandidate struct {
+	ID       int64
+	TrackID  string
+	RootPath string
+	Path     string
+}
+
 // UnlinkedFile is one row selected for the targeted unlinked-files rescan:
 // its root path plus the on-disk path/format the runner re-stats and
 // re-reads. Files under inactive roots are excluded.
@@ -1221,6 +1233,50 @@ func (st *Store) listAutoLinkCandidates(ctx context.Context, afterID int64, limi
 		return nil, apperrors.Wrap(
 			apperrors.ErrInternal,
 			fmt.Errorf("reading auto-link candidates: %w", err),
+		)
+	}
+	return out, nil
+}
+
+// ListLinkedPathCandidates pages already-linked files under active roots by
+// id. The scan's stale-path heal pass prefilters these by path (most are
+// already canonical) and only then runs the full link pipeline on matches.
+func (st *Store) ListLinkedPathCandidates(ctx context.Context, afterID int64, limit int) ([]LinkedPathCandidate, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	rows, err := st.db.QueryContext(ctx, `
+		SELECT lf.id, lf.track_id, r.path, lf.path
+		FROM local_files lf
+		JOIN roots r ON r.id = lf.root_id
+		WHERE r.active = 1
+		  AND lf.track_id IS NOT NULL
+		  AND lf.id > ?
+		ORDER BY lf.id LIMIT ?`,
+		afterID, limit,
+	)
+	if err != nil {
+		return nil, apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("query linked path candidates: %w", err),
+		)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []LinkedPathCandidate{}
+	for rows.Next() {
+		var c LinkedPathCandidate
+		if err := rows.Scan(&c.ID, &c.TrackID, &c.RootPath, &c.Path); err != nil {
+			return nil, apperrors.Wrap(
+				apperrors.ErrInternal,
+				fmt.Errorf("scan linked path candidate: %w", err),
+			)
+		}
+		out = append(out, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("reading linked path candidates: %w", err),
 		)
 	}
 	return out, nil

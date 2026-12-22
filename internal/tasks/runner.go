@@ -202,7 +202,8 @@ func (r *Runner) finishRelink(ctx, sctx context.Context, releaseID string, stats
 }
 
 // scanRoots walks configured roots, syncs DB rows by path in streamed
-// chunks, auto-links exact-MBID files (tag rewrite + move), prunes missing
+// chunks, auto-links exact-MBID files (tag rewrite + move), heals linked
+// files sitting at a non-canonical path, prunes missing
 // files, and sweeps orphan credits/collaborators. Roots whose walk is
 // incomplete never prune; roots whose complete walk yields zero files keep
 // their rows unless forcePrune is set. The walk streams into the sync in
@@ -220,16 +221,19 @@ func (r *Runner) scanRoots(ctx context.Context, forcePrune bool) {
 	roots := r.st.RootPaths()
 	if len(roots) == 0 {
 		auto := r.autoLinkMoves(ctx)
+		heal := r.moveStalePaths(ctx)
 		r.cleanupCredits(ctx)
 		r.pruneArtists(ctx)
 		r.pruneOrphanCovers(ctx)
+		moved := auto.Moved + heal.Moved
+		skipped := auto.SkippedConflict + heal.SkippedConflict
 		r.queue.markScanDone(ScanResult{
 			AutoLinked:      auto.Linked,
-			Moved:           auto.Moved,
-			SkippedConflict: auto.SkippedConflict,
+			Moved:           moved,
+			SkippedConflict: skipped,
 		}, time.Since(start))
-		r.log.Infof("scan done: found=0 upserted=0 pruned=0 failed=0 kept_roots=0 autolinked=%d moved=%d skipped=%d in %s",
-			auto.Linked, auto.Moved, auto.SkippedConflict, time.Since(start))
+		r.log.Infof("scan done: found=0 upserted=0 pruned=0 failed=0 kept_roots=0 autolinked=%d moved=%d skipped=%d stale_checked=%d in %s",
+			auto.Linked, moved, skipped, heal.Checked, time.Since(start))
 		return
 	}
 
@@ -348,7 +352,12 @@ func (r *Runner) scanRoots(ctx context.Context, forcePrune bool) {
 
 	autolinkStart := time.Now()
 	auto := r.autoLinkMoves(ctx)
+	heal := r.moveStalePaths(ctx)
 	autolinkMs := time.Since(autolinkStart).Milliseconds()
+	if heal.Checked > 0 {
+		r.log.Infof("scan stale-path heal: checked=%d moved=%d skipped=%d",
+			heal.Checked, heal.Moved, heal.SkippedConflict)
+	}
 	r.cleanupCredits(ctx)
 	r.pruneArtists(ctx)
 	r.pruneOrphanCovers(ctx)
@@ -357,8 +366,8 @@ func (r *Runner) scanRoots(ctx context.Context, forcePrune bool) {
 		Upserted:        upserted,
 		Pruned:          pruned,
 		AutoLinked:      auto.Linked,
-		Moved:           auto.Moved,
-		SkippedConflict: auto.SkippedConflict,
+		Moved:           auto.Moved + heal.Moved,
+		SkippedConflict: auto.SkippedConflict + heal.SkippedConflict,
 		Failed:          failed,
 		KeptRoots:       kept,
 		IncompleteRoots: incomplete,
@@ -370,7 +379,7 @@ func (r *Runner) scanRoots(ctx context.Context, forcePrune bool) {
 		Unchanged:       unchanged,
 	}, time.Since(start))
 	r.log.Infof("scan done: found=%d upserted=%d pruned=%d failed=%d kept_roots=%d autolinked=%d moved=%d skipped=%d tag_reads=%d unchanged=%d walk_ms=%d sync_ms=%d tag_read_ms=%d autolink_ms=%d in %s",
-		found, upserted, pruned, len(failed), len(kept), auto.Linked, auto.Moved, auto.SkippedConflict, tagReads, unchanged, walkMs, syncPhaseMs, tagReadMs, autolinkMs, time.Since(start))
+		found, upserted, pruned, len(failed), len(kept), auto.Linked, auto.Moved+heal.Moved, auto.SkippedConflict+heal.SkippedConflict, tagReads, unchanged, walkMs, syncPhaseMs, tagReadMs, autolinkMs, time.Since(start))
 }
 
 // refreshArtistMeta re-fetches an artist's name fields and external links

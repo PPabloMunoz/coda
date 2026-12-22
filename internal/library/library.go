@@ -236,6 +236,28 @@ func (t Target) Path() (string, error) {
 	return dst, nil
 }
 
+// NeedsNormalization reports whether path, relative to root, holds a segment
+// the current sanitizer would change (accented letters, spaces, illegal
+// characters, overlong names). It is a cheap prefilter for the scan's
+// stale-path heal pass: canonical paths return false without any release
+// load or tag read, while legacy paths (e.g. linked before diacritic
+// folding) return true so the link pipeline can move them to the canonical
+// destination. The root itself is never folded — only segments below it are
+// compared. Paths outside root report false.
+func NeedsNormalization(root, path string) bool {
+	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(path))
+	if err != nil || rel == "." || rel == ".." ||
+		strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false
+	}
+	for _, seg := range strings.Split(rel, string(filepath.Separator)) {
+		if seg != utils.SanitizeSegment(seg) {
+			return true
+		}
+	}
+	return false
+}
+
 // targetFilename omits the disc prefix for single-disc releases (TotalDiscs <=
 // 1, the zero-value default) so files are named TT_Title.ext; multi-disc
 // releases keep DD-TT_Title.ext to avoid collisions across discs.
