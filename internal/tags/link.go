@@ -17,9 +17,9 @@ type LinkInfo struct {
 	// DiscTotal is the highest disc number on the release (1 for single-disc).
 	// It drives filename formatting only; tags still write DiscNumber.
 	DiscTotal int
-	// FolderArtist is the library folder name source: the first artist of
-	// the release-group credit (falling back to release, then track credit).
-	// Tags still carry the full credit lists.
+	// FolderArtist is the library folder name source: the canonical name of
+	// the first artist of the release-group credit (falling back to release,
+	// then track credit). Tags still carry the full credited names.
 	FolderArtist                                             string
 	MBTrackID, MBReleaseTrackID, MBAlbumID, MBReleaseGroupID string
 	ReleaseType, ReleaseStatus                               string

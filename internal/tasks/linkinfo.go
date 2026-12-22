@@ -78,33 +78,38 @@ func deref(s *string) string {
 	return *s
 }
 
-// folderArtist picks the library folder name source: the first artist of the
-// release-group credit, falling back to the release and then the track credit.
-// Blank when no credit names anything usable (callers fall back to display).
+// folderArtist picks the library folder name source: the canonical name of
+// the first artist of the release-group credit, falling back to the release
+// and then the track credit. The canonical name (not the per-release credited
+// spelling) keeps one artist MBID in a single folder even when releases
+// credit variants ("Anuel AA" vs "Anuel"); tags still carry the full credited
+// names via creditDisplay. Blank when no credit names anything usable
+// (callers fall back to display).
 func folderArtist(rel *store.FullReleaseParams, track *store.TrackParams) string {
 	if rel != nil {
-		if name := firstCreditName(rel.Group.Credit); name != "" {
+		if name := firstCanonicalCreditName(rel.Group.Credit); name != "" {
 			return name
 		}
-		if name := firstCreditName(rel.Credit); name != "" {
+		if name := firstCanonicalCreditName(rel.Credit); name != "" {
 			return name
 		}
 	}
 	if track != nil {
-		if name := firstCreditName(track.Credit); name != "" {
+		if name := firstCanonicalCreditName(track.Credit); name != "" {
 			return name
 		}
 	}
 	return ""
 }
 
-// firstCreditName returns the first usable artist name (credited name, else
-// plain name), skipping blank entries.
-func firstCreditName(entries []store.CreditEntry) string {
+// firstCanonicalCreditName returns the first usable canonical artist name
+// (plain name, else credited name as a defensive fallback for entries with
+// no canonical name stored), skipping blank entries.
+func firstCanonicalCreditName(entries []store.CreditEntry) string {
 	for _, e := range entries {
-		name := e.CreditedName
+		name := e.Name
 		if strings.TrimSpace(name) == "" {
-			name = e.Name
+			name = e.CreditedName
 		}
 		if strings.TrimSpace(name) != "" {
 			return name

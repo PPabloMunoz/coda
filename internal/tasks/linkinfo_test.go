@@ -136,11 +136,47 @@ func TestFolderArtistFromGroup(t *testing.T) {
 		ID: "t2", Title: "Song", Position: 1, Disc: 1,
 		Credit: []store.CreditEntry{{ArtistID: "t1", Name: "Plain", CreditedName: "As Credited"}},
 	}
-	if got := LinkInfoFromStore(empty, credited); got.FolderArtist != "As Credited" {
-		t.Errorf("FolderArtist = %q, want credited track fallback", got.FolderArtist)
+	if got := LinkInfoFromStore(empty, credited); got.FolderArtist != "Plain" {
+		t.Errorf("FolderArtist = %q, want canonical name over credited track fallback", got.FolderArtist)
 	}
 	if got := LinkInfoFromStore(empty, track); got.FolderArtist != "" {
 		t.Errorf("FolderArtist = %q, want empty when nothing credited", got.FolderArtist)
+	}
+}
+
+func TestFolderArtistUsesCanonicalNameOverCreditedName(t *testing.T) {
+	// The same artist MBID credited with variant spellings across releases
+	// ("Anuel AA" canonical, "Anuel" on this release) must still map to a
+	// single folder, while tags keep the credited spelling.
+	rel := &store.FullReleaseParams{
+		ID: "rel-1", Title: "Album",
+		Credit: []store.CreditEntry{{ArtistID: "a1", Name: "Anuel AA", CreditedName: "Anuel"}},
+		Group: store.ReleaseGroupParams{
+			ID: "rg-1", Title: "Group", Type: "album",
+			Credit: []store.CreditEntry{{ArtistID: "a1", Name: "Anuel AA", CreditedName: "Anuel"}},
+		},
+	}
+	track := &store.TrackParams{ID: "t1", Title: "Song", Position: 1, Disc: 1}
+	got := LinkInfoFromStore(rel, track)
+	if got.FolderArtist != "Anuel AA" {
+		t.Errorf("FolderArtist = %q, want canonical name %q", got.FolderArtist, "Anuel AA")
+	}
+	if got.AlbumArtistDisplay != "Anuel" {
+		t.Errorf("AlbumArtistDisplay = %q, want credited spelling %q (tags unchanged)", got.AlbumArtistDisplay, "Anuel")
+	}
+
+	// An entry with no canonical name stored still falls back to its
+	// credited name so the folder is never blank for a usable credit.
+	empty := &store.FullReleaseParams{
+		ID: "rel-2", Title: "Album2",
+		Group: store.ReleaseGroupParams{ID: "rg-2", Title: "G2", Type: "single"},
+	}
+	creditedOnly := &store.TrackParams{
+		ID: "t2", Title: "Song", Position: 1, Disc: 1,
+		Credit: []store.CreditEntry{{ArtistID: "t1", CreditedName: "As Credited"}},
+	}
+	if got := LinkInfoFromStore(empty, creditedOnly); got.FolderArtist != "As Credited" {
+		t.Errorf("FolderArtist = %q, want credited fallback %q", got.FolderArtist, "As Credited")
 	}
 }
 

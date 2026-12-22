@@ -9,6 +9,15 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+### Fixed
+
+- Linked files no longer split one artist across folders when releases
+  credit variant spellings (e.g. "Anuel AA" vs "Anuel"): the artist folder
+  now uses the canonical MusicBrainz artist name instead of the per-release
+  credited name (tags still carry the full credit). Files already linked
+  into a credited-name folder move on the next Refresh tags for their
+  release-group/artist; unlinked files are untouched as before.
+
 ## [0.7.0] - 2026-12-21
 
 ### Changed
