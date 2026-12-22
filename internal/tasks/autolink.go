@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -266,6 +267,175 @@ func (r *Runner) moveStalePaths(ctx context.Context) AutoLinkStats {
 	}
 
 	return stats
+}
+
+// normalizeUnlinkedPaths renames unlinked files whose on-disk path needs
+// normalization (accented or otherwise unsanitized directory/file names)
+// in place: the relative structure is preserved, each segment is folded
+// (see library.NormalizedPath), and the DB row path is updated to match.
+// Files auto-link could not resolve (no usable MBID, track not imported)
+// are invisible to both other passes, so without this they would keep
+// non-normalized names forever. Linked files are never touched here —
+// the heal pass above moves them to their canonical destination. Moves
+// are no-replace (an occupied destination skips the file, source
+// untouched) and emptied legacy folders are swept like link moves.
+func (r *Runner) normalizeUnlinkedPaths(ctx context.Context) AutoLinkStats {
+	var stats AutoLinkStats
+	workers := r.autolinkWorkersOrDefault()
+
+	const batch = 200
+	var afterID int64
+	for {
+		select {
+		case <-ctx.Done():
+			return stats
+		default:
+		}
+		rows, err := r.st.ListUnlinkedPathCandidates(ctx, afterID, batch)
+		if err != nil {
+			r.log.Warnf("scan normalize list candidates: %s", apperrors.LogDetail(err))
+			return stats
+		}
+		if len(rows) == 0 {
+			break
+		}
+		afterID = rows[len(rows)-1].ID
+		candidates := make([]store.UnlinkedPathCandidate, 0, len(rows))
+		for _, row := range rows {
+			if library.NeedsNormalization(row.RootPath, row.Path) {
+				candidates = append(candidates, row)
+			}
+		}
+		if len(candidates) > 0 {
+			outs := make([]normalizeOutcome, len(candidates))
+			idxs := make([]int, len(candidates))
+			for i := range idxs {
+				idxs[i] = i
+			}
+			parallelEach(ctx, idxs, workers, func(ctx context.Context, i int) {
+				outs[i] = r.normalizeOnePath(ctx, candidates[i])
+			})
+			for _, o := range outs {
+				if !o.done {
+					continue
+				}
+				stats.Checked++
+				switch {
+				case o.conflict:
+					stats.SkippedConflict++
+					r.log.Warnf("scan normalize file=%d skipped: destination occupied", o.id)
+				case o.err != nil:
+					r.log.Warnf("scan normalize file=%d: %s", o.id, apperrors.LogDetail(o.err))
+				case o.moved:
+					stats.Moved++
+					r.log.Infof("scan normalize file=%d moved=%t", o.id, true)
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return stats
+		default:
+		}
+		if len(rows) < batch {
+			break
+		}
+	}
+
+	return stats
+}
+
+// normalizeOutcome is one normalizeOnePath result folded into pass stats
+// sequentially by the caller (workers never log or touch shared stats).
+// done=false marks a slot that never started (mid-feed cancel).
+type normalizeOutcome struct {
+	done            bool
+	id              int64
+	moved, conflict bool
+	err             error
+}
+
+// normalizeOnePath renames one unlinked file to its normalized in-place
+// destination under the per-file and per-destination locks, then records
+// the new path. The row is re-read under the file lock so a concurrent
+// link/refresh that already moved or linked it wins and this becomes a
+// no-op. A DB update failure after the move rolls the file back.
+func (r *Runner) normalizeOnePath(ctx context.Context, c store.UnlinkedPathCandidate) (o normalizeOutcome) {
+	o.done = true
+	o.id = c.ID
+
+	unlockFile, err := LockFileOp(ctx, c.ID)
+	if err != nil {
+		o.err = fmt.Errorf("normalize file=%d wait for file lock: %w", c.ID, err)
+		return o
+	}
+	defer unlockFile()
+
+	fresh, err := r.st.GetFile(ctx, c.ID, false)
+	if err != nil {
+		o.err = fmt.Errorf("normalize file=%d load: %w", c.ID, err)
+		return o
+	}
+	if fresh.TrackID != nil {
+		return o // linked meanwhile; the link/heal pipeline owns its path
+	}
+	root, err := r.st.GetRoot(ctx, fresh.RootID)
+	if err != nil {
+		o.err = fmt.Errorf("normalize file=%d load root: %w", c.ID, err)
+		return o
+	}
+	dst, changed := library.NormalizedPath(root.Path, fresh.Path)
+	if !changed {
+		return o
+	}
+
+	unlockDst, err := dstOpLocks.Lock(ctx, filepath.Clean(dst))
+	if err != nil {
+		o.err = fmt.Errorf("normalize file=%d wait for destination lock: %w", c.ID, err)
+		return o
+	}
+	defer unlockDst()
+
+	if err := moveFileNoReplace(ctx, "normalize", c.ID, "", fresh.Path, dst); err != nil {
+		if apperrors.Is(err, apperrors.ErrAlreadyExists) {
+			o.conflict = true
+		} else {
+			o.err = err
+		}
+		return o
+	}
+	fi, err := os.Stat(dst)
+	if err != nil {
+		if rbErr := moveFileNoReplace(ctx, "normalize-rollback", c.ID, "", dst, fresh.Path); rbErr != nil {
+			o.err = apperrors.Wrap(
+				apperrors.ErrInternal,
+				fmt.Errorf("normalize file=%d stat: %w; rollback %q -> %q: %w", c.ID, err, dst, fresh.Path, rbErr),
+			)
+			return o
+		}
+		o.err = fmt.Errorf("normalize file=%d stat: %w", c.ID, err)
+		return o
+	}
+	if err := r.st.UpdateFilePath(ctx, c.ID, dst, fi.Size(), fi.ModTime().UnixNano()); err != nil {
+		if rbErr := moveFileNoReplace(ctx, "normalize-rollback", c.ID, "", dst, fresh.Path); rbErr != nil {
+			o.err = apperrors.Wrap(
+				apperrors.ErrInternal,
+				fmt.Errorf("normalize file=%d save: %w; rollback %q -> %q: %w", c.ID, err, dst, fresh.Path, rbErr),
+			)
+			return o
+		}
+		if apperrors.Is(err, apperrors.ErrAlreadyExists) {
+			o.conflict = true
+		} else {
+			o.err = err
+		}
+		return o
+	}
+	if err := removeEmptyParentsUpTo(root.Path, fresh.Path); err != nil {
+		moveLog.Warnf("normalize file=%d remove empty parents of %q: %v", c.ID, fresh.Path, err)
+	}
+	o.moved = true
+	return o
 }
 
 // linkBatchSerial links one page of candidates one file at a time.

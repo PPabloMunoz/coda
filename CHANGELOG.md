@@ -25,6 +25,10 @@ before upgrading and back up your database (see
   one rewrite of every affected file on the first scan (raise
   `scan_timeout` on very large libraries), and rescan Navidrome afterwards
   so it drops the old paths.
+- The same scan also normalizes unlinked files in place (structure kept,
+  names folded, database path updated), so files Coda cannot auto-link yet
+  no longer keep accented folders. Only tracked audio files move;
+  sidecars stay put.
 
 ## [0.8.0] - 2026-12-22
 

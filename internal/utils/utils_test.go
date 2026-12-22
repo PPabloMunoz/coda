@@ -2,6 +2,7 @@ package utils
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"unicode/utf8"
 )
@@ -102,6 +103,25 @@ func TestSanitizeSegment(t *testing.T) {
 				t.Errorf("SanitizeSegment(%q) = %q, want %q", tt.in, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestNormalizeSegmentNoCap(t *testing.T) {
+	// Folding/sanitizing applies, but existing on-disk segments are never
+	// re-truncated: a canonical filename (prefix + capped title + ext)
+	// legitimately exceeds 100 bytes.
+	long := ""
+	for range 150 {
+		long += "á"
+	}
+	if got := NormalizeSegment(long); len(got) != 150 || got != strings.Repeat("a", 150) {
+		t.Errorf("NormalizeSegment(150 accented) = %d bytes %q…, want 150 folded a's", len(got), got[:10])
+	}
+	if got := NormalizeSegment("01_Come_Together.mp3"); got != "01_Come_Together.mp3" {
+		t.Errorf("NormalizeSegment(canonical filename) = %q, want unchanged", got)
+	}
+	if got := NormalizeSegment("CON"); got != "CON_" {
+		t.Errorf("NormalizeSegment(reserved) = %q, want CON_", got)
 	}
 }
 

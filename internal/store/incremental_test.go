@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	apperrors "github.com/ppablomunoz/coda/internal/errors"
 	"github.com/ppablomunoz/coda/internal/tags"
 	"github.com/ppablomunoz/coda/internal/utils"
 )
@@ -229,6 +230,80 @@ func TestListLinkedPathCandidates(t *testing.T) {
 	}
 	if len(cands) != 0 {
 		t.Errorf("candidates after cursor = %+v, want none", cands)
+	}
+}
+
+// TestUnlinkedPathCandidatesAndUpdateFilePath covers the normalize pass
+// store surface: unlinked paging excludes linked rows, UpdateFilePath
+// records a rename (keeping the row unlinked), and a path clash is
+// ErrAlreadyExists.
+func TestUnlinkedPathCandidatesAndUpdateFilePath(t *testing.T) {
+	root := t.TempDir()
+	st := newTestStore(t, root)
+
+	prev := syncReadTags
+	stubSyncProperties(t)
+	syncReadTags = func(_ context.Context, path string) (*tags.Snapshot, error) {
+		return &tags.Snapshot{MBReleaseTrackID: testTrackID}, nil
+	}
+	defer func() { syncReadTags = prev }()
+
+	_ = st.CreateArtist(ctx(), Artist{ID: testArtistID, Name: "Test Artist"})
+	if err := st.SaveDiscography(ctx(), []FullReleaseParams{testRelease(testTrackID, testRelID, testGroupID)}); err != nil {
+		t.Fatalf("SaveDiscography = %v", err)
+	}
+
+	legacy := ScannedFile{LibraryRoot: root, Path: root + "/Sofía/Canción.wav", SizeBytes: 100, MtimeNs: 1000, FormatHint: "wav"}
+	other := ScannedFile{LibraryRoot: root, Path: root + "/other.wav", SizeBytes: 100, MtimeNs: 1000, FormatHint: "wav"}
+	if _, err := st.SyncLocalFiles(ctx(), []ScannedFile{legacy, other}, "2024-06-01 00:00:00", SyncOptions{}); err != nil {
+		t.Fatalf("SyncLocalFiles = %v", err)
+	}
+	files, _, err := st.ListFiles(ctx(), FileListOptions{PageOptions: PageOptions{Limit: 100}})
+	if err != nil {
+		t.Fatalf("ListFiles = %v", err)
+	}
+	ids := map[string]int64{}
+	for _, f := range files {
+		ids[f.Path] = f.ID
+	}
+	if ids[legacy.Path] == 0 || ids[other.Path] == 0 {
+		t.Fatalf("seeded ids = %v, want both files", ids)
+	}
+	// Link the other file: it must leave the unlinked candidate set.
+	if err := st.Link(ctx(), ids[other.Path], testTrackID, other.Path, other.SizeBytes, other.MtimeNs); err != nil {
+		t.Fatalf("Link = %v", err)
+	}
+
+	cands, err := st.ListUnlinkedPathCandidates(ctx(), 0, 100)
+	if err != nil {
+		t.Fatalf("ListUnlinkedPathCandidates = %v", err)
+	}
+	if len(cands) != 1 || cands[0].ID != ids[legacy.Path] || cands[0].RootPath != root || cands[0].Path != legacy.Path {
+		t.Fatalf("candidates = %+v, want only the unlinked legacy row", cands)
+	}
+
+	// Renaming onto the linked file's path clashes.
+	err = st.UpdateFilePath(ctx(), ids[legacy.Path], other.Path, legacy.SizeBytes, legacy.MtimeNs)
+	if !apperrors.Is(err, apperrors.ErrAlreadyExists) {
+		t.Fatalf("UpdateFilePath clash = %v, want ALREADY_EXISTS", err)
+	}
+
+	renamed := root + "/Sofia/Cancion.wav"
+	if err := st.UpdateFilePath(ctx(), ids[legacy.Path], renamed, legacy.SizeBytes, legacy.MtimeNs+5); err != nil {
+		t.Fatalf("UpdateFilePath = %v", err)
+	}
+	row, err := st.GetFile(ctx(), ids[legacy.Path], false)
+	if err != nil {
+		t.Fatalf("GetFile after rename = %v", err)
+	}
+	if row.Path != renamed {
+		t.Errorf("row path = %q, want %q", row.Path, renamed)
+	}
+	if row.TrackID != nil {
+		t.Errorf("row track = %q, want still unlinked", *row.TrackID)
+	}
+	if row.MtimeNs != legacy.MtimeNs+5 {
+		t.Errorf("row mtime = %d, want %d", row.MtimeNs, legacy.MtimeNs+5)
 	}
 }
 

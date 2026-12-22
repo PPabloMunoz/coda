@@ -409,7 +409,12 @@ folders when the move leaves them empty (never your root).
 
 Files linked before this folding existed sit in accented folders; the next
 scan heals them to their canonical folded path (move + tag rewrite), then
-re-scan Navidrome so it drops the old paths. The first such scan rewrites
+re-scan Navidrome so it drops the old paths. Unlinked files (no resolvable
+MusicBrainz ID in their tags) are renamed in place on scan instead: the
+folder structure is kept and each directory/file name is folded, with the
+database path updated to match. Only tracked audio files move — sidecars
+and other non-audio files stay where they are (and keep their folder from
+being swept). The first such scan rewrites
 every affected file once, so very large libraries may want a larger
 `scan_timeout`. Stale paths the sanitizer would not change (e.g. a
 credited-spelling folder from before the canonical-artist rule) still heal

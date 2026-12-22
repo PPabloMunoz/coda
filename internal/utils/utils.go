@@ -70,6 +70,15 @@ func SanitizeSegment(s string) string {
 	return sanitizeSegment(s, 100)
 }
 
+// NormalizeSegment applies the same folding/sanitizing as SanitizeSegment
+// but without the 100-byte cap, for comparing or renaming segments that
+// already exist on disk: a canonical filename segment (track prefix +
+// 100-byte-capped title + extension) is legitimately longer than 100
+// bytes and must not be re-truncated.
+func NormalizeSegment(s string) string {
+	return sanitizeSegment(s, 0)
+}
+
 func sanitizeSegment(s string, maxBytes int) string {
 	s = strings.TrimSpace(s)
 	if s == "" {

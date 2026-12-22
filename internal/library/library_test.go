@@ -412,4 +412,33 @@ func TestNeedsNormalization(t *testing.T) {
 	if NeedsNormalization(accentedRoot, plain) {
 		t.Errorf("NeedsNormalization with accented root = true, want false for plain segments")
 	}
+
+	// A canonical filename segment (track prefix + 100-byte title + ext)
+	// exceeds the 100-byte segment cap but is already normalized.
+	longTitle := filepath.Join(root, "A", "B", "01_"+strings.Repeat("a", 100)+".mp3")
+	if NeedsNormalization(root, longTitle) {
+		t.Errorf("NeedsNormalization(long canonical filename) = true, want false (no re-truncation)")
+	}
+}
+
+func TestNormalizedPath(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "music")
+
+	got, changed := NormalizedPath(root, filepath.Join(root, "Sofía_Cámara", "Canción", "El Niño.wav"))
+	want := filepath.Join(root, "Sofia_Camara", "Cancion", "El_Nino.wav")
+	if !changed || got != want {
+		t.Errorf("NormalizedPath(accented) = %q, %t; want %q, true", got, changed, want)
+	}
+
+	plain := filepath.Join(root, "A_B", "C_D", "01_E_F.mp3")
+	got, changed = NormalizedPath(root, plain)
+	if changed || got != plain {
+		t.Errorf("NormalizedPath(plain) = %q, %t; want unchanged, false", got, changed)
+	}
+
+	outside := filepath.Join(t.TempDir(), "Sofía", "song.mp3")
+	got, changed = NormalizedPath(root, outside)
+	if changed || got != outside {
+		t.Errorf("NormalizedPath(outside) = %q, %t; want unchanged, false", got, changed)
+	}
 }

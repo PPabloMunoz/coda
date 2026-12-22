@@ -493,6 +493,16 @@ type LinkedPathCandidate struct {
 	Path     string
 }
 
+// UnlinkedPathCandidate is one unlinked row the scan's normalize pass pages
+// over: root/on-disk paths only (there is no track to resolve), so the
+// runner can prefilter which rows sit at a non-normalized path and rename
+// them in place. Files under inactive roots are excluded.
+type UnlinkedPathCandidate struct {
+	ID       int64
+	RootPath string
+	Path     string
+}
+
 // UnlinkedFile is one row selected for the targeted unlinked-files rescan:
 // its root path plus the on-disk path/format the runner re-stats and
 // re-reads. Files under inactive roots are excluded.
@@ -1280,6 +1290,113 @@ func (st *Store) ListLinkedPathCandidates(ctx context.Context, afterID int64, li
 		)
 	}
 	return out, nil
+}
+
+// ListUnlinkedPathCandidates pages unlinked files under active roots by
+// id. The scan's normalize pass prefilters these by path and renames
+// matches in place; most rows are already normalized.
+func (st *Store) ListUnlinkedPathCandidates(ctx context.Context, afterID int64, limit int) ([]UnlinkedPathCandidate, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	rows, err := st.db.QueryContext(ctx, `
+		SELECT lf.id, r.path, lf.path
+		FROM local_files lf
+		JOIN roots r ON r.id = lf.root_id
+		WHERE r.active = 1
+		  AND lf.track_id IS NULL
+		  AND lf.id > ?
+		ORDER BY lf.id LIMIT ?`,
+		afterID, limit,
+	)
+	if err != nil {
+		return nil, apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("query unlinked path candidates: %w", err),
+		)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []UnlinkedPathCandidate{}
+	for rows.Next() {
+		var c UnlinkedPathCandidate
+		if err := rows.Scan(&c.ID, &c.RootPath, &c.Path); err != nil {
+			return nil, apperrors.Wrap(
+				apperrors.ErrInternal,
+				fmt.Errorf("scan unlinked path candidate: %w", err),
+			)
+		}
+		out = append(out, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("reading unlinked path candidates: %w", err),
+		)
+	}
+	return out, nil
+}
+
+// UpdateFilePath records a pure rename for an unlinked file: the caller has
+// already moved the file on disk, so newPath/sizeBytes/mtimeNs describe the
+// file AFTER the rename. Tag evidence is preserved (content unchanged).
+// A path already tracked for another file is ErrAlreadyExists; a missing
+// or hidden (inactive root) file is ErrNotFound.
+func (st *Store) UpdateFilePath(ctx context.Context,
+	fileID int64, newPath string, sizeBytes, mtimeNs int64,
+) error {
+	if strings.TrimSpace(newPath) == "" {
+		return apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("update file path: empty path"),
+		)
+	}
+
+	var oldPath string
+	if err := st.db.QueryRowContext(ctx,
+		"SELECT path FROM local_files WHERE id = ? AND "+activeRootCond,
+		fileID).Scan(&oldPath); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return apperrors.ErrNotFound
+		}
+		return apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("get file: %w", err),
+		)
+	}
+
+	if newPath != oldPath {
+		var clash int64
+		if err := st.db.QueryRowContext(ctx,
+			"SELECT id FROM local_files WHERE path = ? AND id != ?",
+			newPath, fileID).Scan(&clash); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return apperrors.Wrap(
+				apperrors.ErrInternal,
+				fmt.Errorf("check path conflict: %w", err),
+			)
+		} else if err == nil {
+			return apperrors.ErrAlreadyExists
+		}
+	}
+
+	res, err := st.db.ExecContext(ctx, `
+		UPDATE local_files
+		SET path = ?, size_bytes = ?, mtime_ns = ?
+		WHERE id = ?`,
+		newPath, sizeBytes, mtimeNs, fileID,
+	)
+	if err != nil {
+		if isUniqueViolation(err) {
+			return apperrors.ErrAlreadyExists
+		}
+		return apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("update local_file path: %w", err),
+		)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return apperrors.ErrNotFound
+	}
+	return nil
 }
 
 // GetRoot returns the library root row for id, or ErrNotFound.

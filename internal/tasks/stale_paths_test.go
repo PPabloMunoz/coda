@@ -36,9 +36,9 @@ func seedHealRelease(t *testing.T, st *store.Store, groupID, relID, trackID, rec
 	}
 }
 
-// syncAndLinkAtPath syncs the wav at path and DB-links it to trackID at that
-// exact (legacy) path, simulating a link made under the pre-fold naming.
-func syncAndLinkAtPath(t *testing.T, st *store.Store, root, path, trackID string) int64 {
+// syncAtPath writes a wav at path, syncs it into the store unlinked, and
+// returns its row id plus stat.
+func syncAtPath(t *testing.T, st *store.Store, root, path string) (int64, os.FileInfo) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatalf("mkdir legacy dir = %v", err)
@@ -60,14 +60,22 @@ func syncAndLinkAtPath(t *testing.T, st *store.Store, root, path, trackID string
 	}
 	for _, f := range files {
 		if f.Path == path {
-			if err := st.Link(context.Background(), f.ID, trackID, path, fi.Size(), fi.ModTime().UnixNano()); err != nil {
-				t.Fatalf("Link = %v", err)
-			}
-			return f.ID
+			return f.ID, fi
 		}
 	}
 	t.Fatalf("synced file %q not found", path)
-	return 0
+	return 0, nil
+}
+
+// syncAndLinkAtPath syncs the wav at path and DB-links it to trackID at that
+// exact (legacy) path, simulating a link made under the pre-fold naming.
+func syncAndLinkAtPath(t *testing.T, st *store.Store, root, path, trackID string) int64 {
+	t.Helper()
+	id, fi := syncAtPath(t, st, root, path)
+	if err := st.Link(context.Background(), id, trackID, path, fi.Size(), fi.ModTime().UnixNano()); err != nil {
+		t.Fatalf("Link = %v", err)
+	}
+	return id
 }
 
 func TestMoveStalePathsHealsAccentedLinkedFile(t *testing.T) {
@@ -252,4 +260,90 @@ func TestRemoveEmptyParentsUpTo(t *testing.T) {
 			t.Errorf("outside dir removed (err=%v), want kept", err)
 		}
 	})
+}
+
+func TestNormalizeUnlinkedPathsRenamesInPlace(t *testing.T) {
+	root := t.TempDir()
+	r, st := newEmbedRunner(t, root)
+	ctx := context.Background()
+
+	// Unlinked files in a legacy accented tree (structure preserved, names
+	// folded), including one whose own filename is already plain.
+	legacyDir := filepath.Join(root, "Música", "Álbum")
+	legacyA := filepath.Join(legacyDir, "El Niño.wav")
+	legacyB := filepath.Join(legacyDir, "plain.wav")
+	idA, _ := syncAtPath(t, st, root, legacyA)
+	idB, _ := syncAtPath(t, st, root, legacyB)
+
+	// A linked file at an accented path is the heal pass's job, not this
+	// one's: it must stay put here.
+	if err := st.CreateArtist(ctx, store.Artist{ID: healArtistID, Name: "Sofía Cámara"}); err != nil {
+		t.Fatalf("CreateArtist = %v", err)
+	}
+	seedHealRelease(t, st, healGroupID, healRelID, healTrackID, healRecID, "Canción", "El Niño")
+	linkedLegacy := filepath.Join(root, "Sofía_Cámara", "Canción", "01_El_Niño.wav")
+	linkedID := syncAndLinkAtPath(t, st, root, linkedLegacy, healTrackID)
+
+	got := r.normalizeUnlinkedPaths(ctx)
+	if got.Checked != 2 || got.Moved != 2 || got.SkippedConflict != 0 {
+		t.Fatalf("normalizeUnlinkedPaths = %+v, want checked=2 moved=2 skipped=0", got)
+	}
+
+	wantA := filepath.Join(root, "Musica", "Album", "El_Nino.wav")
+	wantB := filepath.Join(root, "Musica", "Album", "plain.wav")
+	for id, want := range map[int64]string{idA: wantA, idB: wantB} {
+		row := fileIDRow(t, st, id)
+		if row.Path != want {
+			t.Errorf("row %d path = %q, want normalized %q", id, row.Path, want)
+		}
+		if row.TrackID != nil {
+			t.Errorf("row %d track = %q, want still unlinked", id, *row.TrackID)
+		}
+		if _, err := os.Stat(want); err != nil {
+			t.Errorf("normalized file missing at %q: %v", want, err)
+		}
+	}
+	if _, err := os.Stat(legacyDir); !os.IsNotExist(err) {
+		t.Errorf("legacy album dir still present (err=%v), want removed", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "Música")); !os.IsNotExist(err) {
+		t.Errorf("legacy artist dir still present (err=%v), want removed", err)
+	}
+
+	// The linked file was not this pass's business.
+	if row := fileIDRow(t, st, linkedID); row.Path != linkedLegacy {
+		t.Errorf("linked row path = %q, want untouched legacy %q", row.Path, linkedLegacy)
+	}
+
+	// Settled: a second pass finds nothing to normalize.
+	if got := r.normalizeUnlinkedPaths(ctx); got.Checked != 0 || got.Moved != 0 {
+		t.Errorf("second normalizeUnlinkedPaths = %+v, want all zero", got)
+	}
+}
+
+func TestNormalizeUnlinkedPathsCollisionSkipped(t *testing.T) {
+	root := t.TempDir()
+	r, st := newEmbedRunner(t, root)
+	ctx := context.Background()
+
+	// The plain-named file already occupies the folded destination, so the
+	// accented one cannot move (no-replace) and stays untouched.
+	plain := filepath.Join(root, "Album", "El_Nino.wav")
+	accented := filepath.Join(root, "Album", "El Niño.wav")
+	plainID, _ := syncAtPath(t, st, root, plain)
+	accentedID, _ := syncAtPath(t, st, root, accented)
+
+	got := r.normalizeUnlinkedPaths(ctx)
+	if got.Checked != 1 || got.Moved != 0 || got.SkippedConflict != 1 {
+		t.Fatalf("normalizeUnlinkedPaths = %+v, want checked=1 moved=0 skipped=1", got)
+	}
+	if row := fileIDRow(t, st, accentedID); row.Path != accented {
+		t.Errorf("blocked row path = %q, want untouched %q", row.Path, accented)
+	}
+	if _, err := os.Stat(accented); err != nil {
+		t.Errorf("blocked file missing at %q: %v", accented, err)
+	}
+	if row := fileIDRow(t, st, plainID); row.Path != plain {
+		t.Errorf("occupant row path = %q, want %q", row.Path, plain)
+	}
 }
