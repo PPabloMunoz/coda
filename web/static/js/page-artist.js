@@ -7,7 +7,7 @@ import {
   creditName,
   mbUrl,
 } from './api.js';
-import { hydrateReleaseLine, isGroupActive, releaseGroupCard, releaseGroupToggleButton } from './cards.js';
+import { hydrateReleaseLine, isGroupActive, progressColor, releaseGroupCard, releaseGroupToggleButton } from './cards.js';
 import {
   coverSourceBadge,
   coverSourceText,
@@ -729,8 +729,7 @@ function initArtistPage() {
     const percent =
       total > 0 ? Math.round((linkedCount / total) * 100) : 0;
     linkedFill.style.width = `${percent}%`;
-    linkedBar.dataset.state =
-      percent >= 100 ? 'complete' : percent > 0 ? 'partial' : 'empty';
+    linkedBar.style.setProperty('--progress-color', progressColor(percent));
     linkedBar.setAttribute('aria-valuenow', String(percent));
     linkedBar.title =
       total > 0 ? `${linkedCount} of ${plural(total, 'track')} linked` : '';

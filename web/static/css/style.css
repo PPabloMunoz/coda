@@ -919,8 +919,8 @@ select {
 
 .artist-card__stats {
 	display: flex;
-	align-items: center;
-	gap: 0.55rem;
+	flex-direction: column;
+	gap: 0.35rem;
 	margin-top: 0.5rem;
 	color: var(--muted);
 	font-size: 0.69rem;
@@ -933,7 +933,9 @@ select {
 }
 
 .artist-card__bar {
-	flex: 1;
+	display: block;
+	flex: none;
+	width: 100%;
 	height: 4px;
 	overflow: hidden;
 	border-radius: 0;
@@ -1008,7 +1010,8 @@ select {
 	text-decoration: none;
 	transition:
 		border-color 180ms var(--ease-out),
-		background-color 180ms var(--ease-out);
+		background-color 180ms var(--ease-out),
+		transform 180ms var(--ease-out);
 }
 
 /* Completeness tint: a flat side key instead of a glow wash. */
@@ -1051,6 +1054,17 @@ select {
 	}
 }
 
+/* Subtle hover scale; pressing dips from the scaled size. */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+	.rg-card:hover {
+		transform: scale(1.02);
+	}
+
+	.rg-card:active {
+		transform: scale(0.99);
+	}
+}
+
 .rg-card__art,
 .rg-card > .skeleton--cover {
 	width: 100%;
@@ -1059,36 +1073,9 @@ select {
 	transition: filter 180ms var(--ease-out);
 }
 
-/* Completeness: empty releases recede so linked ones scan first. */
-.rg-card.is-missing {
-	opacity: 0.55;
-}
-
-.rg-card.is-missing .rg-card__art {
-	filter: saturate(0.5);
-}
-
-.rg-card.is-missing:focus-within {
-	opacity: 1;
-}
-
-.rg-card.is-missing:focus-within .rg-card__art {
-	filter: none;
-}
-
-@media (hover: hover) and (pointer: fine) {
-	.rg-card.is-missing:hover {
-		opacity: 1;
-	}
-
-	.rg-card.is-missing:hover .rg-card__art {
-		filter: none;
-	}
-}
-
 /* Skipped: deactivated groups stay gray and dimmed, even on hover/focus.
    No red/orange/green side key or dot — gray only. Placed after the
-   .is-missing rules so it wins on cards carrying both classes. */
+   completeness side-key rules so it wins on cards carrying both classes. */
 .rg-card.is-inactive {
 	opacity: 0.45;
 }
@@ -1267,6 +1254,26 @@ select {
 .rg-card__release.is-loading::before {
 	background: var(--faint);
 	animation: pulse 1.2s ease-in-out infinite;
+}
+
+/* Artist page only: the completeness side bar and dot interpolate
+   red -> green by the group's linked percentage (--progress-color set
+   inline by cards.js, with the special --danger/--ok colors at exactly
+   0%/100%). The categorical colors above remain the fallback when the
+   variable is unset (e.g. no saved release yet). */
+[data-page='artist'] .rg-card.is-complete::before,
+[data-page='artist'] .rg-card__release.is-complete::before {
+	background: var(--progress-color, var(--ok));
+}
+
+[data-page='artist'] .rg-card.is-partial::before,
+[data-page='artist'] .rg-card__release.is-partial::before {
+	background: var(--progress-color, var(--warning));
+}
+
+[data-page='artist'] .rg-card.is-missing::before,
+[data-page='artist'] .rg-card__release.is-missing::before {
+	background: var(--progress-color, var(--danger));
 }
 
 .legend {
@@ -3534,21 +3541,16 @@ dialog[open] {
 	background: var(--panel-2);
 }
 
+/* Fill color interpolates red -> green by linked percentage
+   (--progress-color set inline by page JS; special endpoint colors
+   at exactly 0% and 100%). */
 .linked-bar__fill {
 	display: block;
 	height: 100%;
 	width: 0;
 	border-radius: inherit;
-	background: var(--line-strong);
+	background: var(--progress-color, var(--line-strong));
 	transition: width 240ms var(--ease-out);
-}
-
-.linked-bar[data-state='complete'] .linked-bar__fill {
-	background: var(--ok);
-}
-
-.linked-bar[data-state='partial'] .linked-bar__fill {
-	background: var(--warning);
 }
 
 /* ---------- hero media overlay (upload/remove on hover) ---------- */

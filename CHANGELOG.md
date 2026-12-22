@@ -17,6 +17,17 @@ before upgrading and back up your database (see
   credited name (tags still carry the full credit). Files already linked
   into a credited-name folder move on the next Refresh tags for their
   release-group/artist; unlinked files are untouched as before.
+- Artist cards now show the linked/total progress bar on its own row below
+  the track count instead of beside it.
+- On the artist page, the overall linked-tracks bar and each release-group
+  card's completeness bar/dot now interpolate from red to green by linked
+  percentage, with the special red/green palette colors at exactly 0%
+  (no songs linked) and 100% (all songs linked).
+- Incomplete release-group cards (no linked songs) no longer render at
+  reduced opacity/desaturation; they stay at full strength like partial
+  and complete cards. Skipped groups keep their dimmed gray treatment.
+- Release-group cards scale up subtly on hover (and dip slightly when
+  pressed), except under reduced-motion preferences.
 
 ## [0.7.0] - 2026-12-21
 
