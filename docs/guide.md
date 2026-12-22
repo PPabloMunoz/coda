@@ -388,8 +388,11 @@ scan (`scan_timeout`), 30 min for a discography import.
 
 Linked files move to `<root>/<Artist>/<Album>/NN_Title.ext`
 (`DD-TT_Title.ext` when the release has multiple discs). The artist folder
-is the first artist of the release-group credit (falling back to release,
-then track credit); tags keep the full credit. Names are sanitized:
+is the canonical MusicBrainz name of the first artist of the release-group
+credit (falling back to release, then track credit) — not the per-release
+credited spelling, so one artist MBID maps to one folder even when releases
+credit variants (e.g. "Anuel AA" vs "Anuel"); tags keep the full credit.
+Names are sanitized:
 `/`/`\` and `:*?"<>|`/controls become `_`, spaces become `_`, leading/
 trailing dots/underscores trimmed, repeats collapsed, Windows reserved
 device names (`CON`, `COM1`, …) gain a trailing `_`, segments capped at
