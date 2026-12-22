@@ -17,6 +17,8 @@ before upgrading and back up your database (see
   credited name (tags still carry the full credit). Files already linked
   into a credited-name folder move on the next Refresh tags for their
   release-group/artist; unlinked files are untouched as before.
+- Artist cards now show the linked/total progress bar on its own row below
+  the track count instead of beside it.
 
 ## [0.7.0] - 2026-12-21
 
