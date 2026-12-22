@@ -9,14 +9,10 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
-### Fixed
+## [0.8.0] - 2026-12-22
 
-- Linked files no longer split one artist across folders when releases
-  credit variant spellings (e.g. "Anuel AA" vs "Anuel"): the artist folder
-  now uses the canonical MusicBrainz artist name instead of the per-release
-  credited name (tags still carry the full credit). Files already linked
-  into a credited-name folder move on the next Refresh tags for their
-  release-group/artist; unlinked files are untouched as before.
+### Changed
+
 - Artist cards now show the linked/total progress bar on its own row below
   the track count instead of beside it.
 - On the artist page, the overall linked-tracks bar and each release-group
@@ -28,6 +24,15 @@ before upgrading and back up your database (see
   and complete cards. Skipped groups keep their dimmed gray treatment.
 - Release-group cards scale up subtly on hover (and dip slightly when
   pressed), except under reduced-motion preferences.
+
+### Fixed
+
+- Linked files no longer split one artist across folders when releases
+  credit variant spellings (e.g. "Anuel AA" vs "Anuel"): the artist folder
+  now uses the canonical MusicBrainz artist name instead of the per-release
+  credited name (tags still carry the full credit). Files already linked
+  into a credited-name folder move on the next Refresh tags for their
+  release-group/artist; unlinked files are untouched as before.
 
 ## [0.7.0] - 2026-12-21
 
