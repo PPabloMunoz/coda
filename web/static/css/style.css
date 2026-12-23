@@ -910,13 +910,6 @@ select {
 	overflow: visible;
 }
 
-.artist-card__meta {
-	margin-top: 0.25rem;
-	color: var(--muted);
-	font-size: 0.76rem;
-	overflow-wrap: anywhere;
-}
-
 .artist-card__stats {
 	display: flex;
 	flex-direction: column;
@@ -3468,10 +3461,6 @@ dialog[open] {
 
 .lib-grid .artist-card__name {
 	font-size: 0.92rem;
-}
-
-.lib-grid .artist-card__meta {
-	font-size: 0.74rem;
 }
 
 /* ---------- artist page ---------- */
