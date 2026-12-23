@@ -9,6 +9,15 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-23
+
+### Changed
+
+- Artist cards on the artists page no longer show the MusicBrainz
+  disambiguation subtitle under the artist name; each card now shows just
+  the name, the linked/total song count, and the progress bar. Filtering
+  by disambiguation on the page still works.
+
 ## [0.8.1] - 2026-12-22
 
 ### Changed
