@@ -30,9 +30,6 @@ export function artistCard(artist) {
 
   const body = el('div', 'artist-card__body');
   body.append(el('h2', 'artist-card__name', artist.name));
-  if (artist.disambiguation) {
-    body.append(el('p', 'artist-card__meta', artist.disambiguation));
-  }
 
   if (artist.stats) {
     const total = artist.stats.track_count;
