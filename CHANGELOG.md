@@ -9,6 +9,8 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-27
+
 ### Changed
 
 - Web UI cleanup: removed eyebrow labels, boxed metadata chips, colored
