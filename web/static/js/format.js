@@ -18,6 +18,10 @@ export function extension(path) {
   return dot > 0 ? name.slice(dot + 1).toUpperCase() : 'FILE';
 }
 
+export function formatNumber(value) {
+  return new Intl.NumberFormat(undefined).format(value);
+}
+
 export function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];

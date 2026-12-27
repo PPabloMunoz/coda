@@ -257,7 +257,7 @@ function initArtistsPage() {
       main.append(el('span', 'pick__title', item.name));
       const meta = [item.disambiguation, item.type, item.country]
         .filter(Boolean)
-        .join(' · ');
+        .join(', ');
       if (meta) main.append(el('span', 'pick__meta', meta));
 
       const mbLink = mbLogoLink(
@@ -266,7 +266,7 @@ function initArtistsPage() {
         `Open ${item.name} on MusicBrainz`,
       );
 
-      const add = el('button', 'btn btn--sm btn--primary', 'Add');
+      const add = el('button', 'btn btn--sm btn--secondary', 'Add');
       add.type = 'button';
       add.addEventListener('click', () => {
         void addArtistById(item.id, item.name, add);
@@ -308,7 +308,7 @@ function initArtistsPage() {
     } finally {
       if (token === artistSearchToken) {
         artistSearchButton.disabled = false;
-        artistSearchButton.textContent = 'Search';
+        artistSearchButton.textContent = 'Search MusicBrainz';
       }
     }
   }
@@ -384,7 +384,7 @@ function initArtistsPage() {
     form.reset();
     artistSearchInput.value = '';
     artistSearchButton.disabled = false;
-    artistSearchButton.textContent = 'Search';
+    artistSearchButton.textContent = 'Search MusicBrainz';
     clear(artistResults);
     artistSearchController?.abort();
     artistSearchToken += 1;

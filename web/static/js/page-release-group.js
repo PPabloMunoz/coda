@@ -37,8 +37,6 @@ import {
   picker,
   setBusy,
   setFormStatus,
-  setSharedArtName,
-  sharedArtName,
   coverArt,
   discArt,
   toast,
@@ -76,7 +74,7 @@ function renderFileCell(track, onLink, onFileOpen) {
   anchor.title = files.map((file) => file.path).join('\n');
   cell.append(anchor);
   if (files.length > 1) {
-    cell.append(el('span', 'chip', `+${files.length - 1}`));
+    cell.append(el('span', 'tag', `+${files.length - 1} more`));
   }
   return cell;
 }
@@ -171,17 +169,12 @@ function initReleaseGroupPage() {
   const trackTotal = byId('track-total');
   const releaseSize = byId('release-size');
   const releaseSizeValue = byId('release-size-value');
-  const releaseSizeSep = byId('release-size-sep');
+
 
   const groupID = new URLSearchParams(location.search).get('id') ?? '';
   // Same-hue tile shown instantly; replaced with the named release on load.
-  {
-    const heroName = groupID ? sharedArtName('group', groupID) : null;
-    if (heroName) {
-      const placeholder = discArt(groupID);
-      setSharedArtName(placeholder, heroName);
-      byId('hero-art').replaceChildren(placeholder);
-    }
+  if (groupID) {
+    byId('hero-art').replaceChildren(discArt(groupID));
   }
 
   const dialog = byId('switch-dialog');
@@ -239,7 +232,7 @@ function initReleaseGroupPage() {
     );
     linkTrackTitle.textContent = track.title;
     linkTrackArtists.replaceChildren(creditFragment(track.credit));
-    linkTrackMeta.textContent = `Disc ${track.disc} · Track ${track.number || track.position}`;
+    linkTrackMeta.textContent = `Disc ${track.disc}, track ${track.number || track.position}`;
     linkSearch.value = '';
     setFormStatus(linkStatus, '');
     clear(linkList);
@@ -286,7 +279,7 @@ function initReleaseGroupPage() {
         el(
           'span',
           'pick__meta',
-          `${dirName(file.path) || '—'} · ${formatBytes(file.size_bytes)}`,
+          `${dirName(file.path) || '—'}, ${formatBytes(file.size_bytes)}`,
         ),
       );
       button.append(art, main, el('span', 'pick__mark', '✓'));
@@ -385,7 +378,7 @@ function initReleaseGroupPage() {
     switchSelectedID = null;
     switchSubmit.disabled = true;
     switchSubmit.textContent = 'Switch release';
-    switchCurrent.textContent = `Current: ${release.title} · ${release.id}`;
+    switchCurrent.textContent = `Current: ${release.title}, ${release.id}`;
     clear(switchList);
     switchList.append(el('div', 'picker__empty', 'Loading releases…'));
     dialog.showModal();
@@ -413,7 +406,7 @@ function initReleaseGroupPage() {
     const counts = [discs, tracks].filter(Boolean).join(', ');
     if (counts) parts.push(counts);
     parts.push(release.id);
-    return parts.join(' · ');
+    return parts.join(', ');
   }
 
   async function loadSwitchReleases() {
@@ -558,7 +551,6 @@ function initReleaseGroupPage() {
   function renderHeroCover() {
     if (!currentGroup || !heroTools) return;
     const art = coverArt('group', currentGroup.id, '', { eager: true });
-    setSharedArtName(art, sharedArtName('group', currentGroup.id));
     heroArt.replaceChildren(art, heroTools.tools, heroTools.source);
     syncCoverSource(art);
     if (heroTools) {
@@ -973,9 +965,6 @@ function initReleaseGroupPage() {
       ),
     );
     if (release) {
-      const separator = el('span', '', '·');
-      separator.setAttribute('aria-hidden', 'true');
-      extLinks.append(separator);
       extLinks.append(
         mbLogoLink(
           mbUrl.release(release.id),
@@ -993,9 +982,6 @@ function initReleaseGroupPage() {
         // A known service host overrides the relation-type label, so a
         // `free streaming` relation at open.spotify.com reads as Spotify.
         const meta = externalLinkMeta(href, entry.type);
-        const dot = el('span', '', '·');
-        dot.setAttribute('aria-hidden', 'true');
-        extLinks.append(dot);
         const anchor = externalLink(href, meta.label, 'ext-link', meta.icon);
         anchor.title = href;
         extLinks.append(anchor);
@@ -1019,7 +1005,6 @@ function initReleaseGroupPage() {
       releaseDate.textContent = '—';
       trackTotal.textContent = '—';
       releaseSize.hidden = true;
-      releaseSizeSep.hidden = true;
       tracksSection.hidden = true;
       noRelease.replaceChildren(
         emptyState(
@@ -1050,10 +1035,8 @@ function initReleaseGroupPage() {
     if (totalBytes > 0) {
       releaseSizeValue.textContent = formatBytes(totalBytes);
       releaseSize.hidden = false;
-      releaseSizeSep.hidden = false;
     } else {
       releaseSize.hidden = true;
-      releaseSizeSep.hidden = true;
     }
     tracksMeta.textContent =
       tracks.length > 0 ? plural(tracks.length, 'track') : '';

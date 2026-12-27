@@ -34,7 +34,7 @@
 	--ease-spring: cubic-bezier(0.23, 1, 0.32, 1);
 	--ease-standard: cubic-bezier(0.23, 1, 0.32, 1);
 	--font-ui:
-		Inter, 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+		system-ui, -apple-system, 'Segoe UI', BlinkMacSystemFont, sans-serif;
 	/* Headings/labels/nav in mono (OpenMono role), system mono stack only. */
 	--font-display:
 		ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
@@ -321,17 +321,6 @@ button {
 }
 
 /* ---------- page header ---------- */
-
-.eyebrow {
-	margin: 0 0 0.45rem;
-	color: var(--faint);
-	font-family: var(--font-mono);
-	font-feature-settings: "calt" 0;
-	font-size: 0.65rem;
-	font-weight: 750;
-	letter-spacing: 0.19em;
-	text-transform: uppercase;
-}
 
 .crumbs {
 	display: flex;
@@ -844,9 +833,7 @@ select {
 	text-decoration: none;
 	transition:
 		border-color 180ms var(--ease-out),
-		background-color 180ms var(--ease-out),
-		transform 180ms var(--ease-out),
-		box-shadow 180ms var(--ease-out);
+		background-color 180ms var(--ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -862,11 +849,6 @@ select {
 	.artist-card:hover .avatar {
 		border-color: var(--line-strong);
 	}
-}
-
-.artist-card:active,
-.rg-card:active {
-	transform: translateY(0) scale(0.99);
 }
 
 .artist-card__cover,
@@ -1003,37 +985,11 @@ select {
 	text-decoration: none;
 	transition:
 		border-color 180ms var(--ease-out),
-		background-color 180ms var(--ease-out),
-		transform 180ms var(--ease-out);
+		background-color 180ms var(--ease-out);
 }
 
-/* Completeness tint: a flat side key instead of a glow wash. */
-.rg-card::before {
-	content: '';
-	position: absolute;
-	top: 0.72rem;
-	bottom: 0.72rem;
-	left: 0;
-	width: 3px;
-	border-radius: 0;
-	background: transparent;
-}
-
-.rg-card > * {
-	position: relative;
-}
-
-.rg-card.is-complete::before {
-	background: var(--ok);
-}
-
-.rg-card.is-partial::before {
-	background: var(--warning);
-}
-
-.rg-card.is-missing::before {
-	background: var(--danger);
-}
+/* Completeness is shown by the dot on the release line below, not a
+   colored bar on the card edge. */
 
 @media (hover: hover) and (pointer: fine) {
 	.rg-card:hover {
@@ -1047,17 +1003,6 @@ select {
 	}
 }
 
-/* Subtle hover scale; pressing dips from the scaled size. */
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-	.rg-card:hover {
-		transform: scale(1.02);
-	}
-
-	.rg-card:active {
-		transform: scale(0.99);
-	}
-}
-
 .rg-card__art,
 .rg-card > .skeleton--cover {
 	width: 100%;
@@ -1066,15 +1011,9 @@ select {
 	transition: filter 180ms var(--ease-out);
 }
 
-/* Skipped: deactivated groups stay gray and dimmed, even on hover/focus.
-   No red/orange/green side key or dot — gray only. Placed after the
-   completeness side-key rules so it wins on cards carrying both classes. */
+/* Skipped: deactivated groups stay gray and dimmed, even on hover/focus. */
 .rg-card.is-inactive {
 	opacity: 0.45;
-}
-
-.rg-card.is-inactive::before {
-	background: var(--faint);
 }
 
 .rg-card.is-inactive .rg-card__art {
@@ -1246,25 +1185,21 @@ select {
 
 .rg-card__release.is-loading::before {
 	background: var(--faint);
-	animation: pulse 1.2s ease-in-out infinite;
 }
 
-/* Artist page only: the completeness side bar and dot interpolate
-   red -> green by the group's linked percentage (--progress-color set
-   inline by cards.js, with the special --danger/--ok colors at exactly
-   0%/100%). The categorical colors above remain the fallback when the
-   variable is unset (e.g. no saved release yet). */
-[data-page='artist'] .rg-card.is-complete::before,
+/* Artist page only: the completeness dot interpolates red -> green by
+   the group's linked percentage (--progress-color set inline by
+   cards.js, with the special --danger/--ok colors at exactly 0%/100%).
+   The categorical colors above remain the fallback when the variable
+   is unset (e.g. no saved release yet). */
 [data-page='artist'] .rg-card__release.is-complete::before {
 	background: var(--progress-color, var(--ok));
 }
 
-[data-page='artist'] .rg-card.is-partial::before,
 [data-page='artist'] .rg-card__release.is-partial::before {
 	background: var(--progress-color, var(--warning));
 }
 
-[data-page='artist'] .rg-card.is-missing::before,
 [data-page='artist'] .rg-card__release.is-missing::before {
 	background: var(--progress-color, var(--danger));
 }
@@ -1325,140 +1260,29 @@ select {
 	text-align: right;
 }
 
-/* ---------- chips / stats / notices ---------- */
+/* ---------- tags / notices ---------- */
 
-.chip {
-	display: inline-flex;
-	align-items: center;
-	gap: 0.3rem;
-	padding: 0.22rem 0.58rem;
-	border: 1px solid var(--line);
-	border-radius: 0;
-	background: var(--panel-2);
+/* Plain text tags: metadata and status as words, no boxed badge.
+   Color is reserved for the match-confidence exception (ok/warn). */
+.tag {
 	color: var(--muted);
-	font-size: 0.64rem;
-	font-weight: 700;
-	letter-spacing: 0.08em;
+	font-size: 0.78rem;
+	font-weight: 600;
 	line-height: 1.35;
-	text-transform: uppercase;
 	white-space: nowrap;
 }
 
-.chip--type {
-	border-color: var(--line-strong);
-	background: var(--panel-2);
-	color: var(--text);
-}
-
-.chip--skipped {
-	border-color: var(--line);
-	background: transparent;
-	color: var(--muted);
-}
-
-.chip--ok {
-	border-color: rgb(84 212 131 / 0.36);
-	background: transparent;
+.tag--ok {
 	color: var(--ok);
 }
 
-.chip--warn {
-	border-color: rgb(244 180 52 / 0.36);
-	background: transparent;
+.tag--warn {
 	color: var(--warning);
-}
-
-.chip--danger {
-	border-color: rgb(237 90 90 / 0.32);
-	background: transparent;
-	color: var(--danger);
-}
-
-.stat-row {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-	gap: 0.7rem;
-	margin-bottom: 1.4rem;
-}
-
-.stat-card {
-	position: relative;
-	padding: 0.9rem 1rem;
-	border: 1px solid var(--line-soft);
-	border-radius: 0;
-	background: var(--panel);
-}
-
-.stat-card.is-linked::before,
-.stat-card.is-unlinked::before {
-	content: '';
-	position: absolute;
-	top: 0.9rem;
-	bottom: 0.9rem;
-	left: 0;
-	width: 3px;
-	border-radius: 0;
-}
-
-.stat-card.is-linked::before {
-	background: var(--ok);
-}
-
-.stat-card.is-unlinked::before {
-	background: var(--warning);
-}
-
-.stat-card__label {
-	display: block;
-	color: var(--faint);
-	font-size: 0.63rem;
-	font-weight: 700;
-	letter-spacing: 0.14em;
-	text-transform: uppercase;
-}
-
-.stat-card__value {
-	display: block;
-	margin-top: 0.2rem;
-	font-size: 1.5rem;
-	font-weight: 700;
-	letter-spacing: -0.01em;
-	line-height: 1;
-	font-variant-numeric: tabular-nums;
-}
-
-.stat-strip {
-	display: flex;
-	gap: 1.6rem;
-	flex-wrap: wrap;
-	margin-top: 1.4rem;
-	padding-top: 1.1rem;
-	border-top: 1px solid var(--line);
-}
-
-.stat-strip > div {
-	display: grid;
-	gap: 0.1rem;
-}
-
-.stat-strip dt {
-	color: var(--faint);
-	font-size: 0.62rem;
-	font-weight: 700;
-	letter-spacing: 0.14em;
-	text-transform: uppercase;
-}
-
-.stat-strip dd {
-	margin: 0;
-	font-size: 1rem;
-	font-variant-numeric: tabular-nums;
 }
 
 .notice {
 	padding: 1rem 1.1rem;
 	border: 1px solid var(--line);
-	border-left: 3px solid var(--accent);
 	border-radius: 0;
 	background: var(--panel);
 	color: var(--muted);
@@ -1468,7 +1292,6 @@ select {
 
 .notice.is-error {
 	border-color: rgb(237 90 90 / 0.4);
-	border-left-color: var(--danger);
 	background: var(--panel);
 	color: var(--danger);
 }
@@ -1514,7 +1337,6 @@ select {
 	gap: clamp(1.4rem, 4vw, 3.1rem);
 	align-items: end;
 	margin-bottom: 2.5rem;
-	animation: coda-rise 280ms var(--ease-out) both;
 }
 
 .detail-hero__art {
@@ -1633,10 +1455,6 @@ select {
 	margin: 0;
 }
 
-.section-head .eyebrow {
-	margin-bottom: 0.25rem;
-}
-
 .section-head__meta {
 	color: var(--muted);
 	font-size: 0.8rem;
@@ -1687,11 +1505,9 @@ select {
 	border-bottom: 1px solid var(--line);
 	background: var(--panel-2);
 	color: var(--faint);
-	font-size: 0.62rem;
-	font-weight: 700;
-	letter-spacing: 0.13em;
+	font-size: 0.72rem;
+	font-weight: 600;
 	text-align: left;
-	text-transform: uppercase;
 	white-space: nowrap;
 }
 
@@ -1831,10 +1647,8 @@ select {
 
 .link-panel__meta > span:first-child {
 	color: var(--faint);
-	font-size: 0.62rem;
-	font-weight: 700;
-	letter-spacing: 0.14em;
-	text-transform: uppercase;
+	font-size: 0.72rem;
+	font-weight: 600;
 }
 
 .link-panel__actions {
@@ -1866,20 +1680,8 @@ select {
 		background-color 160ms var(--ease-out);
 }
 
-.file-row::before {
-	content: '';
-	position: absolute;
-	top: 0.82rem;
-	bottom: 0.82rem;
-	left: 0;
-	width: 3px;
-	border-radius: 0;
-	background: var(--ok);
-}
-
-.file-row.is-unlinked::before {
-	background: var(--warning);
-}
+/* Linked state is shown by the track line in the row, not a colored
+   bar on the card edge. */
 
 /* Unlinked-page cards open the file popup on any click (see page-link.js). */
 [data-page='link'] .file-row {
@@ -2001,6 +1803,9 @@ button.track-file,
 	color: inherit;
 	text-align: left;
 	cursor: pointer;
+	text-decoration: underline;
+	text-underline-offset: 0.18em;
+	text-decoration-color: rgb(107 143 255 / 0.7);
 }
 
 /* File-details dialog (shared by /files, Unlinked, release groups). */
@@ -2149,10 +1954,8 @@ dialog[open] {
 	gap: 0.7rem;
 	margin: 0.15rem 0;
 	color: var(--faint);
-	font-size: 0.63rem;
-	font-weight: 700;
-	letter-spacing: 0.14em;
-	text-transform: uppercase;
+	font-size: 0.72rem;
+	font-weight: 600;
 }
 
 .dialog__divider::before,
@@ -2380,14 +2183,6 @@ dialog[open] {
 	min-width: 0;
 }
 
-.settings-hint {
-	color: var(--faint);
-	font-size: 0.72rem;
-	font-weight: 400;
-	letter-spacing: 0;
-	line-height: 1.45;
-}
-
 /* ---------- setup wizard ---------- */
 
 .setup-pathbar {
@@ -2608,10 +2403,8 @@ dialog[open] {
 	padding: 0.8rem 1.25rem 0;
 	list-style: none;
 	color: var(--faint);
-	font-size: 0.66rem;
-	font-weight: 700;
-	letter-spacing: 0.12em;
-	text-transform: uppercase;
+	font-size: 0.74rem;
+	font-weight: 600;
 }
 
 .wizard__steps li {
@@ -2669,15 +2462,13 @@ dialog[open] {
 	display: none;
 }
 
-.wizard__trail .chip {
+.wizard__trail .tag {
 	display: inline-block;
 	max-width: min(100%, 26rem);
 	overflow: hidden;
 	text-overflow: ellipsis;
-	text-transform: none;
-	letter-spacing: 0.02em;
 	font-weight: 500;
-	font-size: 0.7rem;
+	font-size: 0.78rem;
 	white-space: nowrap;
 }
 
@@ -2891,7 +2682,7 @@ dialog[open] {
 	font-size: 1.55rem;
 }
 
-.empty p:not(.eyebrow) {
+.empty p {
 	max-width: 48ch;
 	color: var(--muted);
 	font-size: 0.88rem;
@@ -2906,10 +2697,6 @@ dialog[open] {
 	overflow: hidden;
 	border-radius: 0;
 	background: var(--panel-2);
-}
-
-.skeleton::after {
-	content: none;
 }
 
 .skeleton--cover {
@@ -2985,16 +2772,8 @@ dialog[open] {
 	background: var(--faint);
 }
 
-.toast[data-tone='ok'] {
-	border-left-color: var(--ok);
-}
-
 .toast[data-tone='ok']::before {
 	background: var(--ok);
-}
-
-.toast[data-tone='error'] {
-	border-left-color: var(--danger);
 }
 
 .toast[data-tone='error']::before {
@@ -3003,55 +2782,12 @@ dialog[open] {
 
 /* ---------- motion ---------- */
 
-::view-transition-old(root) {
-	animation: coda-view-out 160ms var(--ease-out) both;
-}
-
-::view-transition-new(root) {
-	animation: coda-view-in 240ms var(--ease-out) both;
-}
-
-@keyframes coda-rise {
-	from {
-		opacity: 0;
-		transform: translateY(8px) scale(0.995);
-	}
-}
-
-@keyframes coda-view-out {
-	to {
-		opacity: 0;
-	}
-}
-
-@keyframes coda-view-in {
-	from {
-		opacity: 0;
-		transform: translateY(4px);
-	}
-}
-
-@keyframes shimmer {
-	to {
-		transform: translateX(100%);
-	}
-}
-
-@keyframes pulse {
-	0%,
-	100% {
-		opacity: 1;
-	}
-	50% {
-		opacity: 0.35;
-	}
-}
-
+/* Functional entry only: dialogs fade/slide in. Page navigation and
+   card hover stay static. */
 @keyframes dialog-in {
 	from {
 		opacity: 0;
 		transform: translateY(12px) scale(0.96);
-		filter: blur(2px);
 	}
 }
 
@@ -3203,9 +2939,7 @@ dialog[open] {
 .sidebar .health__label {
 	font-family: var(--font-mono);
 	font-feature-settings: "calt" 0;
-	font-size: 0.68rem;
-	letter-spacing: 0.12em;
-	text-transform: uppercase;
+	font-size: 0.72rem;
 	color: var(--faint);
 }
 
@@ -3362,24 +3096,8 @@ dialog[open] {
 	height: 14px;
 }
 
-/* Icon-only MusicBrainz links: the logo lifts and scales a touch on
-   hover/focus. Labeled links (logo + word) are excluded via the
-   .mb-logo-link hook added in mbLogoLink. */
-.mb-logo-link .mb-logo {
-	transition: transform 180ms var(--ease-out);
-}
-
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-	.mb-logo-link:hover .mb-logo {
-		transform: translateY(-1px) scale(1.08);
-	}
-}
-
-@media (prefers-reduced-motion: no-preference) {
-	.mb-logo-link:focus-visible .mb-logo {
-		transform: translateY(-1px) scale(1.08);
-	}
-}
+/* Icon-only MusicBrainz links keep the logo static on hover/focus;
+   the link itself carries the hover/focus affordance. */
 
 /* ---------- home library ---------- */
 
@@ -3483,10 +3201,6 @@ dialog[open] {
 .hero-facts strong {
 	color: var(--text);
 	font-variant-numeric: tabular-nums;
-}
-
-.hero-facts [aria-hidden='true'] {
-	color: var(--faint);
 }
 
 .ext-links {
@@ -3599,8 +3313,6 @@ dialog[open] {
   border: 1px solid rgb(255 255 255 / 0.18);
   border-radius: 0;
   cursor: pointer;
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
 }
 
 .hero-media__btn:hover {
@@ -3869,35 +3581,14 @@ dialog[open] {
 		transition-duration: 0.01ms !important;
 	}
 
-	::view-transition-old(root),
-	::view-transition-new(root) {
-		animation: none;
-	}
-
-	::view-transition-group(*),
-	::view-transition-image-pair(*),
-	::view-transition-old(*),
-	::view-transition-new(*) {
-		animation-duration: 0.01ms !important;
-	}
-
 	.artist-grid > *,
 	.rg-grid > *,
 	.file-list > *,
-	.stat-row > *,
 	.table-wrap,
 	.toolbar,
 	.detail-hero,
 	.lib-head {
 		animation: none !important;
-	}
-}
-
-@media (prefers-reduced-transparency: reduce) {
-	.table-wrap thead th,
-	dialog::backdrop {
-		backdrop-filter: none;
-		-webkit-backdrop-filter: none;
 	}
 }
 
@@ -3917,8 +3608,6 @@ dialog[open] {
 	}
 
 	.btn,
-	.chip,
-	.stat-card,
 	.file-row,
 	.rg-card,
 	.artist-card {

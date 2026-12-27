@@ -59,8 +59,6 @@ function initLinkPage() {
   const refresh = byId('refresh');
   const resetFiltersButton = byId('reset-filters');
   const rescanUnlinked = byId('rescan-unlinked');
-  const statUnlinked = byId('stat-unlinked');
-  const statLinked = byId('stat-linked');
 
   // View state layers, per field: URL param > stored filters > default.
   // The ?file= wizard deep link is independent of this list state.
@@ -173,7 +171,7 @@ function initLinkPage() {
     const actions = el('div', 'file-row__actions');
     const linkButton = el(
       'button',
-      'btn btn--sm btn--primary btn--icon btn--icon-link',
+      'btn btn--sm btn--secondary btn--icon btn--icon-link',
       'Link to track',
     );
     linkButton.type = 'button';
@@ -214,7 +212,7 @@ function initLinkPage() {
     switchGroupLink.textContent = saved.group?.title || groupID;
     switchGroupLink.href = `/release-group?id=${encodeURIComponent(groupID)}`;
     switchCurrent.textContent = saved.date
-      ? `${saved.title || '—'} · ${saved.date}`
+      ? `${saved.title || '—'}, ${saved.date}`
       : saved.title || '—';
     switchCurrent.href = mbUrl.release(saved.id);
     switchCurrent.title = 'Open the saved release on MusicBrainz';
@@ -321,13 +319,6 @@ function initLinkPage() {
     } finally {
       setBusy(button, false);
     }
-  }
-
-  function updateStats() {
-    statUnlinked.textContent = fileStats
-      ? String(fileStats.unlinked)
-      : String(total);
-    statLinked.textContent = fileStats ? String(fileStats.linked) : '—';
   }
 
   function renderFiles() {
@@ -444,7 +435,6 @@ function initLinkPage() {
         return;
       }
 
-      updateStats();
       renderFiles();
       await handleDeepLink();
       if (token !== loadToken) return;
@@ -496,25 +486,25 @@ function initLinkPage() {
 
     if (wizardState.artist) {
       wizardTrail.append(
-        el('span', 'chip', `Artist: ${wizardState.artist.name}`),
+        el('span', 'tag', `Artist: ${wizardState.artist.name}`),
       );
     }
     if (wizardState.group) {
       wizardTrail.append(
-        el('span', 'chip', `Group: ${wizardState.group.title}`),
+        el('span', 'tag', `Group: ${wizardState.group.title}`),
       );
     }
     if (wizardState.release) {
       wizardTrail.append(
-        el('span', 'chip', `Release: ${wizardState.release.title}`),
+        el('span', 'tag', `Release: ${wizardState.release.title}`),
       );
     }
     if (wizardState.track) {
       wizardTrail.append(
         el(
           'span',
-          'chip',
-          `Track: ${wizardState.track.number || wizardState.track.position} · ${wizardState.track.title}`,
+          'tag',
+          `Track: ${wizardState.track.number || wizardState.track.position}. ${wizardState.track.title}`,
         ),
       );
     }
@@ -784,7 +774,7 @@ function initLinkPage() {
             creditName(track.credit),
           ]
             .filter(Boolean)
-            .join(' · '),
+            .join(', '),
           artSeed: track.id,
           artKind: 'track',
           search: creditName(track.credit),
@@ -853,11 +843,9 @@ function initLinkPage() {
     banner.append(art);
 
     const main = el('span', 'pick__main');
-    main.append(el('span', 'eyebrow', 'Suggested match'));
     const pct = Math.round(top.score * 100);
-    // Confidence tiers mirror the design-system chips: green ≥ 90
-    // (exact/tag-strong), blue 70–89 (good, incl. filename-capped),
-    // amber < 70 (weak — confirm carefully).
+    // Confidence tiers: green ≥ 90 (exact/tag-strong), blue 70–89
+    // (good, incl. filename-capped), amber < 70 (weak — confirm carefully).
     const tier =
       top.score >= 0.9 ? 'high' : top.score >= 0.7 ? 'med' : 'low';
     banner.classList.add(`suggest-banner--${tier}`);
@@ -865,27 +853,23 @@ function initLinkPage() {
       el(
         'span',
         'pick__title',
-        `${top.track.title} — ${top.artist.name} · ${top.release.title}`,
+        `Suggested match: ${top.track.title} — ${top.artist.name}, ${top.release.title}`,
       ),
     );
     const details = [
       top.track.credit?.length ? creditName(top.track.credit) : '',
-      top.reasons.join(' · '),
+      top.reasons.join(', '),
       top.has_file ? 'already has a file' : '',
     ]
       .filter(Boolean)
-      .join(' · ');
+      .join(', ');
     if (details) main.append(el('span', 'pick__meta', details));
     banner.append(main);
 
     const actions = el('span', 'suggest-banner__actions');
     const tone =
-      tier === 'high'
-        ? 'chip--ok'
-        : tier === 'low'
-          ? 'chip--warn'
-          : 'chip--type';
-    const score = el('span', `chip ${tone}`, `${pct}% match`);
+      tier === 'high' ? 'tag--ok' : tier === 'low' ? 'tag--warn' : '';
+    const score = el('span', tone ? `tag ${tone}` : 'tag', `${pct}% match`);
     score.title = `Match confidence: ${pct}%`;
     actions.append(score);
     const accept = el(
