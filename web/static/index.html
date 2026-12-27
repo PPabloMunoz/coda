@@ -176,7 +176,6 @@
         <form class="dialog__panel" id="add-form">
           <div class="dialog__head">
             <div>
-              <p class="eyebrow">New artist</p>
               <h2 id="add-title">Add an artist</h2>
             </div>
             <button
@@ -188,11 +187,6 @@
               ×
             </button>
           </div>
-
-          <p class="dialog__copy">
-            Find the artist on MusicBrainz, then Coda pulls the discography
-            and matches your files.
-          </p>
 
           <div class="dialog__search">
             <label class="field">
@@ -210,7 +204,7 @@
               id="artist-search-submit"
               type="button"
             >
-              Search
+              Search MusicBrainz
             </button>
           </div>
 
@@ -229,7 +223,7 @@
             <input
               id="mbid"
               name="mbid"
-              placeholder="e.g. c3d7f812-47b2-4d78-9ac2-9512817d8add"
+              placeholder="e.g. c3d7f812-47b2-4d78-9ac2-9512817d8add…"
               autocomplete="off"
               spellcheck="false"
               required
@@ -253,7 +247,6 @@
         <form class="dialog__panel" id="add-group-form">
           <div class="dialog__head">
             <div>
-              <p class="eyebrow">New release group</p>
               <h2 id="add-group-title">Add a release group</h2>
             </div>
             <button
@@ -266,18 +259,12 @@
             </button>
           </div>
 
-          <p class="dialog__copy">
-            Paste a release-group MBID and Coda adds that group with its
-            earliest release. Any type and any status works. The group’s
-            artist must already be in your library.
-          </p>
-
           <label class="field">
             <span>MusicBrainz release-group ID</span>
             <input
               id="group-mbid"
               name="group-mbid"
-              placeholder="e.g. 1b022e01-4da6-387b-8658-8678046e4cef"
+              placeholder="e.g. 1b022e01-4da6-387b-8658-8678046e4cef…"
               autocomplete="off"
               spellcheck="false"
               required

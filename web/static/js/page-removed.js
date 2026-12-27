@@ -89,7 +89,7 @@ function initRemovedPage() {
     const main = el('div', 'file-row__main');
     main.append(el('h3', 'file-row__name', entry.name));
     const meta = el('p', 'file-row__path');
-    meta.textContent = `${typeLabel(entry.type)} · Deleted ${formatDate(entry.deleted_at)}`;
+    meta.textContent = `${typeLabel(entry.type)}, deleted ${formatDate(entry.deleted_at)}`;
     main.append(meta);
     const mb = externalLink(
       mbHref(entry),

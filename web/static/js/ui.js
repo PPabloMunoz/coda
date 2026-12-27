@@ -2,7 +2,12 @@
 // Ported verbatim from the Astro `src/lib/ui.ts` — types stripped, runtime identical.
 
 import { api, coverUrl, creditName, fmtDuration, mbUrl } from './api.js';
-import { baseName, formatBytes, formatDateTime } from './format.js';
+import {
+  baseName,
+  formatBytes,
+  formatDateTime,
+  formatNumber,
+} from './format.js';
 
 export function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -296,28 +301,6 @@ export function artHue(seed) {
 }
 
 /**
- * Shared-element name pairing a card tile with its detail hero. Kept as a
- * `view-transition-name` hook; harmless when the browser has no active view
- * transition. Returns null under reduced motion.
- */
-export function sharedArtName(kind, id) {
-  if (
-    typeof matchMedia !== 'undefined' &&
-    matchMedia('(prefers-reduced-motion: reduce)').matches
-  ) {
-    return null;
-  }
-  return `coda-${kind}-${id}`;
-}
-
-/** Applies (or clears) a shared-element name on an art tile. */
-export function setSharedArtName(node, name) {
-  if (!node) return;
-  if (name) node.style.setProperty('view-transition-name', name);
-  else node.style.removeProperty('view-transition-name');
-}
-
-/**
  * A deterministic artist avatar: tinted tile with a person glyph and the
  * artist name (truncated for very long names). Pass `variant: "initials"`
  * for tiny contexts like pickers, where the name would be unreadable.
@@ -391,8 +374,6 @@ export function coverArt(kind, id, alt = '', options = {}) {
     'error',
     () => {
       const fb = fallback ? fallback() : discArt(id);
-      const name = img.style.getPropertyValue('view-transition-name');
-      if (name) setSharedArtName(fb, name);
       img.replaceWith(fb);
     },
     { once: true },
@@ -622,10 +603,7 @@ export function coverTools(options = {}) {
 
     const head = el('div', 'dialog__head');
     const headText = el('div');
-    headText.append(
-      el('p', 'eyebrow', 'Artwork'),
-      el('h2', '', uploadDialogTitle),
-    );
+    headText.append(el('h2', '', uploadDialogTitle));
     const close = el('button', 'icon-btn', '×');
     close.type = 'button';
     close.setAttribute('aria-label', 'Close');
@@ -779,11 +757,7 @@ export function skeletonGrid(container, count = 8, variant = 'artist') {
 
 export function emptyState(title, body, action) {
   const wrap = el('div', 'empty');
-  wrap.append(
-    el('p', 'eyebrow', 'Nothing here'),
-    el('h3', '', title),
-    el('p', '', body),
-  );
+  wrap.append(el('h3', '', title), el('p', '', body));
   if (action) wrap.append(link(action.href, action.label, 'btn btn--secondary'));
   return wrap;
 }
@@ -960,7 +934,7 @@ export function openDeleteDialog({ title, copy, permanentHint }) {
 
     const head = el('div', 'dialog__head');
     const headText = el('div');
-    headText.append(el('p', 'eyebrow', 'Remove'), el('h2', '', title));
+    headText.append(el('h2', '', title));
     const close = el('button', 'icon-btn', '×');
     close.type = 'button';
     close.setAttribute('aria-label', 'Close');
@@ -1016,7 +990,7 @@ export function openDeleteDialog({ title, copy, permanentHint }) {
 function qualityLabel(file) {
   const base = (file.format_hint || 'audio').toUpperCase();
   return file.bitrate_kbps > 0
-    ? `${base} · ${file.bitrate_kbps.toLocaleString()} kbps`
+    ? `${base} ${formatNumber(file.bitrate_kbps)} kbps`
     : base;
 }
 
@@ -1070,7 +1044,7 @@ export function openFileDialog(seed, options = {}) {
     const headText = el('div');
     const title = el('h2', '', titleText);
     title.id = 'file-dialog-title';
-    headText.append(el('p', 'eyebrow', 'File'), title);
+    headText.append(title);
     const close = el('button', 'icon-btn', '×');
     close.type = 'button';
     close.setAttribute('aria-label', 'Close');
@@ -1195,7 +1169,7 @@ export function openFileDialog(seed, options = {}) {
       detailRow(
         'Bitrate',
         file.bitrate_kbps > 0
-          ? `${file.bitrate_kbps.toLocaleString()} kbps`
+          ? `${formatNumber(file.bitrate_kbps)} kbps`
           : '—',
       ),
       detailRow(

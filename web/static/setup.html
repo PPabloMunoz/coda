@@ -120,8 +120,7 @@
         <section class="settings-section" id="setup-step-folders" aria-labelledby="setup-folders-title">
           <h2 id="setup-folders-title">Choose music folders</h2>
           <p class="dialog__copy">
-            Browse the folders on this machine and select each music folder.
-            Coda scans them right away; folders cannot overlap.
+            Select each music folder. Folders cannot overlap.
           </p>
 
           <div class="setup-pathbar">
@@ -163,8 +162,7 @@
         <section class="settings-section" id="setup-step-details" aria-labelledby="setup-details-title" hidden>
           <h2 id="setup-details-title">Details</h2>
           <p class="dialog__copy">
-            These defaults work for most installs — adjust them now or later
-            in Settings. Host and port apply when Coda restarts.
+            Host and port apply when Coda restarts.
           </p>
 
           <ul class="setup-summary" id="setup-summary"></ul>
@@ -176,11 +174,11 @@
                 id="setup-host"
                 name="host"
                 type="text"
-                placeholder="empty = all interfaces"
+                placeholder="empty = all interfaces…"
                 autocomplete="off"
                 spellcheck="false"
+                title="Bare hostname or IP, e.g. 127.0.0.1 for loopback only."
               />
-              <span class="settings-hint">Bare hostname or IP, e.g. 127.0.0.1 for loopback only.</span>
             </label>
             <label class="field">
               <span>Port</span>
@@ -193,8 +191,8 @@
                 autocomplete="off"
                 spellcheck="false"
                 required
+                title="TCP port the server listens on (1–65535)."
               />
-              <span class="settings-hint">TCP port the server listens on (1–65535).</span>
             </label>
           </div>
           <label class="field">
@@ -203,11 +201,11 @@
               id="setup-allowed-hosts"
               name="allowed_hosts"
               rows="3"
-              placeholder="one hostname per line, e.g. coda.lan"
+              placeholder="one hostname per line, e.g. coda.lan…"
               autocomplete="off"
               spellcheck="false"
+              title="Extra names accepted besides localhost, IP addresses, and the host above."
             ></textarea>
-            <span class="settings-hint">Extra names accepted besides localhost, IP addresses, and the host above.</span>
           </label>
           <div class="settings-grid">
             <label class="field">
@@ -216,12 +214,12 @@
                 id="setup-scan-timeout"
                 name="scan_timeout"
                 type="text"
-                placeholder="10m"
+                placeholder="10m…"
                 autocomplete="off"
                 spellcheck="false"
                 required
+                title="Go duration like 10m, 90s, or 1h30m."
               />
-              <span class="settings-hint">Go duration like 10m, 90s, or 1h30m.</span>
             </label>
             <label class="field">
               <span>Auto-link workers (1–8)</span>
@@ -234,8 +232,8 @@
                 autocomplete="off"
                 spellcheck="false"
                 required
+                title="Files rewritten in parallel during scans. 1 is fully serial."
               />
-              <span class="settings-hint">Files rewritten in parallel during scans. 1 is fully serial.</span>
             </label>
           </div>
 

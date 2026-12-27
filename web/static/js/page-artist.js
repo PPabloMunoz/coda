@@ -28,8 +28,6 @@ import {
   normalize,
   openDeleteDialog,
   setBusy,
-  setSharedArtName,
-  sharedArtName,
   artistAvatar,
   coverArt,
   toast,
@@ -78,7 +76,6 @@ function initArtistPage() {
   const trackTotal = byId('track-total');
   const artistSize = byId('artist-size');
   const artistSizeValue = byId('artist-size-value');
-  const artistSizeSep = byId('artist-size-sep');
   const linkedBar = byId('linked-bar');
   const linkedFill = byId('linked-fill');
   const groupStatus = byId('group-status');
@@ -95,20 +92,18 @@ function initArtistPage() {
   const appearsStatus = byId('appears-status');
 
   const artistID = new URLSearchParams(location.search).get('id') ?? '';
+  filter.value =
+    new URLSearchParams(location.search).get('q') ?? filter.value;
   const releaseCache = new Map();
   // Same-hue tile shown instantly; replaced with the named artist on load.
-  {
-    const heroName = artistID ? sharedArtName('artist', artistID) : null;
-    if (heroName) {
-      const placeholder = artistAvatar(artistID, '', {
-        variant: 'initials',
-      });
-      for (const label of placeholder.querySelectorAll('span')) {
-        label.remove();
-      }
-      setSharedArtName(placeholder, heroName);
-      heroArt.replaceChildren(placeholder);
+  if (artistID) {
+    const placeholder = artistAvatar(artistID, '', {
+      variant: 'initials',
+    });
+    for (const label of placeholder.querySelectorAll('span')) {
+      label.remove();
     }
+    heroArt.replaceChildren(placeholder);
   }
   let groups = [];
   let appearsGroups = [];
@@ -159,9 +154,6 @@ function initArtistPage() {
     }
     if (curated) {
       for (const { href, label, icon } of curateArtistLinks(entry.urls)) {
-        const dot = el('span', '', '·');
-        dot.setAttribute('aria-hidden', 'true');
-        artistMbRow.append(dot);
         const anchor = externalLink(href, label, 'ext-link', icon);
         anchor.title = href;
         artistMbRow.append(anchor);
@@ -176,10 +168,6 @@ function initArtistPage() {
 
     heroArt.replaceChildren(
       artistAvatar(collab.id, collab.name, '', { variant: 'initials' }),
-    );
-    setSharedArtName(
-      heroArt.firstElementChild,
-      sharedArtName('artist', collab.id),
     );
     artistName.textContent = collab.name;
     renderArtistLinks(collab, false);
@@ -196,7 +184,6 @@ function initArtistPage() {
     importStatusNode.hidden = true;
     trackTotal.textContent = '—';
     artistSize.hidden = true;
-    artistSizeSep.hidden = true;
     setLinkedBar(0, 0);
     groupStatus.textContent = '';
     appearsSection.hidden = true;
@@ -232,7 +219,7 @@ function initArtistPage() {
       case 'done':
         message = 'Discography updated';
         if (importStatus.finished_at) {
-          message += ` · ${formatDateTime(importStatus.finished_at)}`;
+          message += `, ${formatDateTime(importStatus.finished_at)}`;
         }
         break;
       case 'failed':
@@ -507,7 +494,6 @@ function initArtistPage() {
           variant: 'initials',
         }),
     });
-    setSharedArtName(art, sharedArtName('artist', artist.id));
     heroArt.replaceChildren(art, heroTools.tools, heroTools.source);
     syncPhotoSource(art);
   }
@@ -739,7 +725,6 @@ function initArtistPage() {
     if (!current.stats) {
       trackTotal.textContent = '—';
       artistSize.hidden = true;
-      artistSizeSep.hidden = true;
       setLinkedBar(0, 0);
       return;
     }
@@ -753,10 +738,8 @@ function initArtistPage() {
     if (current.stats.size_bytes > 0) {
       artistSizeValue.textContent = formatBytes(current.stats.size_bytes);
       artistSize.hidden = false;
-      artistSizeSep.hidden = false;
     } else {
       artistSize.hidden = true;
-      artistSizeSep.hidden = true;
     }
   }
 
@@ -1157,7 +1140,14 @@ function initArtistPage() {
     }
   }
 
-  filter.addEventListener('input', renderGroups);
+  filter.addEventListener('input', () => {
+    const params = new URLSearchParams(location.search);
+    const query = filter.value;
+    if (query) params.set('q', query);
+    else params.delete('q');
+    history.replaceState(history.state, '', `?${params.toString()}`);
+    renderGroups();
+  });
   load();
 }
 

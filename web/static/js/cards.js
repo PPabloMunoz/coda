@@ -2,15 +2,8 @@
 // Ported verbatim from the Astro `src/lib/cards.ts` — types stripped, runtime identical.
 
 import { api, creditName } from './api.js';
-import { plural, yearOf } from './format.js';
-import {
-  artistAvatar,
-  coverArt,
-  el,
-  link,
-  setSharedArtName,
-  sharedArtName,
-} from './ui.js';
+import { plural, typeLabel, yearOf } from './format.js';
+import { artistAvatar, coverArt, el, link } from './ui.js';
 
 export function artistCard(artist) {
   const card = link(
@@ -25,7 +18,6 @@ export function artistCard(artist) {
     fallback: () =>
       artistAvatar(artist.id, artist.name, '', { variant: 'initials' }),
   });
-  setSharedArtName(photo, sharedArtName('artist', artist.id));
   cover.append(photo);
 
   const body = el('div', 'artist-card__body');
@@ -76,20 +68,13 @@ export function releaseGroupCard(group, options = {}) {
 
   const art = el('div', 'rg-card__art');
   const cover = coverArt('group', group.id);
-  setSharedArtName(cover, sharedArtName('group', group.id));
   art.append(cover);
 
   const body = el('div', 'rg-card__body');
   if (!active) {
-    body.append(el('span', 'chip chip--skipped', 'Skipped'));
+    body.append(el('span', 'tag', 'Skipped'));
   } else if (showType) {
-    body.append(
-      el(
-        'span',
-        'chip chip--type',
-        group.type ? group.type.toUpperCase() : 'OTHER',
-      ),
-    );
+    body.append(el('span', 'tag', typeLabel(group.type)));
   }
   const title = el('h3', 'rg-card__title', group.title);
   const releaseLine = el(
@@ -174,9 +159,9 @@ function setSkippedLine(line, opts) {
   }
   const counts =
     opts.trackCount > 0
-      ? `Skipped · ${opts.linkedCount}/${opts.trackCount} linked`
+      ? `Skipped, ${opts.linkedCount}/${opts.trackCount} linked`
       : 'Skipped';
-  line.textContent = [opts.year, counts].filter(Boolean).join(' · ');
+  line.textContent = [opts.year, counts].filter(Boolean).join(', ');
   line.title = `${opts.title} — skipped, excluded from linked totals`;
   line.setAttribute('aria-label', line.title);
 }
@@ -208,7 +193,7 @@ function setCompletenessLine(line, opts) {
     card.style.setProperty('--progress-color', progressColor(percent));
   }
   const counts = `${opts.linkedCount}/${opts.trackCount} linked`;
-  line.textContent = [opts.year, counts].filter(Boolean).join(' · ');
+  line.textContent = [opts.year, counts].filter(Boolean).join(', ');
   line.title = `${opts.title} — ${opts.linkedCount} of ${opts.trackCount} tracks linked`;
   line.setAttribute('aria-label', line.title);
 }

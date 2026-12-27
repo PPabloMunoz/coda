@@ -3,11 +3,12 @@
 // runtime behaviour identical. Runs on every page.
 
 import { api } from './api.js';
+import { formatNumber } from './format.js';
 import { artistAvatar, attachSearchClear, setBusy, toast } from './ui.js';
 
 function setStat(key, value) {
   const node = document.querySelector(`[data-stat="${key}"]`);
-  if (node) node.textContent = value.toLocaleString();
+  if (node) node.textContent = formatNumber(value);
 }
 
 function initLayout() {

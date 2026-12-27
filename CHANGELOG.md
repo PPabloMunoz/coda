@@ -9,6 +9,17 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+### Changed
+
+- Web UI cleanup: removed eyebrow labels, boxed metadata chips, colored
+  edge bars, and duplicate stat cards (plain text tags and the existing
+  detail rows now carry that information); trimmed explanatory sublabels
+  from dialogs and settings fields (hidden constraints still surface as
+  inline errors); dropped decorative motion (page entrance and shared
+  cover transitions, card hover scaling) while keeping functional
+  feedback. The artist page release-group filter now also round-trips
+  through the `?q=` URL parameter like the other list filters.
+
 ## [0.8.2] - 2026-12-23
 
 ### Changed

@@ -47,8 +47,6 @@ function initFilePage() {
     const panel = el('div', 'link-panel');
     const body = el('div', 'link-panel__body');
 
-    body.append(el('p', 'eyebrow', 'MusicBrainz link'));
-
     const track = file.track;
     if (track) {
       body.append(el('h2', 'link-panel__title', track.title));
@@ -97,23 +95,22 @@ function initFilePage() {
     const body = el('div', 'link-panel__body');
 
     body.append(
-        el('p', 'eyebrow', 'MusicBrainz link'),
-        el('h2', 'link-panel__title', 'This file isn’t linked yet'),
-        el(
-          'p',
-          'muted',
-          'Choose an artist, release group, release, and track to write MusicBrainz tags.',
-        ),
-      );
-      const panelActions = el('div', 'link-panel__actions');
-      panelActions.append(
-        link(
-          `/link?file=${file.id}`,
-          'Link this file',
-          'btn btn--primary btn--icon btn--icon-link',
-        ),
-      );
-      body.append(panelActions);
+      el('h2', 'link-panel__title', 'This file isn’t linked yet'),
+      el(
+        'p',
+        'muted',
+        'Choose an artist, release group, release, and track to write MusicBrainz tags.',
+      ),
+    );
+    const panelActions = el('div', 'link-panel__actions');
+    panelActions.append(
+      link(
+        `/link?file=${file.id}`,
+        'Link this file',
+        'btn btn--primary btn--icon btn--icon-link',
+      ),
+    );
+    body.append(panelActions);
 
     panel.append(body);
     linkPanel.replaceChildren(panel);
@@ -253,19 +250,6 @@ function initFilePage() {
       crumb.textContent = name;
       fileName.textContent = name;
       filePath.textContent = file.path;
-
-      setText('stat-format', (file.format_hint || 'audio').toUpperCase());
-      setText('stat-size', formatBytes(file.size_bytes));
-      setText('stat-scanned', formatDate(file.scanned_at));
-      setText('stat-link', file.track_id ? 'Linked' : 'Unlinked');
-      byId('stat-link-card').classList.toggle(
-        'is-linked',
-        Boolean(file.track_id),
-      );
-      byId('stat-link-card').classList.toggle(
-        'is-unlinked',
-        !file.track_id,
-      );
 
       setText('detail-path', file.path);
       setText('detail-format', file.format_hint || '—');

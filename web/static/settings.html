@@ -143,11 +143,11 @@
                 id="host"
                 name="host"
                 type="text"
-                placeholder="empty = all interfaces"
+                placeholder="empty = all interfaces…"
                 autocomplete="off"
                 spellcheck="false"
+                title="Bare hostname or IP, e.g. 127.0.0.1 for loopback only."
               />
-              <span class="settings-hint">Bare hostname or IP, e.g. 127.0.0.1 for loopback only.</span>
             </label>
             <label class="field">
               <span>Port (restart required)</span>
@@ -160,8 +160,8 @@
                 autocomplete="off"
                 spellcheck="false"
                 required
+                title="TCP port the server listens on (1–65535)."
               />
-              <span class="settings-hint">TCP port the server listens on (1–65535).</span>
             </label>
           </div>
           <label class="field">
@@ -170,11 +170,11 @@
               id="allowed-hosts"
               name="allowed_hosts"
               rows="3"
-              placeholder="one hostname per line, e.g. coda.lan"
+              placeholder="one hostname per line, e.g. coda.lan…"
               autocomplete="off"
               spellcheck="false"
+              title="Extra names accepted besides localhost, IP addresses, and the host above — for reverse proxies or mDNS names."
             ></textarea>
-            <span class="settings-hint">Extra names accepted besides localhost, IP addresses, and the host above — for reverse proxies or mDNS names.</span>
           </label>
         </section>
 
@@ -187,12 +187,12 @@
                 id="scan-timeout"
                 name="scan_timeout"
                 type="text"
-                placeholder="10m"
+                placeholder="10m…"
                 autocomplete="off"
                 spellcheck="false"
                 required
+                title="Go duration like 10m, 90s, or 1h30m. Bounds one whole library scan."
               />
-              <span class="settings-hint">Go duration like 10m, 90s, or 1h30m. Bounds one whole library scan.</span>
             </label>
             <label class="field">
               <span>Auto-link workers (1–8)</span>
@@ -205,8 +205,8 @@
                 autocomplete="off"
                 spellcheck="false"
                 required
+                title="Files rewritten in parallel during scans. 1 is fully serial."
               />
-              <span class="settings-hint">Files rewritten in parallel during scans. 1 is fully serial.</span>
             </label>
           </div>
         </section>
