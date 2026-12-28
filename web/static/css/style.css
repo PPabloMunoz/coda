@@ -1150,6 +1150,7 @@ select {
 .rg-card__release {
 	display: flex;
 	align-items: baseline;
+	justify-content: flex-end;
 	gap: 0.5rem;
 	flex-wrap: wrap;
 	margin-top: 0.3rem;
@@ -1178,9 +1179,9 @@ select {
 	display: none;
 }
 
-/* Only the numbers carry the state color; the word "linked" after
-   them stays plain muted text. Message-only states (no release,
-   error, loading) put their whole text in the number span. */
+/* Only the numbers carry the state color, right-aligned at the end
+   of the line above the bar (e.g. "4/7"). Message-only states (no
+   release, error, loading) put their whole text in the number span. */
 .rg-card__counts {
 	color: var(--muted);
 	font-size: 0.82rem;
@@ -1206,10 +1207,6 @@ select {
 .rg-card__release.is-skipped .rg-card__count-num,
 .rg-card__release.is-loading .rg-card__count-num {
 	color: var(--faint);
-}
-
-.rg-card__count-word:empty {
-	display: none;
 }
 
 /* Linked-share bar under the status line (same pattern as the artist

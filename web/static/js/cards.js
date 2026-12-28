@@ -82,7 +82,6 @@ export function releaseGroupCard(group, options = {}) {
   const counts = el('span', 'rg-card__counts');
   counts.append(
     el('span', 'rg-card__count-num', 'Checking saved release…'),
-    el('span', 'rg-card__count-word'),
   );
   releaseLine.append(counts);
   const bar = el('span', 'rg-card__bar');
@@ -127,13 +126,11 @@ export function releaseCompleteness(trackCount, linkedCount) {
   return 'missing';
 }
 
-function setReleaseTexts(line, yearText, countNum, countWord = '') {
+function setReleaseTexts(line, yearText, countNum) {
   const year = line.closest('.rg-card')?.querySelector('.rg-card__year');
   const num = line.querySelector('.rg-card__count-num');
-  const word = line.querySelector('.rg-card__count-word');
   if (year) year.textContent = yearText;
   if (num) num.textContent = countNum;
-  if (word) word.textContent = countWord;
 }
 
 function setBarFill(line, percent) {
@@ -187,7 +184,6 @@ function setSkippedLine(line, opts) {
     opts.trackCount > 0
       ? `${opts.linkedCount}/${opts.trackCount}`
       : 'Skipped',
-    opts.trackCount > 0 ? ' linked' : '',
   );
   setBarFill(
     line,
@@ -221,12 +217,7 @@ function setCompletenessLine(line, opts) {
   const percent =
     opts.trackCount > 0 ? (opts.linkedCount / opts.trackCount) * 100 : 0;
   setBarFill(line, percent);
-  setReleaseTexts(
-    line,
-    opts.year || '',
-    `${opts.linkedCount}/${opts.trackCount}`,
-    ' linked',
-  );
+  setReleaseTexts(line, opts.year || '', `${opts.linkedCount}/${opts.trackCount}`);
   line.title = `${opts.title} — ${opts.linkedCount} of ${opts.trackCount} tracks linked`;
   line.setAttribute('aria-label', line.title);
 }
