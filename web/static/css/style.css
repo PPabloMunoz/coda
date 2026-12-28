@@ -972,6 +972,7 @@ select {
 
 .rg-card {
 	display: grid;
+	height: 100%;
 	grid-template-columns: 84px minmax(0, 1fr);
 	gap: 0.82rem;
 	align-items: start;
@@ -988,7 +989,7 @@ select {
 		background-color 180ms var(--ease-out);
 }
 
-/* Completeness is shown by the status word and bar on the release
+/* Completeness is shown by the counts text and bar on the release
    line below, not a colored bar on the card edge. */
 
 @media (hover: hover) and (pointer: fine) {
@@ -1045,8 +1046,16 @@ select {
 	}
 }
 
+/* Flex so the card inside stretches to the full grid-row height;
+   as a plain block child it would keep its content height. */
 .rg-card-wrap {
 	position: relative;
+	display: flex;
+	min-width: 0;
+}
+
+.rg-card-wrap > .rg-card {
+	flex: 1 1 auto;
 	min-width: 0;
 }
 
@@ -1108,8 +1117,17 @@ select {
 }
 
 .rg-card__body {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
 	min-width: 0;
 	padding-top: 0.05rem;
+}
+
+/* Status line + bar pinned to the bottom: flexible space above the
+   foot absorbs title/credit wrapping, so bars align across a row. */
+.rg-card__foot {
+	margin-top: auto;
 }
 
 .rg-card__title {
@@ -1141,38 +1159,32 @@ select {
 	overflow-wrap: anywhere;
 }
 
-/* Completeness reads as a categorical word, never a dot or an
-   interpolated hue: green only when complete, orange while partial,
-   red when nothing is linked. */
-.rg-card__status {
-	font-size: 0.82rem;
-	font-weight: 650;
-}
-
-.rg-card__release.is-complete .rg-card__status {
-	color: var(--ok);
-}
-
-.rg-card__release.is-partial .rg-card__status {
-	color: var(--warning);
-}
-
-.rg-card__release.is-missing .rg-card__status {
-	color: var(--danger);
-}
-
-.rg-card__release.is-skipped .rg-card__status,
-.rg-card__release.is-loading .rg-card__status {
-	color: var(--faint);
-}
-
+/* Completeness reads from the counts text color and the bar below,
+   never a dot or an interpolated hue: green only when complete,
+   orange while partial, red when nothing is linked. The numbers
+   themselves (0/x, x/x) carry the state without color too. */
 .rg-card__counts {
 	color: var(--muted);
+	font-size: 0.82rem;
+	font-weight: 650;
 	font-variant-numeric: tabular-nums;
 }
 
-.rg-card__counts:empty {
-	display: none;
+.rg-card__release.is-complete .rg-card__counts {
+	color: var(--ok);
+}
+
+.rg-card__release.is-partial .rg-card__counts {
+	color: var(--warning);
+}
+
+.rg-card__release.is-missing .rg-card__counts {
+	color: var(--danger);
+}
+
+.rg-card__release.is-skipped .rg-card__counts,
+.rg-card__release.is-loading .rg-card__counts {
+	color: var(--faint);
 }
 
 /* Linked-share bar under the status line (same pattern as the artist

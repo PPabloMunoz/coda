@@ -79,14 +79,17 @@ export function releaseGroupCard(group, options = {}) {
   const title = el('h3', 'rg-card__title', group.title);
   const releaseLine = el('p', 'rg-card__release is-loading');
   releaseLine.append(
-    el('span', 'rg-card__status', 'Checking saved release…'),
-    el('span', 'rg-card__counts'),
+    el('span', 'rg-card__counts', 'Checking saved release…'),
   );
   const bar = el('span', 'rg-card__bar');
   bar.append(el('span', 'rg-card__bar-fill'));
   bar.setAttribute('aria-hidden', 'true');
+  // Status line + bar pin to the card bottom (see .rg-card__foot) so
+  // every card in a grid row lines up regardless of title/credit wraps.
+  const foot = el('div', 'rg-card__foot');
+  foot.append(releaseLine, bar);
 
-  body.append(title, releaseLine, bar);
+  body.append(title);
 
   if (showCredit) {
     const credit = el('p', 'rg-card__credit');
@@ -94,6 +97,7 @@ export function releaseGroupCard(group, options = {}) {
     if (!credit.textContent) credit.hidden = true;
     body.append(credit);
   }
+  body.append(foot);
 
   card.append(art, body);
   return { card, releaseLine };
@@ -119,17 +123,9 @@ export function releaseCompleteness(trackCount, linkedCount) {
   return 'missing';
 }
 
-const STATUS_WORDS = {
-  complete: 'Complete',
-  partial: 'Partially linked',
-  missing: 'No tracks linked',
-};
-
-function setReleaseLineTexts(line, statusText, countsText) {
-  const status = line.querySelector('.rg-card__status');
+function setCountsText(line, text) {
   const counts = line.querySelector('.rg-card__counts');
-  if (status) status.textContent = statusText;
-  if (counts) counts.textContent = countsText;
+  if (counts) counts.textContent = text;
 }
 
 function setBarFill(line, percent) {
@@ -182,8 +178,8 @@ function setSkippedLine(line, opts) {
       ? [opts.year, `${opts.linkedCount}/${opts.trackCount} linked`]
           .filter(Boolean)
           .join(', ')
-      : opts.year || '';
-  setReleaseLineTexts(line, 'Skipped', counts);
+      : opts.year || 'Skipped';
+  setCountsText(line, counts);
   setBarFill(
     line,
     opts.trackCount > 0 ? (opts.linkedCount / opts.trackCount) * 100 : 0,
@@ -217,11 +213,7 @@ function setCompletenessLine(line, opts) {
     opts.trackCount > 0 ? (opts.linkedCount / opts.trackCount) * 100 : 0;
   setBarFill(line, percent);
   const counts = `${opts.linkedCount}/${opts.trackCount} linked`;
-  setReleaseLineTexts(
-    line,
-    STATUS_WORDS[status],
-    [opts.year, counts].filter(Boolean).join(', '),
-  );
+  setCountsText(line, [opts.year, counts].filter(Boolean).join(', '));
   line.title = `${opts.title} — ${opts.linkedCount} of ${opts.trackCount} tracks linked`;
   line.setAttribute('aria-label', line.title);
 }
@@ -278,7 +270,7 @@ export async function hydrateReleaseLine(line, group, cache) {
       }
       line.classList.add('is-missing');
       markCardMissing(line);
-      setReleaseLineTexts(line, 'No release saved yet', '');
+      setCountsText(line, 'No release saved yet');
       line.title = 'No release saved yet — no tracks linked';
       line.setAttribute('aria-label', line.title);
       return false;
@@ -316,7 +308,7 @@ export async function hydrateReleaseLine(line, group, cache) {
     );
     line.classList.add('is-missing');
     markCardMissing(line);
-    setReleaseLineTexts(line, 'Could not read saved release', '');
+    setCountsText(line, 'Could not read saved release');
     line.removeAttribute('aria-label');
     return false;
   }
