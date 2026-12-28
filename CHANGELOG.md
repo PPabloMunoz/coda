@@ -9,6 +9,8 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-28
+
 ### Fixed
 
 - Release-group cards now show completeness as a categorical progress
@@ -16,7 +18,8 @@ before upgrading and back up your database (see
   orange while partial, red at zero — instead of a dot whose
   interpolated color turned green well before completion on the artist
   page. Cards in a grid row now share one height, with the counts and
-  bar pinned to the card bottom.
+  bar pinned to the card bottom, and covers are larger with fewer
+  cards per row.
 
 ## [0.8.3] - 2026-12-27
 
