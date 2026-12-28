@@ -988,8 +988,8 @@ select {
 		background-color 180ms var(--ease-out);
 }
 
-/* Completeness is shown by the dot on the release line below, not a
-   colored bar on the card edge. */
+/* Completeness is shown by the status word and bar on the release
+   line below, not a colored bar on the card edge. */
 
 @media (hover: hover) and (pointer: fine) {
 	.rg-card:hover {
@@ -1131,77 +1131,90 @@ select {
 
 .rg-card__release {
 	display: flex;
-	align-items: center;
-	gap: 0.35rem;
-	margin-top: 0.25rem;
+	align-items: baseline;
+	gap: 0.5rem;
+	flex-wrap: wrap;
+	margin-top: 0.3rem;
 	color: var(--faint);
 	font-size: 0.72rem;
 	line-height: 1.35;
 	overflow-wrap: anywhere;
 }
 
-.rg-card__release::before {
-	content: '';
-	flex: none;
-	width: 0.34rem;
-	height: 0.34rem;
-	border-radius: 50%;
-	background: var(--line-strong);
+/* Completeness reads as a categorical word, never a dot or an
+   interpolated hue: green only when complete, orange while partial,
+   red when nothing is linked. */
+.rg-card__status {
+	font-size: 0.82rem;
+	font-weight: 650;
 }
 
-.rg-card__release.is-saved,
-.rg-card__release.is-complete {
-	color: var(--muted);
+.rg-card__release.is-complete .rg-card__status {
+	color: var(--ok);
 }
 
-.rg-card__release.is-saved::before,
-.rg-card__release.is-complete::before {
-	background: var(--ok);
+.rg-card__release.is-partial .rg-card__status {
+	color: var(--warning);
 }
 
-.rg-card__release.is-partial {
-	color: var(--muted);
+.rg-card__release.is-missing .rg-card__status {
+	color: var(--danger);
 }
 
-.rg-card__release.is-partial::before {
-	background: var(--warning);
-}
-
-.rg-card__release.is-missing {
-	color: var(--muted);
-}
-
-.rg-card__release.is-missing::before {
-	background: var(--danger);
-}
-
-.rg-card__release.is-skipped {
+.rg-card__release.is-skipped .rg-card__status,
+.rg-card__release.is-loading .rg-card__status {
 	color: var(--faint);
 }
 
-.rg-card__release.is-skipped::before {
+.rg-card__counts {
+	color: var(--muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.rg-card__counts:empty {
+	display: none;
+}
+
+/* Linked-share bar under the status line (same pattern as the artist
+   card bar). The track stays invisible until the card carries a status
+   class, so loading reserves the height without flashing a bar. */
+.rg-card__bar {
+	display: block;
+	width: 100%;
+	height: 4px;
+	margin-top: 0.45rem;
+	overflow: hidden;
+	background: transparent;
+}
+
+.rg-card.is-complete .rg-card__bar,
+.rg-card.is-partial .rg-card__bar,
+.rg-card.is-missing .rg-card__bar,
+.rg-card.is-inactive .rg-card__bar {
+	background: rgb(255 255 255 / 0.08);
+}
+
+.rg-card__bar-fill {
+	display: block;
+	height: 100%;
+	width: 0;
 	background: var(--faint);
 }
 
-.rg-card__release.is-loading::before {
+.rg-card.is-complete .rg-card__bar-fill {
+	background: var(--ok);
+}
+
+.rg-card.is-partial .rg-card__bar-fill {
+	background: var(--warning);
+}
+
+.rg-card.is-missing .rg-card__bar-fill {
+	background: var(--danger);
+}
+
+.rg-card.is-inactive .rg-card__bar-fill {
 	background: var(--faint);
-}
-
-/* Artist page only: the completeness dot interpolates red -> green by
-   the group's linked percentage (--progress-color set inline by
-   cards.js, with the special --danger/--ok colors at exactly 0%/100%).
-   The categorical colors above remain the fallback when the variable
-   is unset (e.g. no saved release yet). */
-[data-page='artist'] .rg-card__release.is-complete::before {
-	background: var(--progress-color, var(--ok));
-}
-
-[data-page='artist'] .rg-card__release.is-partial::before {
-	background: var(--progress-color, var(--warning));
-}
-
-[data-page='artist'] .rg-card__release.is-missing::before {
-	background: var(--progress-color, var(--danger));
 }
 
 .legend {

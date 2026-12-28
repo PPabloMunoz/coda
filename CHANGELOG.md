@@ -9,6 +9,14 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+### Fixed
+
+- Release-group cards now show completeness as a categorical status
+  word and progress bar — green “Complete” only at 100% linked, orange
+  “Partially linked” while partial, red “No tracks linked” at zero —
+  instead of a dot whose interpolated color turned green well before
+  completion on the artist page.
+
 ## [0.8.3] - 2026-12-27
 
 ### Changed

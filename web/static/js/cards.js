@@ -77,13 +77,16 @@ export function releaseGroupCard(group, options = {}) {
     body.append(el('span', 'tag', typeLabel(group.type)));
   }
   const title = el('h3', 'rg-card__title', group.title);
-  const releaseLine = el(
-    'p',
-    'rg-card__release is-loading',
-    'Checking saved release…',
+  const releaseLine = el('p', 'rg-card__release is-loading');
+  releaseLine.append(
+    el('span', 'rg-card__status', 'Checking saved release…'),
+    el('span', 'rg-card__counts'),
   );
+  const bar = el('span', 'rg-card__bar');
+  bar.append(el('span', 'rg-card__bar-fill'));
+  bar.setAttribute('aria-hidden', 'true');
 
-  body.append(title, releaseLine);
+  body.append(title, releaseLine, bar);
 
   if (showCredit) {
     const credit = el('p', 'rg-card__credit');
@@ -114,6 +117,24 @@ export function releaseCompleteness(trackCount, linkedCount) {
   if (trackCount > 0 && linkedCount >= trackCount) return 'complete';
   if (linkedCount > 0) return 'partial';
   return 'missing';
+}
+
+const STATUS_WORDS = {
+  complete: 'Complete',
+  partial: 'Partially linked',
+  missing: 'No tracks linked',
+};
+
+function setReleaseLineTexts(line, statusText, countsText) {
+  const status = line.querySelector('.rg-card__status');
+  const counts = line.querySelector('.rg-card__counts');
+  if (status) status.textContent = statusText;
+  if (counts) counts.textContent = countsText;
+}
+
+function setBarFill(line, percent) {
+  const fill = line.closest('.rg-card')?.querySelector('.rg-card__bar-fill');
+  if (fill) fill.style.width = `${percent}%`;
 }
 
 export function releaseGroupToggleButton(group, onToggle) {
@@ -155,13 +176,18 @@ function setSkippedLine(line, opts) {
   if (card) {
     card.classList.remove('is-complete', 'is-partial', 'is-missing');
     card.classList.add('is-inactive');
-    card.style.removeProperty('--progress-color');
   }
   const counts =
     opts.trackCount > 0
-      ? `Skipped, ${opts.linkedCount}/${opts.trackCount} linked`
-      : 'Skipped';
-  line.textContent = [opts.year, counts].filter(Boolean).join(', ');
+      ? [opts.year, `${opts.linkedCount}/${opts.trackCount} linked`]
+          .filter(Boolean)
+          .join(', ')
+      : opts.year || '';
+  setReleaseLineTexts(line, 'Skipped', counts);
+  setBarFill(
+    line,
+    opts.trackCount > 0 ? (opts.linkedCount / opts.trackCount) * 100 : 0,
+  );
   line.title = `${opts.title} — skipped, excluded from linked totals`;
   line.setAttribute('aria-label', line.title);
 }
@@ -186,14 +212,16 @@ function setCompletenessLine(line, opts) {
   if (card) {
     card.classList.remove('is-complete', 'is-partial', 'is-missing');
     card.classList.add(`is-${status}`);
-    const percent =
-      opts.trackCount > 0
-        ? (opts.linkedCount / opts.trackCount) * 100
-        : 0;
-    card.style.setProperty('--progress-color', progressColor(percent));
   }
+  const percent =
+    opts.trackCount > 0 ? (opts.linkedCount / opts.trackCount) * 100 : 0;
+  setBarFill(line, percent);
   const counts = `${opts.linkedCount}/${opts.trackCount} linked`;
-  line.textContent = [opts.year, counts].filter(Boolean).join(', ');
+  setReleaseLineTexts(
+    line,
+    STATUS_WORDS[status],
+    [opts.year, counts].filter(Boolean).join(', '),
+  );
   line.title = `${opts.title} — ${opts.linkedCount} of ${opts.trackCount} tracks linked`;
   line.setAttribute('aria-label', line.title);
 }
@@ -250,7 +278,7 @@ export async function hydrateReleaseLine(line, group, cache) {
       }
       line.classList.add('is-missing');
       markCardMissing(line);
-      line.textContent = 'No release saved yet';
+      setReleaseLineTexts(line, 'No release saved yet', '');
       line.title = 'No release saved yet — no tracks linked';
       line.setAttribute('aria-label', line.title);
       return false;
@@ -288,7 +316,7 @@ export async function hydrateReleaseLine(line, group, cache) {
     );
     line.classList.add('is-missing');
     markCardMissing(line);
-    line.textContent = 'Could not read saved release';
+    setReleaseLineTexts(line, 'Could not read saved release', '');
     line.removeAttribute('aria-label');
     return false;
   }
