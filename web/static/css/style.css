@@ -966,14 +966,14 @@ select {
 
 .rg-grid {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(245px, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
 	gap: 0.8rem;
 }
 
 .rg-card {
 	display: grid;
 	height: 100%;
-	grid-template-columns: 84px minmax(0, 1fr);
+	grid-template-columns: 128px minmax(0, 1fr);
 	gap: 0.82rem;
 	align-items: start;
 	position: relative;
