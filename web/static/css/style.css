@@ -1163,6 +1163,18 @@ select {
    never a dot or an interpolated hue: green only when complete,
    orange while partial, red when nothing is linked. The numbers
    themselves (0/x, x/x) carry the state without color too. */
+/* The year is plain metadata: never state-colored or bold. */
+.rg-card__year {
+	color: var(--faint);
+	font-size: 0.78rem;
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+}
+
+.rg-card__year:empty {
+	display: none;
+}
+
 .rg-card__counts {
 	color: var(--muted);
 	font-size: 0.82rem;

@@ -79,6 +79,7 @@ export function releaseGroupCard(group, options = {}) {
   const title = el('h3', 'rg-card__title', group.title);
   const releaseLine = el('p', 'rg-card__release is-loading');
   releaseLine.append(
+    el('span', 'rg-card__year'),
     el('span', 'rg-card__counts', 'Checking saved release…'),
   );
   const bar = el('span', 'rg-card__bar');
@@ -123,9 +124,11 @@ export function releaseCompleteness(trackCount, linkedCount) {
   return 'missing';
 }
 
-function setCountsText(line, text) {
+function setReleaseTexts(line, yearText, countsText) {
+  const year = line.querySelector('.rg-card__year');
   const counts = line.querySelector('.rg-card__counts');
-  if (counts) counts.textContent = text;
+  if (year) year.textContent = yearText;
+  if (counts) counts.textContent = countsText;
 }
 
 function setBarFill(line, percent) {
@@ -173,13 +176,13 @@ function setSkippedLine(line, opts) {
     card.classList.remove('is-complete', 'is-partial', 'is-missing');
     card.classList.add('is-inactive');
   }
-  const counts =
+  setReleaseTexts(
+    line,
+    opts.year || '',
     opts.trackCount > 0
-      ? [opts.year, `${opts.linkedCount}/${opts.trackCount} linked`]
-          .filter(Boolean)
-          .join(', ')
-      : opts.year || 'Skipped';
-  setCountsText(line, counts);
+      ? `${opts.linkedCount}/${opts.trackCount} linked`
+      : 'Skipped',
+  );
   setBarFill(
     line,
     opts.trackCount > 0 ? (opts.linkedCount / opts.trackCount) * 100 : 0,
@@ -212,8 +215,11 @@ function setCompletenessLine(line, opts) {
   const percent =
     opts.trackCount > 0 ? (opts.linkedCount / opts.trackCount) * 100 : 0;
   setBarFill(line, percent);
-  const counts = `${opts.linkedCount}/${opts.trackCount} linked`;
-  setCountsText(line, [opts.year, counts].filter(Boolean).join(', '));
+  setReleaseTexts(
+    line,
+    opts.year || '',
+    `${opts.linkedCount}/${opts.trackCount} linked`,
+  );
   line.title = `${opts.title} — ${opts.linkedCount} of ${opts.trackCount} tracks linked`;
   line.setAttribute('aria-label', line.title);
 }
@@ -270,7 +276,7 @@ export async function hydrateReleaseLine(line, group, cache) {
       }
       line.classList.add('is-missing');
       markCardMissing(line);
-      setCountsText(line, 'No release saved yet');
+      setReleaseTexts(line, '', 'No release saved yet');
       line.title = 'No release saved yet — no tracks linked';
       line.setAttribute('aria-label', line.title);
       return false;
@@ -308,7 +314,7 @@ export async function hydrateReleaseLine(line, group, cache) {
     );
     line.classList.add('is-missing');
     markCardMissing(line);
-    setCountsText(line, 'Could not read saved release');
+    setReleaseTexts(line, '', 'Could not read saved release');
     line.removeAttribute('aria-label');
     return false;
   }
