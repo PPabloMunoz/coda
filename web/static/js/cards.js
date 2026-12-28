@@ -77,11 +77,14 @@ export function releaseGroupCard(group, options = {}) {
     body.append(el('span', 'tag', typeLabel(group.type)));
   }
   const title = el('h3', 'rg-card__title', group.title);
+  const year = el('p', 'rg-card__year');
   const releaseLine = el('p', 'rg-card__release is-loading');
-  releaseLine.append(
-    el('span', 'rg-card__year'),
-    el('span', 'rg-card__counts', 'Checking saved release…'),
+  const counts = el('span', 'rg-card__counts');
+  counts.append(
+    el('span', 'rg-card__count-num', 'Checking saved release…'),
+    el('span', 'rg-card__count-word'),
   );
+  releaseLine.append(counts);
   const bar = el('span', 'rg-card__bar');
   bar.append(el('span', 'rg-card__bar-fill'));
   bar.setAttribute('aria-hidden', 'true');
@@ -90,7 +93,7 @@ export function releaseGroupCard(group, options = {}) {
   const foot = el('div', 'rg-card__foot');
   foot.append(releaseLine, bar);
 
-  body.append(title);
+  body.append(title, year);
 
   if (showCredit) {
     const credit = el('p', 'rg-card__credit');
@@ -124,11 +127,13 @@ export function releaseCompleteness(trackCount, linkedCount) {
   return 'missing';
 }
 
-function setReleaseTexts(line, yearText, countsText) {
-  const year = line.querySelector('.rg-card__year');
-  const counts = line.querySelector('.rg-card__counts');
+function setReleaseTexts(line, yearText, countNum, countWord = '') {
+  const year = line.closest('.rg-card')?.querySelector('.rg-card__year');
+  const num = line.querySelector('.rg-card__count-num');
+  const word = line.querySelector('.rg-card__count-word');
   if (year) year.textContent = yearText;
-  if (counts) counts.textContent = countsText;
+  if (num) num.textContent = countNum;
+  if (word) word.textContent = countWord;
 }
 
 function setBarFill(line, percent) {
@@ -180,8 +185,9 @@ function setSkippedLine(line, opts) {
     line,
     opts.year || '',
     opts.trackCount > 0
-      ? `${opts.linkedCount}/${opts.trackCount} linked`
+      ? `${opts.linkedCount}/${opts.trackCount}`
       : 'Skipped',
+    opts.trackCount > 0 ? ' linked' : '',
   );
   setBarFill(
     line,
@@ -218,7 +224,8 @@ function setCompletenessLine(line, opts) {
   setReleaseTexts(
     line,
     opts.year || '',
-    `${opts.linkedCount}/${opts.trackCount} linked`,
+    `${opts.linkedCount}/${opts.trackCount}`,
+    ' linked',
   );
   line.title = `${opts.title} — ${opts.linkedCount} of ${opts.trackCount} tracks linked`;
   line.setAttribute('aria-label', line.title);

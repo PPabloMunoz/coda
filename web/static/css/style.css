@@ -1163,11 +1163,14 @@ select {
    never a dot or an interpolated hue: green only when complete,
    orange while partial, red when nothing is linked. The numbers
    themselves (0/x, x/x) carry the state without color too. */
-/* The year is plain metadata: never state-colored or bold. */
+/* The year sits under the title as plain metadata: never
+   state-colored or bold. */
 .rg-card__year {
+	display: block;
 	color: var(--faint);
 	font-size: 0.78rem;
 	font-weight: 400;
+	line-height: 1.35;
 	font-variant-numeric: tabular-nums;
 }
 
@@ -1175,28 +1178,38 @@ select {
 	display: none;
 }
 
+/* Only the numbers carry the state color; the word "linked" after
+   them stays plain muted text. Message-only states (no release,
+   error, loading) put their whole text in the number span. */
 .rg-card__counts {
 	color: var(--muted);
 	font-size: 0.82rem;
-	font-weight: 650;
 	font-variant-numeric: tabular-nums;
 }
 
-.rg-card__release.is-complete .rg-card__counts {
+.rg-card__count-num {
+	font-weight: 650;
+}
+
+.rg-card__release.is-complete .rg-card__count-num {
 	color: var(--ok);
 }
 
-.rg-card__release.is-partial .rg-card__counts {
+.rg-card__release.is-partial .rg-card__count-num {
 	color: var(--warning);
 }
 
-.rg-card__release.is-missing .rg-card__counts {
+.rg-card__release.is-missing .rg-card__count-num {
 	color: var(--danger);
 }
 
-.rg-card__release.is-skipped .rg-card__counts,
-.rg-card__release.is-loading .rg-card__counts {
+.rg-card__release.is-skipped .rg-card__count-num,
+.rg-card__release.is-loading .rg-card__count-num {
 	color: var(--faint);
+}
+
+.rg-card__count-word:empty {
+	display: none;
 }
 
 /* Linked-share bar under the status line (same pattern as the artist
