@@ -9,6 +9,18 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-12-28
+
+### Fixed
+
+- Cover downloads now only target authorized provider hosts
+  (Cover Art Archive/archive.org, Deezer, iTunes, and Wikimedia
+  CDNs), and the fetcher's dialer rejects private, loopback, and
+  link-local addresses, closing an SSRF path where a poisoned cover
+  URL could make the server request internal addresses. Operator-
+  pasted cover URLs still work, subject to the same dial-time
+  filtering.
+
 ## [0.8.4] - 2026-12-28
 
 ### Fixed
