@@ -138,7 +138,7 @@ func (f *Fetcher) fetchWikimedia(ctx context.Context, name string) (*Result, err
 		return nil, apperrors.ErrNotFound
 	}
 
-	body, _, err := f.download(ctx, photoURL)
+	body, _, err := f.download(ctx, photoURL, false)
 	if err != nil {
 		if apperrors.Is(err, apperrors.ErrNotFound) {
 			return nil, apperrors.ErrNotFound

@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode"
 
@@ -57,6 +59,22 @@ const (
 	DefaultMaxBytes int64 = 15 << 20
 )
 
+// artworkHostSuffixes bounds provider downloads to the fixed CDN/archive
+// hosts the providers serve covers from. Exact hosts are seeded per
+// Fetcher from these plus the configured provider base hostnames.
+var artworkHostSuffixes = []string{
+	".archive.org",   // CAA originals and their redirect targets
+	".dzcdn.net",     // Deezer CDN
+	".mzstatic.com",  // Apple/iTunes CDN
+	".wikimedia.org", // Wikimedia upload thumbs
+}
+
+var artworkHostsExact = []string{
+	"coverartarchive.org",
+	"archive.org",
+	"upload.wikimedia.org",
+}
+
 // Result is one fetched cover image.
 type Result struct {
 	Bytes []byte
@@ -87,6 +105,11 @@ type Config struct {
 	// within one fetch. <=0 defaults (capped at FetchTimeout).
 	ProviderTimeout time.Duration
 	Logger          utils.Logger // optional (nil = noop); transient failures log at Warn
+	// AllowPrivateHosts disables the SSRF host allowlist and dial-time
+	// private-IP filtering. For tests and local provider mirrors only;
+	// production wiring never sets it. A loopback/private provider base
+	// URL enables it implicitly (see New).
+	AllowPrivateHosts bool
 }
 
 type Fetcher struct {
@@ -103,6 +126,15 @@ type Fetcher struct {
 	// FetchArtist holds one slot for its whole provider fan-out.
 	sem chan struct{}
 	log utils.Logger
+	// allowPrivateHosts disables the SSRF guards (download host
+	// allowlist and dial-time private-IP filtering). It is derived in
+	// New when a configured provider base points at a loopback/private
+	// host (local mirrors, httptest servers); the production defaults
+	// are public hosts, so the guards stay on there.
+	allowPrivateHosts bool
+	// allowedHosts is the exact-match half of the download allowlist:
+	// artworkHostsExact plus the configured base hostnames.
+	allowedHosts map[string]struct{}
 }
 
 // errImageTooLarge is a control-flow signal, not an API error: download
@@ -219,19 +251,120 @@ func New(cfg Config) (*Fetcher, error) {
 			cfg.ProviderTimeout = cfg.FetchTimeout
 		}
 	}
+	allowPrivate := cfg.AllowPrivateHosts ||
+		baseHostIsPrivate(cfg.CAABaseURL) ||
+		baseHostIsPrivate(cfg.DeezerBaseURL) ||
+		baseHostIsPrivate(cfg.ITunesBaseURL) ||
+		baseHostIsPrivate(cfg.CommonsBaseURL)
+	allowedHosts := make(map[string]struct{}, len(artworkHostsExact)+4)
+	for _, host := range artworkHostsExact {
+		allowedHosts[host] = struct{}{}
+	}
+	for _, base := range []string{
+		cfg.CAABaseURL,
+		cfg.DeezerBaseURL,
+		cfg.ITunesBaseURL,
+		cfg.CommonsBaseURL,
+	} {
+		if parsed, err := url.Parse(base); err == nil && parsed.Hostname() != "" {
+			allowedHosts[strings.ToLower(parsed.Hostname())] = struct{}{}
+		}
+	}
 	return &Fetcher{
-		caaBase:         strings.TrimRight(cfg.CAABaseURL, "/"),
-		deezerBase:      strings.TrimRight(cfg.DeezerBaseURL, "/"),
-		itunesBase:      strings.TrimRight(cfg.ITunesBaseURL, "/"),
-		commonsBase:     strings.TrimRight(cfg.CommonsBaseURL, "/"),
-		http:            &http.Client{Timeout: cfg.Timeout},
-		ua:              cfg.UserAgent,
-		maxBytes:        cfg.MaxBytes,
-		fetchTimeout:    cfg.FetchTimeout,
-		providerTimeout: cfg.ProviderTimeout,
-		sem:             make(chan struct{}, cfg.Concurrency),
-		log:             utils.OrNoop(cfg.Logger),
+		caaBase:           strings.TrimRight(cfg.CAABaseURL, "/"),
+		deezerBase:        strings.TrimRight(cfg.DeezerBaseURL, "/"),
+		itunesBase:        strings.TrimRight(cfg.ITunesBaseURL, "/"),
+		commonsBase:       strings.TrimRight(cfg.CommonsBaseURL, "/"),
+		http:              newGuardedClient(cfg.Timeout, allowPrivate),
+		allowPrivateHosts: allowPrivate,
+		allowedHosts:      allowedHosts,
+		ua:                cfg.UserAgent,
+		maxBytes:          cfg.MaxBytes,
+		fetchTimeout:      cfg.FetchTimeout,
+		providerTimeout:   cfg.ProviderTimeout,
+		sem:               make(chan struct{}, cfg.Concurrency),
+		log:               utils.OrNoop(cfg.Logger),
 	}, nil
+}
+
+// blockedIP reports whether ip must never be dialed for a cover fetch:
+// private, loopback, link-local (incl. cloud metadata 169.254.0.0/16),
+// multicast, and unspecified addresses.
+func blockedIP(ip net.IP) bool {
+	return ip.IsPrivate() ||
+		ip.IsLoopback() ||
+		ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() ||
+		ip.IsUnspecified()
+}
+
+// baseHostIsPrivate reports whether a configured provider base URL
+// points at a loopback/private host (httptest servers, local mirrors).
+func baseHostIsPrivate(raw string) bool {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	host := parsed.Hostname()
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && blockedIP(ip)
+}
+
+// newGuardedClient builds the fetcher HTTP client. Unless allowPrivate
+// is set, its dialer rejects blocked IPs at dial time — after DNS
+// resolution, so rebinding and redirects to internal addresses are
+// covered too. Redirects are capped at 5 hops.
+func newGuardedClient(timeout time.Duration, allowPrivate bool) *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if !allowPrivate {
+		dialer := &net.Dialer{
+			Control: func(_, address string, _ syscall.RawConn) error {
+				host, _, err := net.SplitHostPort(address)
+				if err != nil {
+					return fmt.Errorf("artwork: bad dial address %q", address)
+				}
+				ip := net.ParseIP(host)
+				if ip == nil {
+					return fmt.Errorf("artwork: bad dial address %q", address)
+				}
+				if blockedIP(ip) {
+					return fmt.Errorf("artwork: blocked dial to %s", ip)
+				}
+				return nil
+			},
+		}
+		transport.DialContext = dialer.DialContext
+	}
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: transport,
+		CheckRedirect: func(_ *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("artwork: too many redirects")
+			}
+			return nil
+		},
+	}
+}
+
+// allowedArtworkHost reports whether host is an authorized provider
+// download target: an exact configured host or a known CDN/archive
+// suffix. The leading dot in the suffixes keeps lookalikes such as
+// "evilarchive.org" and "archive.org.evil.com" out.
+func (f *Fetcher) allowedArtworkHost(host string) bool {
+	host = strings.ToLower(host)
+	if _, ok := f.allowedHosts[host]; ok {
+		return true
+	}
+	for _, suffix := range artworkHostSuffixes {
+		if strings.HasSuffix(host, suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 // acquire holds one provider-chain slot until release is called. It honors
@@ -413,8 +546,34 @@ func (f *Fetcher) normalizeResult(ctx context.Context, source, sourceURL string,
 // over maxBytes fails fast without reading the body, and large or
 // unknown-length bodies serialize on largeDownloadSem so several 15MB
 // originals can never sit in memory together; thumbnails stay concurrent.
-func (f *Fetcher) download(ctx context.Context, url string) ([]byte, string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+//
+// Unless allowAnyHost is set, the URL host must be an authorized provider
+// host (see allowedArtworkHost): provider URLs arrive in API payloads, so
+// they are untrusted input to this request. FetchURL passes allowAnyHost
+// for operator-supplied URLs; the dial-time IP filter on the client still
+// applies there. allowPrivateHosts (derived from loopback/private base
+// URLs) skips the host check for local mirrors and tests.
+func (f *Fetcher) download(
+	ctx context.Context,
+	rawURL string,
+	allowAnyHost bool,
+) ([]byte, string, error) {
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed.Host == "" ||
+		(parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return nil, "", apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("artwork: bad download url %q", rawURL),
+		)
+	}
+	if !allowAnyHost && !f.allowPrivateHosts &&
+		!f.allowedArtworkHost(parsed.Hostname()) {
+		return nil, "", apperrors.Wrap(
+			apperrors.ErrInternal,
+			fmt.Errorf("artwork: download host %q not allowed", parsed.Hostname()),
+		)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, "", apperrors.Wrap(
 			apperrors.ErrInternal,
@@ -478,7 +637,7 @@ func (f *Fetcher) download(ctx context.Context, url string) ([]byte, string, err
 		)
 	}
 	body := buf.Bytes()
-	f.debugf("artwork: downloaded %d bytes %s", len(body), url)
+	f.debugf("artwork: downloaded %d bytes %s", len(body), rawURL)
 	if int64(len(body)) > f.maxBytes {
 		// Too big for the cache: signal the chain to try the next
 		// provider instead of failing the fetch.
@@ -531,7 +690,7 @@ func (f *Fetcher) FetchURL(ctx context.Context, rawURL string) (*Result, error) 
 	}
 	defer release()
 	f.debugf("artwork: fetch URL (in-flight %d/%d)", len(f.sem), cap(f.sem))
-	body, _, err := f.download(ctx, raw)
+	body, _, err := f.download(ctx, raw, true)
 	if err != nil {
 		switch {
 		case errors.Is(err, errImageTooLarge):

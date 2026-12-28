@@ -1155,7 +1155,7 @@ func TestDownloadGuards(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := f.download(ctx, srv.URL+"/big.png"); !stderrors.Is(err, errImageTooLarge) {
+		if _, _, err := f.download(ctx, srv.URL+"/big.png", false); !stderrors.Is(err, errImageTooLarge) {
 			t.Errorf("download = %v, want image-too-large", err)
 		}
 	})
@@ -1172,7 +1172,7 @@ func TestDownloadGuards(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := f.download(ctx, srv.URL+"/empty.png"); err == nil {
+		if _, _, err := f.download(ctx, srv.URL+"/empty.png", false); err == nil {
 			t.Error("download = nil, want empty-image error")
 		} else if apperrors.Is(err, apperrors.ErrNotFound) {
 			t.Errorf("download = NOT_FOUND, want content error")
@@ -1192,7 +1192,7 @@ func TestDownloadGuards(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := f.download(ctx, srv.URL+"/page"); err == nil {
+		if _, _, err := f.download(ctx, srv.URL+"/page", false); err == nil {
 			t.Error("download = nil, want content-type error")
 		} else if apperrors.Is(err, apperrors.ErrNotFound) {
 			t.Errorf("download = NOT_FOUND, want content error")

@@ -131,7 +131,7 @@ func (f *Fetcher) fetchiTunes(ctx context.Context, artist, album string) (*Resul
 	// Already-600 URLs are untouched by the replacement.
 	coverURL = strings.Replace(coverURL, "100x100", "600x600", 1)
 
-	body, _, err := f.download(ctx, coverURL)
+	body, _, err := f.download(ctx, coverURL, false)
 	if err != nil {
 		if apperrors.Is(err, apperrors.ErrNotFound) {
 			return nil, apperrors.ErrNotFound
@@ -236,7 +236,7 @@ func (f *Fetcher) fetchiTunesArtist(ctx context.Context, name string) (*Result, 
 	// Already-600 URLs are untouched by the replacement.
 	coverURL = strings.Replace(coverURL, "100x100", "600x600", 1)
 
-	body, _, err := f.download(ctx, coverURL)
+	body, _, err := f.download(ctx, coverURL, false)
 	if err != nil {
 		if apperrors.Is(err, apperrors.ErrNotFound) {
 			return nil, apperrors.ErrNotFound
