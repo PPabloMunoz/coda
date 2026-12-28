@@ -159,7 +159,7 @@ func (f *Fetcher) fetchDeezer(ctx context.Context, artist, album string) (*Resul
 		return nil, apperrors.ErrNotFound
 	}
 
-	body, _, err := f.download(ctx, coverURL)
+	body, _, err := f.download(ctx, coverURL, false)
 	if err != nil {
 		if apperrors.Is(err, apperrors.ErrNotFound) {
 			return nil, apperrors.ErrNotFound
@@ -267,7 +267,7 @@ func (f *Fetcher) fetchDeezerArtist(ctx context.Context, name string) (*Result, 
 		return nil, apperrors.ErrNotFound
 	}
 
-	body, _, err := f.download(ctx, pictureURL)
+	body, _, err := f.download(ctx, pictureURL, false)
 	if err != nil {
 		if apperrors.Is(err, apperrors.ErrNotFound) {
 			return nil, apperrors.ErrNotFound

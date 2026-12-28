@@ -11,7 +11,7 @@ import (
 
 func newURLTestArt(t *testing.T, maxBytes int64) *artwork.Fetcher {
 	t.Helper()
-	cfg := artwork.Config{UserAgent: "coda-test"}
+	cfg := artwork.Config{UserAgent: "coda-test", AllowPrivateHosts: true}
 	if maxBytes > 0 {
 		cfg.MaxBytes = maxBytes
 	}

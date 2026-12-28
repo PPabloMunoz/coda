@@ -16,13 +16,13 @@ import (
 // Code survives for errors.Is.
 func (f *Fetcher) fetchCAA(ctx context.Context, releaseMBID string) (*Result, error) {
 	thumb := f.caaBase + "/release/" + releaseMBID + "/front-1200"
-	if body, _, err := f.download(ctx, thumb); err == nil {
+	if body, _, err := f.download(ctx, thumb, false); err == nil {
 		return f.normalizeResult(ctx, SourceCoverArtArchive, thumb, body)
 	} else if !apperrors.Is(err, apperrors.ErrNotFound) {
 		return nil, err
 	}
 	orig := f.caaBase + "/release/" + releaseMBID + "/front"
-	body, _, err := f.download(ctx, orig)
+	body, _, err := f.download(ctx, orig, false)
 	if err != nil {
 		if apperrors.Is(err, apperrors.ErrNotFound) {
 			return nil, apperrors.ErrNotFound

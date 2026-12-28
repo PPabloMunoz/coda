@@ -14,7 +14,9 @@ import (
 
 func newURLTestFetcher(t *testing.T, maxBytes int64) *Fetcher {
 	t.Helper()
-	cfg := Config{UserAgent: "coda-test"}
+	// Tests fetch from httptest loopback servers, which the production
+	// SSRF guards would otherwise reject.
+	cfg := Config{UserAgent: "coda-test", AllowPrivateHosts: true}
 	if maxBytes > 0 {
 		cfg.MaxBytes = maxBytes
 	}
