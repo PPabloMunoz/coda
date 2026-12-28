@@ -9,6 +9,15 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+### Fixed
+
+- Release-group cards now show completeness as a categorical progress
+  bar with a matching colored counts line — green only at 100% linked,
+  orange while partial, red at zero — instead of a dot whose
+  interpolated color turned green well before completion on the artist
+  page. Cards in a grid row now share one height, with the counts and
+  bar pinned to the card bottom.
+
 ## [0.8.3] - 2026-12-27
 
 ### Changed
