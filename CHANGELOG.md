@@ -9,6 +9,14 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+## [0.8.6] - 2026-12-31
+
+### Fixed
+
+- In a release group's Link file dialog, filtering the unlinked
+  files down to a single result now autoselects it, and pressing
+  Enter in the search field links it without clicking first.
+
 ## [0.8.5] - 2026-12-28
 
 ### Fixed
