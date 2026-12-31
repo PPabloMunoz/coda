@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/ppablomunoz/coda/internal/musicbrainz"
 	"github.com/ppablomunoz/coda/internal/tasks"
 )
 
@@ -74,6 +75,70 @@ func TestRefreshReleaseGroupTagsEmpty(t *testing.T) {
 	}
 	if env.queue.HasTask(tasks.TaskRelinkRelease, linkTestRelID) {
 		t.Error("relink task queued for zero files, want none")
+	}
+}
+
+// TestRefreshReleaseGroupUpdatesTracks re-fetches the saved release from
+// MusicBrainz and upserts it: a renamed track in the stub response lands
+// in the DB and the handler answers 200 with the group.
+func TestRefreshReleaseGroupUpdatesTracks(t *testing.T) {
+	env := newTestEnv(t)
+	seedLinkRelease(t, env.st)
+
+	env.mbMux.HandleFunc("/release/"+linkTestRelID, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(musicbrainz.Release{
+			ID: linkTestRelID, Title: "Link Release", Status: "Official",
+			ReleaseGroup: musicbrainz.ReleaseGroup{
+				ID: linkTestGroupID, Title: "Link Group", PrimaryType: "Album",
+			},
+			Media: []musicbrainz.Medium{{Position: 1, Tracks: []musicbrainz.ReleaseTrack{{
+				ID: linkTestTrackID, Position: 1, Number: "1", Title: "Renamed Track",
+				Recording: musicbrainz.RecordingRef{ID: "77777777-8888-4999-baaa-bbbbbbbbbbbb"},
+			}}}},
+		})
+	})
+
+	w := doRequest(t, env.router, "POST",
+		"/api/v1/release-groups/"+linkTestGroupID+"/refresh", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("refresh = %d, want 200 (%s)", w.Code, w.Body.String())
+	}
+
+	got, err := env.st.GetRelease(context.Background(), linkTestRelID, false)
+	if err != nil {
+		t.Fatalf("GetRelease = %v", err)
+	}
+	if len(got.Tracks) != 1 || got.Tracks[0].Title != "Renamed Track" {
+		t.Errorf("tracks = %+v, want one renamed track", got.Tracks)
+	}
+}
+
+// TestRefreshReleaseGroupErrors guards malformed/unknown ids and leaves
+// the stored data untouched when MusicBrainz fails.
+func TestRefreshReleaseGroupErrors(t *testing.T) {
+	env := newTestEnv(t)
+
+	w := doRequest(t, env.router, "POST", "/api/v1/release-groups/bad/refresh", nil)
+	assertAPIError(t, w, http.StatusBadRequest, "INVALID_ID")
+
+	w = doRequest(t, env.router, "POST",
+		"/api/v1/release-groups/00000000-0000-4000-8000-000000000000/refresh", nil)
+	assertAPIError(t, w, http.StatusNotFound, "NOT_FOUND")
+
+	seedLinkRelease(t, env.st)
+	env.mbMux.HandleFunc("/release/"+linkTestRelID, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	})
+	w = doRequest(t, env.router, "POST",
+		"/api/v1/release-groups/"+linkTestGroupID+"/refresh", nil)
+	assertAPIError(t, w, http.StatusBadGateway, "MUSICBRAINZ_FAILED")
+
+	got, err := env.st.GetRelease(context.Background(), linkTestRelID, false)
+	if err != nil {
+		t.Fatalf("GetRelease = %v", err)
+	}
+	if len(got.Tracks) != 1 || got.Tracks[0].Title != "Link Track" {
+		t.Errorf("tracks after MB failure = %+v, want untouched seed track", got.Tracks)
 	}
 }
 

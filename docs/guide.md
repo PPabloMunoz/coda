@@ -452,7 +452,8 @@ then record the DB link; a failed later step moves the file back.
 
 Switching a group's saved release preserves links by recording MBID +
 disc/position (non-matching files unlink); the artist/release-group pages
-offer **Refresh tags…** to rewrite every linked file, and an unlinked
+offer **Refresh group…** to re-fetch the group's saved release from
+MusicBrainz and **Refresh tags…** to rewrite every linked file, and an unlinked
 file whose tags name a release group + release offers **Use tagged
 release** — refused while the group's saved release still has linked
 files, and the file itself stays unlinked. Details and status codes are

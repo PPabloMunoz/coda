@@ -287,6 +287,11 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ new_release_id: newReleaseId }),
     }),
+  refreshReleaseGroup: (groupId) =>
+    fetch(
+      `/api/v1/release-groups/${encodeURIComponent(groupId)}/refresh`,
+      { method: 'POST' },
+    ),
   refreshReleaseGroupTags: (groupId) =>
     fetch(
       `/api/v1/release-groups/${encodeURIComponent(groupId)}/refresh-tags`,

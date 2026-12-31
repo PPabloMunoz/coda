@@ -532,6 +532,7 @@ MusicBrainz, so callers do not need their own throttling.
 | GET    | `/release-groups/:id/releases` | Official editions of the group   |
 | GET    | `/release-groups/:id/cover`  | Cover of the group's release       |
 | PUT    | `/release-groups/:id/update` | Swap the kept release              |
+| POST   | `/release-groups/:id/refresh` | Re-fetch the saved release        |
 | POST   | `/release-groups/:id/refresh-tags` | Refresh tags for linked files  |
 | GET    | `/release-groups/:id/refresh-tags/status` | Tag refresh progress   |
 | PATCH  | `/release-groups/:id/active` | Skip/restore the group             |
@@ -618,6 +619,16 @@ Files whose recording MBID + disc/position match stay linked (synchronous
 remap; background retag/move), the rest unlink. Later refreshes keep the
 switched release. `404` no such release, `400` belongs to another group,
 `502` MusicBrainz failure.
+
+### `POST /release-groups/:id/refresh`
+
+Re-fetches the group's kept release from MusicBrainz (any status) and
+upserts the group metadata, release, and tracks synchronously; `200`
+with the updated group. The per-group counterpart of
+`POST /artists/:id/refresh`, scoped to the single saved release.
+File tags are not rewritten (see `refresh-tags` below); MusicBrainz
+failures leave the stored data untouched. `400` malformed id, `404`
+group/no saved release, `502` MusicBrainz failure.
 
 ### `POST /release-groups/:id/refresh-tags`
 
