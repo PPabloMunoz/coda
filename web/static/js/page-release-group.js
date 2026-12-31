@@ -243,14 +243,26 @@ function initReleaseGroupPage() {
     void loadLinkFiles();
   }
 
-  function renderLinkList() {
-    clear(linkList);
+  function visibleLinkFiles() {
     const query = normalize(linkSearch.value);
-    const visible = linkFiles.filter(
+    return linkFiles.filter(
       (file) =>
         !query ||
         normalize(`${file.path} ${formatKey(file)}`).includes(query),
     );
+  }
+
+  function renderLinkList() {
+    clear(linkList);
+    const visible = visibleLinkFiles();
+    // A single visible result is the obvious pick: autoselect it so
+    // the user can link with Enter instead of a click (see the search
+    // keydown handler below). With many results the previous manual
+    // selection is kept as-is.
+    if (visible.length === 1) {
+      linkSelectedID = visible[0].id;
+    }
+    linkSubmit.disabled = !linkSelectedID;
     if (visible.length === 0) {
       linkList.append(
         el(
@@ -1267,6 +1279,15 @@ function initReleaseGroupPage() {
     clear(linkList);
   });
   linkSearch.addEventListener('input', renderLinkList);
+  linkSearch.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    // Enter links only when the search narrows to exactly one file
+    // (autoselected in renderLinkList); otherwise it does nothing, so
+    // a stray Enter can never link the wrong file.
+    if (visibleLinkFiles().length !== 1) return;
+    event.preventDefault();
+    void submitLink();
+  });
   linkSubmit.addEventListener('click', () => void submitLink());
   form.addEventListener('submit', (event) => {
     event.preventDefault();
