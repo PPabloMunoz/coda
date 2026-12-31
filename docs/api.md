@@ -624,7 +624,10 @@ switched release. `404` no such release, `400` belongs to another group,
 
 Re-fetches the group's kept release from MusicBrainz (any status) and
 upserts the group metadata, release, and tracks synchronously; `200`
-with the updated group. The per-group counterpart of
+with the updated group. Responses whose tracklist is missing tracks the
+release's media claim are retried and refetched via browse-by-group; if
+still incomplete the request fails instead of saving a trackless
+release. The per-group counterpart of
 `POST /artists/:id/refresh`, scoped to the single saved release.
 File tags are not rewritten (see `refresh-tags` below); MusicBrainz
 failures leave the stored data untouched. `400` malformed id, `404`

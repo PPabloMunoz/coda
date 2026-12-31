@@ -25,7 +25,7 @@ func (r *Runner) importDiscography(ctx context.Context, id string) error {
 	err := r.mb.BrowseReleasesByArtist(ctx, id, func(page []musicbrainz.Release) error {
 		releases := make([]store.FullReleaseParams, 0, len(page))
 		for _, rel := range page {
-			releases = append(releases, FullReleaseFromMB(rel))
+			releases = append(releases, FullReleaseFromMB(r.healIncompleteTracklist(ctx, rel)))
 		}
 
 		saveStart := time.Now()
@@ -46,6 +46,44 @@ func (r *Runner) importDiscography(ctx context.Context, id string) error {
 		id, pages, total, saveTook.Round(time.Millisecond), time.Since(start).Round(time.Millisecond))
 
 	return nil
+}
+
+// healIncompleteTracklist refetches a browsed release whose tracklist is
+// missing tracks MusicBrainz says exist (a medium's track-count exceeds
+// the tracks sent), or which arrived with no media at all. The
+// single-release fetch retries and falls back to browse-by-group
+// internally; when it yields more tracks it replaces the browsed
+// release. On failure — or when even the refetch has no tracks — the
+// browsed release is kept and saved as-is with a warning, so one bad
+// release never fails the whole discography page. A release with media
+// and no claimed tracks is genuinely trackless here and passes through
+// untouched.
+func (r *Runner) healIncompleteTracklist(ctx context.Context, rel musicbrainz.Release) musicbrainz.Release {
+	expected, got := rel.TrackCounts()
+	if got >= expected && len(rel.Media) > 0 {
+		return rel
+	}
+	if rel.ReleaseGroup.ID == "" {
+		r.log.Warnf("discography: release %q (%q) arrived with incomplete tracklist (%d of %d tracks) and no release-group to refetch by; saving as-is",
+			rel.ID, rel.Title, got, expected)
+		return rel
+	}
+
+	full, err := r.mb.GetReleaseByID(ctx, rel.ReleaseGroup.ID, rel.ID)
+	if err != nil {
+		r.log.Warnf("discography: release %q (%q) arrived with incomplete tracklist (%d of %d tracks); refetch failed, saving as-is: %v",
+			rel.ID, rel.Title, got, expected, err)
+		return rel
+	}
+
+	fullExpected, fullGot := full.TrackCounts()
+	if fullGot > got {
+		return *full
+	}
+	displayExpected := max(expected, fullExpected)
+	r.log.Warnf("discography: release %q (%q) saved with incomplete tracklist (%d of %d tracks after refetch)",
+		rel.ID, rel.Title, got, displayExpected)
+	return rel
 }
 
 // ArtistFromMB converts a MusicBrainz artist to its store form.

@@ -177,6 +177,124 @@ func TestImportDiscographyPartialProgress(t *testing.T) {
 	}
 }
 
+const (
+	incompleteArtistID = "d5b32d03-2aaf-4baf-ba5d-3721d095b833"
+	incompleteRelID    = "33333333-4444-4555-b666-777777777777"
+	incompleteGroupID  = "11111111-2222-4333-8444-555555555555"
+	incompleteTrackID  = "55555555-6666-4777-b888-999999999999"
+	incompleteRecID    = "77777777-8888-4999-baaa-bbbbbbbbbbbb"
+)
+
+func incompleteHealRelease(media []musicbrainz.Medium) musicbrainz.Release {
+	return musicbrainz.Release{
+		ID: incompleteRelID, Title: "Song Rel", Status: "Official",
+		ReleaseGroup: musicbrainz.ReleaseGroup{
+			ID: incompleteGroupID, Title: "Song Rel Group", PrimaryType: "Single",
+		},
+		Media: media,
+	}
+}
+
+func incompleteHealMediaMissing() []musicbrainz.Medium {
+	return []musicbrainz.Medium{{Position: 1, TrackCount: 1}}
+}
+
+func incompleteHealMediaComplete() []musicbrainz.Medium {
+	return []musicbrainz.Medium{{Position: 1, TrackCount: 1, Tracks: []musicbrainz.ReleaseTrack{{
+		ID: incompleteTrackID, Position: 1, Number: "1", Title: "Song Track",
+		Recording: musicbrainz.RecordingRef{ID: incompleteRecID},
+	}}}}
+}
+
+func newIncompleteImportRunner(t *testing.T, handler http.HandlerFunc) (*Runner, *store.Store) {
+	t.Helper()
+	log := utils.NewWithWriter(io.Discard)
+	st, err := store.NewStore(filepath.Join(t.TempDir(), "test.db"), nil, log)
+	if err != nil {
+		t.Fatalf("NewStore = %v", err)
+	}
+	t.Cleanup(st.Close)
+	if err := st.CreateArtist(context.Background(), store.Artist{ID: incompleteArtistID, Name: "Test"}); err != nil {
+		t.Fatalf("CreateArtist = %v", err)
+	}
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	mb, err := musicbrainz.New(musicbrainz.Config{UserAgent: "coda-test", BaseURL: srv.URL})
+	if err != nil {
+		t.Fatalf("mb New = %v", err)
+	}
+	return NewRunner(st, mb, log, NewQueue(log, st), nil, ""), st
+}
+
+func incompleteBrowseResponse(w http.ResponseWriter, rel musicbrainz.Release) {
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"release-count": 1,
+		"releases":      []musicbrainz.Release{rel},
+	})
+}
+
+// TestImportDiscographyHealsIncompleteTracklist: the artist browse
+// returns a release whose medium claims a track but sends none; the
+// heal refetch completes it and the track lands in the DB.
+func TestImportDiscographyHealsIncompleteTracklist(t *testing.T) {
+	lookups := 0
+	runner, st := newIncompleteImportRunner(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/release/"+incompleteRelID:
+			lookups++
+			if lookups == 1 {
+				_ = json.NewEncoder(w).Encode(incompleteHealRelease(incompleteHealMediaMissing()))
+				return
+			}
+			_ = json.NewEncoder(w).Encode(incompleteHealRelease(incompleteHealMediaComplete()))
+		case r.URL.Query().Get("artist") != "":
+			incompleteBrowseResponse(w, incompleteHealRelease(incompleteHealMediaMissing()))
+		case r.URL.Query().Get("release-group") != "":
+			incompleteBrowseResponse(w, incompleteHealRelease(incompleteHealMediaComplete()))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	if err := runner.importDiscography(context.Background(), incompleteArtistID); err != nil {
+		t.Fatalf("importDiscography = %v, want nil after heal", err)
+	}
+	got, err := st.GetRelease(context.Background(), incompleteRelID, false)
+	if err != nil {
+		t.Fatalf("GetRelease = %v", err)
+	}
+	if len(got.Tracks) != 1 || got.Tracks[0].Title != "Song Track" {
+		t.Errorf("tracks = %+v, want the healed track", got.Tracks)
+	}
+}
+
+// TestImportDiscographyIncompleteEverywhereSavesTrackless: when every
+// MusicBrainz response is incomplete the import still succeeds (one bad
+// release must not fail the page) and the release is saved trackless.
+func TestImportDiscographyIncompleteEverywhereSavesTrackless(t *testing.T) {
+	runner, st := newIncompleteImportRunner(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/release/"+incompleteRelID:
+			_ = json.NewEncoder(w).Encode(incompleteHealRelease(incompleteHealMediaMissing()))
+		case r.URL.Query().Get("artist") != "", r.URL.Query().Get("release-group") != "":
+			incompleteBrowseResponse(w, incompleteHealRelease(incompleteHealMediaMissing()))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	if err := runner.importDiscography(context.Background(), incompleteArtistID); err != nil {
+		t.Fatalf("importDiscography = %v, want nil (trackless save, not a failed import)", err)
+	}
+	got, err := st.GetRelease(context.Background(), incompleteRelID, false)
+	if err != nil {
+		t.Fatalf("GetRelease = %v", err)
+	}
+	if len(got.Tracks) != 0 {
+		t.Errorf("tracks = %+v, want none saved", got.Tracks)
+	}
+}
+
 func TestExternalURLsFromMB(t *testing.T) {
 	rels := []musicbrainz.Relation{
 		{Type: "discogs", URL: musicbrainz.URLRef{Resource: "https://www.discogs.com/release/1"}},

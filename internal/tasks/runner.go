@@ -18,6 +18,7 @@ import (
 type musicBrainz interface {
 	GetArtistByID(ctx context.Context, id string) (*musicbrainz.Artist, error)
 	BrowseReleasesByArtist(ctx context.Context, id string, fn func([]musicbrainz.Release) error) error
+	GetReleaseByID(ctx context.Context, releaseGroupID, releaseID string) (*musicbrainz.Release, error)
 }
 
 var _ musicBrainz = (*musicbrainz.Client)(nil)

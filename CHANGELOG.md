@@ -9,6 +9,15 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+### Fixed
+
+- MusicBrainz responses that claim tracks on a medium but send none
+  (intermittent degraded answers) no longer save silently trackless
+  releases: single-release fetches retry and fall back to
+  browse-by-group, failing with `502` when still incomplete, and
+  discography imports refetch such releases (warning and saving
+  trackless only when every refetch fails).
+
 ## [0.9.0] - 2026-12-31
 
 ### Added

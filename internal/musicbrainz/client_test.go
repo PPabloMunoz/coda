@@ -381,6 +381,127 @@ func TestGetReleaseByIDAnyStatus(t *testing.T) {
 	}
 }
 
+// incompleteRelease is a release whose medium claims one track but the
+// response carried none — the degraded shape MusicBrainz intermittently
+// returns. completeRelease is the same release with its track present.
+func incompleteRelease() Release {
+	return Release{
+		ID: "rel-1", Title: "R", Status: "Official",
+		ReleaseGroup: ReleaseGroup{ID: "g1", Title: "G", PrimaryType: "Single"},
+		Media:        []Medium{{Position: 1, Format: "Digital Media", TrackCount: 1}},
+	}
+}
+
+func completeRelease() Release {
+	r := incompleteRelease()
+	r.Media[0].Tracks = []ReleaseTrack{{
+		ID: "track-1", Position: 1, Number: "1", Title: "Song",
+		Recording: RecordingRef{ID: "rec-1"},
+	}}
+	return r
+}
+
+func TestGetReleaseByIDRetriesIncompleteTracklist(t *testing.T) {
+	lookups, browses := 0, 0
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/release" {
+			browses++
+			_ = json.NewEncoder(w).Encode(map[string]any{"release-count": 0, "releases": []Release{}})
+			return
+		}
+		lookups++
+		if lookups < 3 {
+			_ = json.NewEncoder(w).Encode(incompleteRelease())
+			return
+		}
+		_ = json.NewEncoder(w).Encode(completeRelease())
+	})
+	got, err := c.GetReleaseByID(context.Background(), "g1", "rel-1")
+	if err != nil {
+		t.Fatalf("GetReleaseByID = %v, want success after retries", err)
+	}
+	if len(got.Media) != 1 || len(got.Media[0].Tracks) != 1 {
+		t.Errorf("tracks = %+v, want the completed tracklist", got.Media)
+	}
+	if lookups != 3 || browses != 0 {
+		t.Errorf("lookups=%d browses=%d, want 3 lookups and no browse fallback", lookups, browses)
+	}
+}
+
+func TestGetReleaseByIDIncompleteFallsBackToBrowseByGroup(t *testing.T) {
+	lookups, browses := 0, 0
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/release" {
+			browses++
+			if r.URL.Query().Get("release-group") != "g1" {
+				t.Errorf("browse release-group = %q, want g1", r.URL.Query().Get("release-group"))
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"release-count": 1,
+				"releases":      []Release{completeRelease()},
+			})
+			return
+		}
+		lookups++
+		_ = json.NewEncoder(w).Encode(incompleteRelease())
+	})
+	got, err := c.GetReleaseByIDAnyStatus(context.Background(), "g1", "rel-1")
+	if err != nil {
+		t.Fatalf("GetReleaseByIDAnyStatus = %v, want browse fallback success", err)
+	}
+	if len(got.Media) != 1 || len(got.Media[0].Tracks) != 1 {
+		t.Errorf("tracks = %+v, want the browsed tracklist", got.Media)
+	}
+	if lookups != releaseFetchAttempts || browses != 1 {
+		t.Errorf("lookups=%d browses=%d, want %d lookups then 1 browse", lookups, browses, releaseFetchAttempts)
+	}
+}
+
+func TestGetReleaseByIDIncompleteEverywhereFails(t *testing.T) {
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/release" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"release-count": 1,
+				"releases":      []Release{incompleteRelease()},
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(incompleteRelease())
+	})
+	got, err := c.GetReleaseByID(context.Background(), "g1", "rel-1")
+	if got != nil {
+		t.Errorf("release = %+v, want nil when every response is incomplete", got)
+	}
+	if !apperrors.Is(err, apperrors.ErrMusicBrainzFailed) {
+		t.Errorf("err = %v, want MUSICBRAINZ_FAILED", err)
+	}
+}
+
+func TestGetReleaseByIDTracklessMediumIsComplete(t *testing.T) {
+	lookups, browses := 0, 0
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/release" {
+			browses++
+			_ = json.NewEncoder(w).Encode(map[string]any{"release-count": 0, "releases": []Release{}})
+			return
+		}
+		lookups++
+		rel := incompleteRelease()
+		rel.Media[0].TrackCount = 0
+		_ = json.NewEncoder(w).Encode(rel)
+	})
+	got, err := c.GetReleaseByID(context.Background(), "g1", "rel-1")
+	if err != nil {
+		t.Fatalf("GetReleaseByID = %v, want nil for a genuinely trackless medium", err)
+	}
+	if len(got.Media) != 1 || len(got.Media[0].Tracks) != 0 {
+		t.Errorf("media = %+v, want the trackless medium as-is", got.Media)
+	}
+	if lookups != 1 || browses != 0 {
+		t.Errorf("lookups=%d browses=%d, want a single lookup and no retries", lookups, browses)
+	}
+}
+
 func TestReleaseRequestsIncludeURLRels(t *testing.T) {
 	var incs []string
 	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -419,8 +540,12 @@ func TestReleaseRequestsIncludeURLRels(t *testing.T) {
 	if err := c.BrowseReleasesByArtist(context.Background(), "artist-1", func([]Release) error { return nil }); err != nil {
 		t.Fatalf("Browse = %v", err)
 	}
-	if len(incs) != 3 {
-		t.Fatalf("incs = %v, want 3 requests", incs)
+	// The stub releases carry no media, so each single-release fetch
+	// retries its lookup and falls back to browse-by-group before
+	// returning the (genuinely media-less) release: more than the
+	// original 3 requests, but every one must still ask for url-rels.
+	if len(incs) < 3 {
+		t.Fatalf("incs = %v, want at least 3 requests", incs)
 	}
 	for _, inc := range incs {
 		if !strings.Contains(inc, "url-rels") {

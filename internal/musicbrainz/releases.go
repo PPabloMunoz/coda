@@ -83,6 +83,32 @@ type RecordingRef struct {
 	ArtistCredit []ArtistCredit `json:"artist-credit"`
 }
 
+// TrackCounts reports how many tracks MusicBrainz says the release has
+// (expected) versus how many track entries the response actually carried
+// (got). Expected trusts a medium's track-count when present and falls
+// back to the parsed track count, since some responses omit track-count.
+func (r Release) TrackCounts() (expected, got int) {
+	for _, m := range r.Media {
+		got += len(m.Tracks)
+		if m.TrackCount > 0 {
+			expected += m.TrackCount
+		} else {
+			expected += len(m.Tracks)
+		}
+	}
+	return expected, got
+}
+
+// IncompleteTracklist reports whether the response is provably missing
+// tracks: a medium claims more tracks than were sent. MusicBrainz
+// intermittently returns exactly that (medium with track-count=1 but an
+// empty tracks array, or no media at all), so callers must not treat the
+// parsed tracklist as authoritative when this is true.
+func (r Release) IncompleteTracklist() bool {
+	expected, got := r.TrackCounts()
+	return expected > got
+}
+
 // BrowseReleasesByArtist streams official albums/EPs/singles with tracks
 // from MusicBrainz one page at a time, invoking fn per page so callers
 // never retain the whole discography in memory. Query filters are
@@ -146,7 +172,7 @@ func (c *Client) BrowseReleasesByArtist(ctx context.Context, id string, fn func(
 // returned, not by limit. Summaries carry no tracklists, only the metadata
 // the switch-release picker needs to tell editions apart.
 func (c *Client) BrowseReleasesByGroup(ctx context.Context, groupID string) ([]ReleaseSummary, error) {
-	releases, err := c.browseGroupReleases(ctx, groupID, true)
+	releases, err := c.browseGroupReleases(ctx, groupID, true, "media")
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +192,7 @@ func (c *Client) BrowseReleasesByGroup(ctx context.Context, groupID string) ([]R
 // oldest first with undated editions last. Used when adding a single group
 // by MBID, where any type/status is acceptable.
 func (c *Client) BrowseReleasesByGroupAnyStatus(ctx context.Context, groupID string) ([]ReleaseSummary, error) {
-	releases, err := c.browseGroupReleases(ctx, groupID, false)
+	releases, err := c.browseGroupReleases(ctx, groupID, false, "media")
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +210,7 @@ func (c *Client) BrowseReleasesByGroupAnyStatus(ctx context.Context, groupID str
 // browseGroupReleases pages /release?release-group=<id>, returning the raw
 // releases. When officialOnly it requests status=official from MusicBrainz
 // and drops non-official rows defensively; otherwise every status is kept.
-func (c *Client) browseGroupReleases(ctx context.Context, groupID string, officialOnly bool) ([]Release, error) {
+func (c *Client) browseGroupReleases(ctx context.Context, groupID string, officialOnly bool, inc string) ([]Release, error) {
 	var out []Release
 	offset := 0
 	for {
@@ -196,7 +222,7 @@ func (c *Client) browseGroupReleases(ctx context.Context, groupID string, offici
 		if officialOnly {
 			q.Set("status", "official")
 		}
-		q.Set("inc", "media")
+		q.Set("inc", inc)
 		q.Set("limit", "100")
 		q.Set("offset", fmt.Sprintf("%d", offset))
 		var res struct {
@@ -274,17 +300,99 @@ func summarizeRelease(r Release) ReleaseSummary {
 	return s
 }
 
+// releaseTracklistInc is the inc set every full-release fetch uses.
+const releaseTracklistInc = "release-groups+recordings+artist-credits+media+url-rels"
+
+// releaseFetchAttempts bounds single-release lookup retries when a
+// response carries no usable tracklist. Each attempt still passes the
+// rate limiter, so retries are naturally spaced.
+const releaseFetchAttempts = 3
+
 // GetReleaseByID fetches a single release with its parent release-group and
 // tracklist. It only accepts official releases and hard-fails when the
 // release does not belong to the expected release group.
 func (c *Client) GetReleaseByID(ctx context.Context, releaseGroupID, releaseID string) (*Release, error) {
+	return c.fetchRelease(ctx, releaseGroupID, releaseID, true)
+}
+
+// GetReleaseByIDAnyStatus fetches a single release with its parent
+// release-group and tracklist regardless of status. It still hard-fails
+// when the release does not belong to the expected release group.
+func (c *Client) GetReleaseByIDAnyStatus(ctx context.Context, releaseGroupID, releaseID string) (*Release, error) {
+	return c.fetchRelease(ctx, releaseGroupID, releaseID, false)
+}
+
+// usableTracklist reports whether a fetched release's tracklist can be
+// trusted as-is: it arrived with media and no provable deficit. A
+// genuinely trackless release (medium with track-count 0) qualifies; a
+// response with no media at all does not, since degraded responses omit
+// media entirely.
+func usableTracklist(r *Release) bool {
+	return len(r.Media) > 0 && !r.IncompleteTracklist()
+}
+
+// fetchRelease fetches one release, retrying while responses carry no
+// usable tracklist (see IncompleteTracklist) and finally falling back to
+// a browse-by-group fetch, which does not always degrade the same way.
+// A response that is still provably incomplete after every attempt fails
+// with ErrMusicBrainzFailed so callers never silently save or switch to a
+// trackless release; a release with no media and no claimed tracks is
+// returned as-is (genuinely trackless as far as anyone can tell).
+func (c *Client) fetchRelease(ctx context.Context, releaseGroupID, releaseID string, officialOnly bool) (*Release, error) {
+	var best *Release
+	for attempt := 0; attempt < releaseFetchAttempts; attempt++ {
+		r, err := c.fetchReleaseOnce(ctx, releaseGroupID, releaseID, officialOnly)
+		if err != nil {
+			return nil, err
+		}
+		if best == nil {
+			best = r
+		} else if _, got := r.TrackCounts(); got > trackGot(best) {
+			best = r
+		}
+		if usableTracklist(r) {
+			return r, nil
+		}
+		expected, got := r.TrackCounts()
+		c.warnf("musicbrainz release %s returned no usable tracklist (%d of %d tracks, attempt %d/%d)",
+			releaseID, got, expected, attempt+1, releaseFetchAttempts)
+	}
+
+	if browsed, err := c.fetchReleaseByGroupBrowse(ctx, releaseGroupID, releaseID, officialOnly); err == nil && browsed != nil {
+		if usableTracklist(browsed) {
+			return browsed, nil
+		}
+		if trackGot(browsed) > trackGot(best) {
+			best = browsed
+		}
+	}
+
+	if best != nil && best.IncompleteTracklist() {
+		expected, got := best.TrackCounts()
+		return nil, apperrors.Wrap(
+			apperrors.ErrMusicBrainzFailed,
+			fmt.Errorf("musicbrainz: release %s returned incomplete tracklist (%d of %d tracks)", releaseID, got, expected),
+		)
+	}
+	return best, nil
+}
+
+func trackGot(r *Release) int {
+	_, got := r.TrackCounts()
+	return got
+}
+
+// fetchReleaseOnce performs one lookup request and the hard validation
+// (official-only, expected group). Validation failures are deterministic
+// and returned unretried; tracklist completeness is fetchRelease's job.
+func (c *Client) fetchReleaseOnce(ctx context.Context, releaseGroupID, releaseID string, officialOnly bool) (*Release, error) {
 	q := url.Values{}
-	q.Set("inc", "release-groups+recordings+artist-credits+media+url-rels")
+	q.Set("inc", releaseTracklistInc)
 	var r Release
 	if err := c.getJSON(ctx, "/release/"+releaseID, q, &r); err != nil {
 		return nil, fmt.Errorf("musicbrainz: release: %w", err)
 	}
-	if r.Status != "" && !strings.EqualFold(r.Status, "official") {
+	if officialOnly && r.Status != "" && !strings.EqualFold(r.Status, "official") {
 		return nil, apperrors.Wrap(
 			apperrors.ErrInvalidInput,
 			fmt.Errorf("musicbrainz: release %s is not official (status %q)", releaseID, r.Status),
@@ -299,23 +407,25 @@ func (c *Client) GetReleaseByID(ctx context.Context, releaseGroupID, releaseID s
 	return &r, nil
 }
 
-// GetReleaseByIDAnyStatus fetches a single release with its parent
-// release-group and tracklist regardless of status. It still hard-fails
-// when the release does not belong to the expected release group.
-func (c *Client) GetReleaseByIDAnyStatus(ctx context.Context, releaseGroupID, releaseID string) (*Release, error) {
-	q := url.Values{}
-	q.Set("inc", "release-groups+recordings+artist-credits+media+url-rels")
-	var r Release
-	if err := c.getJSON(ctx, "/release/"+releaseID, q, &r); err != nil {
-		return nil, fmt.Errorf("musicbrainz: release: %w", err)
+// fetchReleaseByGroupBrowse finds one release via the browse-by-group
+// endpoint with the full tracklist inc set. Returns (nil, nil) when the
+// release is not among the group's releases.
+func (c *Client) fetchReleaseByGroupBrowse(ctx context.Context, releaseGroupID, releaseID string, officialOnly bool) (*Release, error) {
+	releases, err := c.browseGroupReleases(ctx, releaseGroupID, officialOnly, releaseTracklistInc)
+	if err != nil {
+		return nil, err
 	}
-	if r.ReleaseGroup.ID != releaseGroupID {
-		return nil, apperrors.Wrap(
-			apperrors.ErrInvalidInput,
-			fmt.Errorf("musicbrainz: release %s belongs to release-group %s, not %s", releaseID, r.ReleaseGroup.ID, releaseGroupID),
-		)
+	for i := range releases {
+		if releases[i].ID != releaseID {
+			continue
+		}
+		r := releases[i]
+		if r.ReleaseGroup.ID != "" && r.ReleaseGroup.ID != releaseGroupID {
+			continue
+		}
+		return &r, nil
 	}
-	return &r, nil
+	return nil, nil
 }
 
 // GetReleaseGroupByID fetches a single release group with its artist
