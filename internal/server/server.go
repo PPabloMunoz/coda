@@ -286,6 +286,7 @@ func NewHandler(l utils.Logger, st *store.Store, mb musicBrainz, q taskQueue,
 	v1.GET("/release-groups/:id/cover", handler.getReleaseGroupCover)
 	v1.DELETE("/release-groups/:id", handler.deleteReleaseGroup)
 	v1.PUT("/release-groups/:id/update", handler.replaceRelease)
+	v1.POST("/release-groups/:id/refresh", handler.refreshReleaseGroup)
 	v1.POST("/release-groups/:id/refresh-tags", handler.refreshReleaseGroupTags)
 	v1.GET("/release-groups/:id/refresh-tags/status", handler.getReleaseGroupRefreshTagsStatus)
 	v1.PATCH("/release-groups/:id/active", handler.setReleaseGroupActive)

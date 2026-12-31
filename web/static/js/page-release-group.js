@@ -199,6 +199,7 @@ function initReleaseGroupPage() {
   let currentGroup = null;
   let currentRelease = null;
   let heroSwitchButton = null;
+  let heroRefreshGroupButton = null;
   let heroRefreshTagsButton = null;
   let heroTools = null;
   let coverMetaToken = 0;
@@ -954,6 +955,38 @@ function initReleaseGroupPage() {
     }
   }
 
+  // Synchronous per-group counterpart of the artist discography
+  // refresh: POST re-fetches the saved release from MusicBrainz and
+  // upserts it, then the page reloads with the fresh data.
+  async function refreshGroupData(button) {
+    if (!currentGroup || !currentRelease) return;
+    setBusy(button, true, 'Refreshing…');
+    try {
+      const response = await api.refreshReleaseGroup(currentGroup.id);
+      if (!response.ok) {
+        let message = response.statusText;
+        try {
+          const body = await response.json();
+          if (typeof body?.error === 'string' && body.error) {
+            message = body.error;
+          }
+        } catch {
+          /* keep status text */
+        }
+        toast(`Could not refresh release group: ${message}`, 'error');
+        setBusy(button, false);
+        return;
+      }
+      toast('Release group refreshed.', 'ok');
+      await load(true);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error);
+      toast(`Could not refresh release group: ${message}`, 'error');
+      setBusy(button, false);
+    }
+  }
+
   function showError(message) {
     status.hidden = false;
     status.classList.add('is-error');
@@ -1007,6 +1040,7 @@ function initReleaseGroupPage() {
     const hasRelease = Boolean(release);
     if (heroTools) heroTools.tools.hidden = !hasRelease;
     if (heroSwitchButton) heroSwitchButton.hidden = !hasRelease;
+    if (heroRefreshGroupButton) heroRefreshGroupButton.hidden = !hasRelease;
     if (heroRefreshTagsButton) {
       heroRefreshTagsButton.hidden = !hasRelease;
     }
@@ -1170,6 +1204,22 @@ function initReleaseGroupPage() {
         () => void openSwitch(currentRelease),
       );
       heroSwitchButton = switchButton;
+      const refreshGroupButton = el(
+        'button',
+        'btn btn--secondary btn--icon btn--icon-refresh',
+        'Refresh group…',
+      );
+      refreshGroupButton.type = 'button';
+      refreshGroupButton.title =
+        'Re-fetch this release group and its saved release from MusicBrainz';
+      refreshGroupButton.setAttribute(
+        'aria-label',
+        'Refresh release group from MusicBrainz',
+      );
+      refreshGroupButton.addEventListener('click', () =>
+        refreshGroupData(refreshGroupButton),
+      );
+      heroRefreshGroupButton = refreshGroupButton;
       const refreshTagsButton = el(
         'button',
         'btn btn--secondary btn--icon btn--icon-refresh',
@@ -1220,6 +1270,7 @@ function initReleaseGroupPage() {
       );
       actions.replaceChildren(
         switchButton,
+        refreshGroupButton,
         refreshTagsButton,
         activeToggleButton,
         deleteButton,

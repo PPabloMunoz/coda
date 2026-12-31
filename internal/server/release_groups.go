@@ -355,6 +355,58 @@ func (h *Handler) replaceRelease(c *gin.Context) {
 	c.JSON(http.StatusOK, nil)
 }
 
+// refreshReleaseGroup re-fetches the group's kept release from
+// MusicBrainz and upserts it (group metadata, release, tracks) in one
+// synchronous request: the per-group counterpart of the artist
+// discography refresh, scoped to the single saved release. A group
+// with no saved release answers 404 (the UI hides the button then);
+// MusicBrainz failures leave the stored data untouched. File tags are
+// not rewritten here — that stays the refresh-tags task.
+func (h *Handler) refreshReleaseGroup(c *gin.Context) {
+	ctx := c.Request.Context()
+	releaseGroupID, err := requireMBID(c.Param("id"))
+	if err != nil {
+		h.writeAppError(c, err)
+		return
+	}
+
+	releaseID, err := h.releases.GetReleaseIDOfGroup(ctx, releaseGroupID)
+	if err != nil {
+		h.writeAppError(c, fmt.Errorf("refresh group=%q: %w", releaseGroupID, err))
+		return
+	}
+
+	full, err := h.mb.GetReleaseByIDAnyStatus(ctx, releaseGroupID, releaseID)
+	if err != nil {
+		if apperrors.Is(err, apperrors.ErrNotFound) ||
+			apperrors.Is(err, apperrors.ErrInvalidInput) {
+			h.writeAppError(c, err)
+			return
+		}
+		h.writeAppError(c, apperrors.Wrap(
+			apperrors.ErrMusicBrainzFailed,
+			fmt.Errorf("refresh group: %w", err),
+		))
+		return
+	}
+
+	if err := h.releases.SaveReleaseGroup(
+		ctx,
+		tasks.FullReleaseFromMB(*full),
+	); err != nil {
+		h.writeAppError(c, err)
+		return
+	}
+
+	group, err := h.releases.GetReleaseGroup(ctx, releaseGroupID)
+	if err != nil {
+		h.writeAppError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, group)
+}
+
 // refreshReleaseGroupTagsResponse is the 202 body for a queued tag refresh.
 type refreshReleaseGroupTagsResponse struct {
 	ReleaseID string `json:"release_id"`

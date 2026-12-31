@@ -9,6 +9,14 @@ before upgrading and back up your database (see
 
 ## [Unreleased]
 
+### Added
+
+- Release-group pages gained a **Refresh group…** button that
+  re-fetches the group's saved release from MusicBrainz and upserts
+  its metadata and tracklist — the per-group counterpart of the
+  artist discography refresh, without re-importing the whole
+  discography.
+
 ## [0.8.6] - 2026-12-31
 
 ### Fixed
